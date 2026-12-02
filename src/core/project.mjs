@@ -1297,7 +1297,7 @@ export async function addTask(
   return { task, followUpOf: parent?.id ?? null, depth };
 }
 
-export async function editTask(root, taskId, { title, acceptance, verification, dependsOn, priority, scope, parent, source, by } = {}) {
+export async function editTask(root, taskId, { title, acceptance, verification, dependsOn, priority, scope, parent, source, force = false, by } = {}) {
   if (!taskId) throw new UsageError('task edit needs a task id');
   if (!by) throw new UsageError('task edit needs --by <role>:<name>');
   const actor = parseActor(by);
@@ -1404,7 +1404,7 @@ export async function editTask(root, taskId, { title, acceptance, verification, 
   }
 
   const state = await loadState(root);
-  await updateTaskFields(root, taskId, fields);
+  await updateTaskFields(root, taskId, fields, { force });
   appendAudit(state, 'task.edited', actor, { task: taskId, fields: Object.keys(fields) });
   await saveState(root, state);
   return { task: updated, changed: Object.keys(fields) };
@@ -1557,7 +1557,7 @@ export async function recoverTask(root, taskId, { to = 'ready', by, reason }) {
   return { task: { ...task, status: to } };
 }
 
-export async function applyTaskScope(root, taskId, scope, { by }) {
+export async function applyTaskScope(root, taskId, scope, { by, force = false } = {}) {
   if (!taskId) throw new UsageError('applyTaskScope needs a task id');
   if (!by) throw new UsageError('scope apply needs --by <role>:<name>');
   const actor = parseActor(by);
@@ -1578,7 +1578,7 @@ export async function applyTaskScope(root, taskId, scope, { by }) {
   }
 
   const state = await loadState(root);
-  await updateTaskScope(root, taskId, next);
+  await updateTaskScope(root, taskId, next, { force });
   appendAudit(state, 'task.scope.narrowed', actor, { task: taskId, from: task.scope, to: next });
   await saveState(root, state);
   return { task: { ...task, scope: next } };
@@ -1634,6 +1634,22 @@ export async function reportTask(root, taskId, { state: newStatus, note = null, 
   const task = taskById(tasks, taskId);
   if (!task) throw new RefusedError('TASK_UNKNOWN', `task ${taskId} is not on the task board`, { task: taskId });
   if (task.status === newStatus) {
+    // Re-reporting a terminal state must not skip the gate that produced it.
+    // A second `--state done` on an already-done row is how a hand-edited board
+    // (or a retried command) would otherwise acquire a `done` with no evidence.
+    if (newStatus === 'done') {
+      const evidence = await requirePassingEvidence(root, taskId);
+      if (dryRun) return { task, evidence, idempotent: true, dryRun: true };
+      const released = await releaseLease(root, taskId, actor?.raw ?? null);
+      if (released) {
+        appendAudit(state, 'lease.released', actor, {
+          task: taskId, reason: 'task.done', implicit: true, idempotent: true
+        });
+      }
+      appendAudit(state, 'task.done', actor, { task: taskId, note, idempotent: true });
+      await saveState(root, state);
+      return { task, evidence, idempotent: true };
+    }
     return { task, idempotent: true };
   }
   if (LEGACY_TASK_STATUSES.includes(newStatus)) {

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { ROLES, TASK_STATUSES, TASK_PRIORITIES, TASK_PRIORITY_RANK, META_DIR } from './constants.mjs';
 import { ARTIFACTS } from './artifacts.mjs';
 import { makeCheck } from './checks.mjs';
+import { RefusedError } from './errors.mjs';
 import { UsageError } from './errors.mjs';
 import {
   exists,
@@ -12,6 +13,7 @@ import {
   splitSections,
   normalizeHeading,
   normalizeSource,
+  isScopeProse,
   splitTableRow,
   writeText
 } from './util.mjs';
@@ -295,6 +297,14 @@ export function validateTasks(tasks, { milestones = [] } = {}) {
       add('TASK_SCOPE_EMPTY', 'fail', `task ${task.id} has no write scope`, { task: task.id });
     }
     for (const domain of task.scope) {
+      if (isScopeProse(domain)) {
+        add(
+          'TASK_SCOPE_PROSE',
+          'warn',
+          `task ${task.id} scope '${domain}' is text, not a path; it authorises no file`,
+          { task: task.id, scope: domain }
+        );
+      }
       if (!isSafeDomain(domain)) {
         add(
           'TASK_SCOPE_INVALID',
@@ -459,7 +469,7 @@ export async function appendTask(root, task) {
   await writeText(file, lines.join('\n'));
 }
 
-export async function updateTaskFields(root, id, fields) {
+export async function updateTaskFields(root, id, fields, { force = false } = {}) {
   const file = path.join(root, META_DIR, TASKS_FILE);
   const text = await readText(file);
   const lines = text.split(/\r?\n/);
@@ -490,6 +500,19 @@ export async function updateTaskFields(root, id, fields) {
       if (index >= cells.length) {
         throw new UsageError(`row ${id} has no cell for '${key}'; fix ${TASKS_FILE}`);
       }
+      if (key === 'scope' && !force) {
+        const prose = String(cells[index] ?? '')
+          .split(',')
+          .map((part) => part.trim())
+          .filter((part) => isScopeProse(part));
+        if (prose.length > 0) {
+          throw new RefusedError(
+            'TASK_SCOPE_PROSE',
+            `the Scope cell of ${id} contains text that is not a path; rewriting it would delete that text. Re-run with --force to drop it, or edit the cell by hand.`,
+            { task: id, prose }
+          );
+        }
+      }
       cells[index] = value;
     }
     lines[i] = `| ${cells.join(' | ')} |`;
@@ -500,7 +523,7 @@ export async function updateTaskFields(root, id, fields) {
   await writeText(file, lines.join('\n'));
 }
 
-export async function updateTaskScope(root, id, scope) {
+export async function updateTaskScope(root, id, scope, { force = false } = {}) {
   const file = path.join(root, META_DIR, TASKS_FILE);
   const text = await readText(file);
   const lines = text.split(/\r?\n/);
@@ -521,6 +544,20 @@ export async function updateTaskScope(root, id, scope) {
     const cells = splitRow(lines[i]);
     if (cells[0] !== id) continue;
     if (cells.length <= scopeIndex) continue;
+    // The domain cell may also carry prose for humans. Rewriting the cell as
+    // `scope.join(', ')` deletes that text with no trace, so refuse instead
+    // unless the caller explicitly says to drop it.
+    const prose = cells[scopeIndex]
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => isScopeProse(part));
+    if (prose.length > 0 && !force) {
+      throw new RefusedError(
+        'TASK_SCOPE_PROSE',
+        `the Scope cell of ${id} contains text that is not a path; rewriting it would delete that text. Re-run with --force to drop it, or edit the cell by hand.`,
+        { task: id, prose }
+      );
+    }
     cells[scopeIndex] = scope.join(', ');
     lines[i] = `| ${cells.join(' | ')} |`;
     changed = true;

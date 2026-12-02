@@ -220,6 +220,11 @@ export function parseScope(value) {
       .filter(Boolean)
       .map((part) =>
         part
+          // The board is Markdown; `\`path\`` is the natural way to write a path
+          // in it. Keeping the backticks makes covers() compare them literally,
+          // which authorises nothing and says nothing.
+          .replace(/^`+/, '')
+          .replace(/`+$/, '')
           .replace(/^\.\//, '')
           .replace(/\/\*\*$/, '')
           .replace(/\/+$/, '')
@@ -233,6 +238,14 @@ export function normalizeDomain(value) {
     .trim()
     .replace(/^\.\//, '')
     .replace(/\/+$/, '');
+}
+
+// A scope token is a path, not prose. Anything with whitespace or a `#`
+// comment is text the board keeps for humans; it authorises no file.
+export function isScopeProse(token) {
+  const text = String(token ?? '').trim();
+  if (!text) return false;
+  return /\s/.test(text) || text.includes('#');
 }
 
 export function covers(prefix, target) {

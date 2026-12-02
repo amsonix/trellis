@@ -121,7 +121,13 @@ export async function resolveRecord(root, id, { resolution, by, followUp = null 
   const actor = parseActor(by);
   const records = await loadRecords(root);
   const record = records.get(id);
-  if (!record) throw new RefusedError('RECORD_UNKNOWN', `no record '${id}'`, { record: id });
+  if (!record) {
+    throw new RefusedError(
+      'RECORD_UNKNOWN',
+      `no record '${id}' in ${recordsPath(root)}; if '${id}' is not a project directory, pass --dir <project>`,
+      { record: id, root, ledger: recordsPath(root) }
+    );
+  }
   if (record.status === 'resolved') {
     throw new RefusedError('RECORD_RESOLVED', `record ${id} is already resolved`, { record: id });
   }

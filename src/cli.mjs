@@ -9,7 +9,7 @@ import { listDocs, showDoc, checkDoc, scaffoldDoc, createAdr } from './core/docs
 import { closeMilestone, getMilestone, listMilestones, reopenMilestone } from './core/milestones.mjs';
 import { planCoverage, sourceMap } from './core/coverage.mjs';
 import { listAdrs, setAdrStatus } from './core/adr.mjs';
-import { loadState } from './core/store.mjs';
+import { loadState, saveState, appendAudit } from './core/store.mjs';
 import { renderStatusPanel } from './core/text.mjs';
 import { listRecords, addRecord, resolveRecord } from './core/records.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
@@ -122,26 +122,22 @@ const GLOBAL_FLAGS = new Set(['json', 'help', 'version']);
 const INIT_FLAGS = ['empty-tasks'];
 const FLAG_SCOPES = {
   status: ['panel'],
-  'record:list': ['open'],
-  'record:add': ['severity'],
   report: [],
   compact: ['dry-run'],
   gate: ['approve', 'waive'],
   guard: ['observe', 'staged'],
-  scope: ['apply'],
+  scope: ['apply', 'force'],
   export: ['a2a'],
   'a2a:serve': ['no-cancel'],
   'task:add': ['force'],
+  'task:edit': ['force'],
   'task:report': ['dry-run'],
   'task:list': ['ready'],
   'task:cancel': ['cascade'],
   'task:show': ['context'],
   next: ['context'],
-  skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force]'],
-  record: ['Persist gaps and decisions so they are not forgotten.', 'trellis record <list|add|resolve> ...'],
-  'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--json]'],
-  'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN>] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
-  'record:resolve': ['Resolve a record; decisions require a human and --follow-up.', 'trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>'],
+  'record:list': ['open'],
+  'record:add': ['severity'],
   'plan:coverage': ['strict'],
   restore: ['force'],
   init: INIT_FLAGS,
@@ -209,7 +205,10 @@ function dirOf(args, positionalIndex = 0) {
   const candidate = args.positionals[positionalIndex];
   // An evidence/task/question id is never a project directory. Treating it as
   // one turns `evidence retract EV-...` into a scan of a non-existent root.
-  const looksLikeId = typeof candidate === 'string' && /^(EV-[A-Za-z0-9-]+|T-\d+|Q-\d+)$/.test(candidate);
+  // Every id shape the CLI accepts must be listed here, or the id is mistaken
+  // for a directory and the command reports "unknown" instead of "wrong root".
+  const looksLikeId =
+    typeof candidate === 'string' && /^(EV-[A-Za-z0-9-]+|T-\d+|Q-\d+|R-\d+|RP-\d+)$/.test(candidate);
   return path.resolve(looksLikeId ? process.cwd() : candidate || process.cwd());
 }
 
@@ -245,7 +244,7 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
   trellis task cancel <T-NNN> --by human:<name> --reason <text>
   trellis task finish <T-NNN> --run <command> (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>
-  trellis task edit <T-NNN> [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--priority <p>] --by <role>:<name>
+  trellis task edit <T-NNN> [--force] [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--priority <p>] --by <role>:<name>
   trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>] [--dir <dir>]
   trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>
   trellis task reports [<T-NNN>] [--all]
@@ -348,7 +347,7 @@ const HELP = {
   'task:recover': ['Return an in_progress task with no lease to ready or todo.', 'trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]'],
   'task:cancel': ['Cancel work that is no longer needed; canceled tasks do not satisfy dependencies.', 'trellis task cancel <T-NNN> --by human:<name> --reason <text> [--cascade]'],
   'task:finish': ['Run verification, record evidence and declare disposition.', 'trellis task finish <T-NNN> --run <command> (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>'],
-  'task:edit': ['Edit a task field through the board validator (adds an audit record).', 'trellis task edit <T-NNN> [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--parent <T-NNN>] [--source <ref>] [--priority <p>] --by <role>:<name>'],
+  'task:edit': ['Edit a task field through the board validator (adds an audit record).', 'trellis task edit <T-NNN> [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--parent <T-NNN>] [--source <ref>] [--priority <p>] [--force] --by <role>:<name>'],
   evidence: ['Evidence log operations.', 'trellis evidence <add|list|retract> ...'],
   'evidence:add': ['Record evidence for a task.', 'trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text>] [--supersedes <EV,...>] --by <role>:<name>'],
   'evidence:list': ['List evidence, optionally for one task.', 'trellis evidence list [--task <T-NNN>] [--json]'],
@@ -1039,6 +1038,7 @@ async function dispatch(args) {
         dependsOn: options['depends-on'],
         priority: options.priority,
         scope: options.scope,
+        force: Boolean(options.force),
         parent: options.parent,
         source: options.source,
         by: options.by
@@ -1285,9 +1285,21 @@ async function dispatch(args) {
       const taskId = args.positionals[0];
       if (!taskId) throw new UsageError('lease release needs a task id');
       if (!options.by) throw new UsageError('lease release needs --by <role>:<name>');
+      // Releasing an unheld lease already has the requested end state. Refusing
+      // it turns "someone else released it a second ago" into a lane-wide
+      // blocker, and a refusal with no audit entry cannot be proven afterwards.
       const released = await releaseLease(dir, taskId, options.by);
-      if (!released) throw new RefusedError('LEASE_NOT_HELD', `no held lease for ${taskId}`, { task: taskId });
-      return { data: { taskId, released }, exitCode: 0, print: () => console.log(`released ${taskId}`) };
+      const state = await loadState(dir);
+      appendAudit(state, released ? 'lease.released' : 'lease.release.noop', options.by, {
+        task: taskId,
+        ...(released ? {} : { reason: 'already not held' })
+      });
+      await saveState(dir, state);
+      return {
+        data: { taskId, released, alreadyReleased: !released },
+        exitCode: 0,
+        print: () => console.log(released ? `released ${taskId}` : `${taskId} was already released`)
+      };
     }
     if (subcommand === 'reap') {
       if (!options.by) throw new UsageError('lease reap needs --by human:<name>');

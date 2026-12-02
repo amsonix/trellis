@@ -89,9 +89,10 @@ test('refusals exit 3 and missing state exits 4', async () => {
   try {
     await run(['init', dir, '--name', 'demo', '--json']);
 
+    // Releasing an unheld lease is the requested end state, not a refusal.
     const noLease = await run(['lease', 'release', 'T-001', '--by', 'coordinator:lead', '--dir', dir, '--json']);
-    assert.equal(noLease.code, 3);
-    assert.equal(JSON.parse(noLease.stdout).error.code, 'LEASE_NOT_HELD');
+    assert.equal(noLease.code, 0);
+    assert.equal(JSON.parse(noLease.stdout).data.alreadyReleased, true);
 
     const wrongOrder = await run(['gate', 'G1', '--approve', '--by', 'architect:a', '--dir', dir, '--json']);
     assert.equal(wrongOrder.code, 3);

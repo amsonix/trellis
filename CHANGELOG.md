@@ -4,6 +4,27 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.47] - 2026-12-02
+
+### Fixed
+
+- `task report --state done` on an already-done row no longer returns before the
+  evidence gate: it re-verifies evidence, releases a stray lease and writes a
+  `task.done` audit event. A hand-edited `done` can no longer be laundered.
+- `task edit --scope` / `scope apply` refuse to rewrite a Scope cell that carries
+  prose (`TASK_SCOPE_PROSE`) instead of silently deleting it; `--force` drops it.
+  Non-path Scope entries are also reported by `check` as `TASK_SCOPE_PROSE`.
+- `lease release` is idempotent: an already-released lease exits 0 with
+  `alreadyReleased: true`, and the no-op is audited (`lease.release.noop`).
+- `R-NNN` and `RP-NNN` are recognised as ids by the argument parser, so
+  `record resolve R-NNN` no longer treats the id as a project directory.
+- `RECORD_UNKNOWN` / `REPORT_UNKNOWN` name the ledger path they searched and
+  suggest `--dir`; the record read path has no cache, so a stale index cannot
+  make `record list` and `record resolve` disagree.
+- Backticks around a Scope entry are stripped, so `` `bench/b.md` `` authorises
+  `bench/b.md` instead of matching nothing.
+- 292 `node:test` cases.
+
 ## [0.9.46] - 2026-11-27
 
 ### Added
@@ -891,3 +912,4 @@ All notable changes to this project are recorded here. The format follows
 [0.9.44]: https://github.com/amsonix/trellis/releases/tag/v0.9.44
 [0.9.45]: https://github.com/amsonix/trellis/releases/tag/v0.9.45
 [0.9.46]: https://github.com/amsonix/trellis/releases/tag/v0.9.46
+[0.9.47]: https://github.com/amsonix/trellis/releases/tag/v0.9.47

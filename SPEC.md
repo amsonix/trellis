@@ -192,7 +192,13 @@ Rules:
    `review` and `blocked` are **legacy**: they remain readable for old boards
    and may only move out (to `pending`/`done`/`in_progress`); new transitions
    into them are `TASK_STATE_LEGACY`.
-5. `Scope` is a comma-separated list of path prefixes. A path is in scope when
+5. `Scope` is a comma-separated list of path prefixes. Backticks around an entry
+   are stripped (the board is Markdown), so `` `bench/b.md` `` is the path
+   `bench/b.md` and authorises it. An entry that is not a path — it contains
+   whitespace or a `#` comment — is reported as `TASK_SCOPE_PROSE` (warn): it
+   authorises no file. Rewriting a Scope cell that contains such text is
+   refused (`TASK_SCOPE_PROSE`) unless `--force` is given, so `task edit
+   --scope` cannot silently delete it. A path is in scope when
    it equals a prefix or starts with `prefix/`. `-` is not allowed. A prefix
    must be relative: `..`, `*`, a leading `/` and backslashes are rejected.
 6. `Depends on` is a comma-separated list of task IDs, or `-`.
@@ -222,7 +228,12 @@ Rules:
     (`CHILD_CANCELED`). Parent-child scope overlap is exempt from the G4 check.
     `task cancel --cascade` cancels open children first.
 14. `done` requires at least one `pass` evidence item for the task and no
-    `fail` evidence. `inconclusive` is not a pass.
+    `fail` evidence. `inconclusive` is not a pass. Reporting `done` on a row
+    that is already `done` re-runs the same evidence gate and writes a
+    `task.done` audit event (`idempotent: true`); it never returns silently, so
+    a hand-edited row cannot acquire a `done` with no proof and no trace. This
+    is also the supported way to backfill the audit trail for an old row that
+    already has passing evidence.
 15. New work — a requirement, a bug report, test feedback — is added with
     `task add`, which validates rules 1–9 before appending the row and records
     `task.added` with the actor. Overlapping scope without a dependency is
@@ -444,8 +455,10 @@ A lease is a held claim over write domains. Active leases are recorded in
 - `task finish` / `task report --state pending` releases the lease.
 - `lease release <T-NNN> --by <role>:<name>` releases a held lease without
   completing the task — the recovery path when a task is abandoned or blocked.
-  The record keeps `releasedAt` and `releasedBy`; releasing a lease nobody
-  holds is refused.
+  The record keeps `releasedAt` and `releasedBy`. Releasing a lease nobody
+  holds is a success (`alreadyReleased: true`) because it is the requested end
+  state, and the no-op is audited as `lease.release.noop` so a refused or
+  repeated release stays provable.
 - `guard commit --task <id> --staged` reads `git diff --cached --name-only` and
   refuses a staged path that is outside the task's scope or covered by another
   task's held lease.
