@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `search <query>` (CLI + `trellis_search` over MCP): dependency-free bigram
+  BM25 over records and task titles. It matches Chinese phrases that SQLite
+  FTS5's unicode61 tokenizer misses, and needs no index file.
+- 300 `node:test` cases.
+
 ## [0.9.49] - 2026-12-12
 
 ### Added

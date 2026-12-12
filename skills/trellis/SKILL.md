@@ -75,6 +75,7 @@ trellis task show T-NNN --context     # this task's records, printed
 trellis record show R-NNN             # one record
 trellis record list --related T-NNN   # records that name this task
 trellis record list --json            # all records, including resolutions
+trellis search "<words>"              # Chinese-friendly text search
 ```
 
 `next` already carries each ready task's open records and settled conclusions

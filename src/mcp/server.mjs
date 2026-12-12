@@ -24,6 +24,7 @@ import {
 } from '../core/project.mjs';
 import { listRecords, addRecord, resolveRecord } from '../core/records.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport } from '../core/reports.mjs';
+import { searchProject } from '../core/search.mjs';
 import { listDocs, showDoc, checkDoc, createAdr } from '../core/docs.mjs';
 import { planCoverage } from '../core/coverage.mjs';
 import {
@@ -190,6 +191,16 @@ const readTools = [
     description: 'The available profiles and their required artifacts.',
     inputSchema: object(),
     run: () => ({ profiles: listProfiles() })
+  },
+  {
+    name: 'trellis_search',
+    description: 'Find related records and tasks by text. Use when you need what a previous session established; not for listing everything (use trellis_record_list). Chinese-friendly: it matches character bigrams, which SQLite FTS5 unicode61 does not.',
+    inputSchema: object({
+      dir: dirProp,
+      query: text('Words or a phrase.'),
+      limit: { type: 'integer', minimum: 1, description: 'Maximum hits. Defaults to 10.' }
+    }, ['query']),
+    run: (args) => searchProject(dirOf(args), args.query, { limit: args.limit ?? 10 })
   },
   {
     name: 'trellis_record_list',

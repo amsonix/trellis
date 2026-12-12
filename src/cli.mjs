@@ -13,6 +13,7 @@ import { loadState, saveState, appendAudit } from './core/store.mjs';
 import { renderStatusPanel } from './core/text.mjs';
 import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
+import { searchProject } from './core/search.mjs';
 import {
   initProject,
   syncSkill,
@@ -80,6 +81,7 @@ const VALUE_OPTIONS = new Set([
   'supersedes',
   'file',
   'related',
+  'limit',
   'scope',
   'milestone',
   'acceptance',
@@ -104,6 +106,7 @@ const VALUE_OPTIONS = new Set([
   'supersedes',
   'file',
   'related',
+  'limit',
   'children-of',
   'parent',
   'source',
@@ -248,6 +251,7 @@ Usage:
        profile defaults to generic, name defaults to the directory name)
   trellis status [dir] [--panel] [--json]
   trellis check [dir] [--stage <stage>] [--json]
+  trellis search <query> [dir] [--limit <n>]
   trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
   trellis brief [dir] [--role <role>] [--json]
   trellis report [dir] [--json]
@@ -710,6 +714,21 @@ async function dispatch(args) {
     }
     const data = await nextAction(dirOf(args), options.role || null, { limit, batch, strategy });
     return { data, exitCode: 0, print: () => printNext(data) };
+  }
+
+  if (command === 'search') {
+    const query = args.positionals.join(' ').trim();
+    if (!query) throw new UsageError('search needs a query');
+    const limit = options.limit === undefined ? 10 : Number.parseInt(options.limit, 10);
+    if (!Number.isInteger(limit) || limit < 1) throw new UsageError('--limit must be a positive integer');
+    const data = await searchProject(dirOf(args), query, { limit });
+    return { data, exitCode: 0, print: () => {
+      if (data.length === 0) {
+        console.log('no matches; try a shorter phrase or a different term');
+        return;
+      }
+      for (const hit of data) console.log(`${hit.id} [${hit.type}] ${hit.title}${hit.resolution ? ` → ${hit.resolution}` : ''}`);
+    } };
   }
 
   if (command === 'brief') {

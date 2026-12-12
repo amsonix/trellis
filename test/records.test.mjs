@@ -12,6 +12,7 @@ async function reportTaskDone(dir, taskId, by) {
 }
 import { approveGate } from '../src/core/gates.mjs';
 import { nextAction } from '../src/core/project.mjs';
+import { searchProject } from '../src/core/search.mjs';
 import { addTask } from '../src/core/mutations.mjs';
 import { projectStatus, projectReport, taskShow } from '../src/core/project.mjs';
 import { addRecord, listRecords, resolveRecord, getRecord } from '../src/core/records.mjs';
@@ -273,6 +274,21 @@ test('record show returns one record and refuses an unknown id', async () => {
       () => getRecord(dir, 'R-999'),
       (error) => error.code === 'RECORD_UNKNOWN'
     );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('search matches Chinese bigrams and returns nothing for an absent term', async () => {
+  const dir = await makeProject('generic');
+  try {
+    const record = await addRecord(dir, {
+      kind: 'gap', text: '五项破坏性变更没有覆盖 error path', by: 'executor:a'
+    });
+    const hits = await searchProject(dir, '破坏性', { limit: 5 });
+    assert.deepEqual(hits.map((hit) => hit.id), [record.id]);
+    assert.deepEqual(await searchProject(dir, '完全不存在的词', { limit: 5 }), []);
+    assert.deepEqual(await searchProject(dir, '', { limit: 5 }), []);
   } finally {
     await cleanup(dir);
   }
