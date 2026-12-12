@@ -22,7 +22,8 @@ export function auditHelp(source) {
   for (const option of documented) {
     assert.ok(accepted.has(option), `help documents --${option}, but the parser rejects it`);
   }
-  const global = new Set(['dir', 'json', 'help', 'version']);
+  // Flags that apply to every command; they are documented once, not per usage.
+  const global = new Set(['dir', 'json', 'help', 'version', 'session']);
   const missing = [...accepted].filter((option) => !global.has(option) && !documented.has(option));
   assert.deepEqual(missing, [], `the parser accepts undocumented options: ${missing.join(', ')}`);
   return { documented, accepted };

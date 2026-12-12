@@ -81,6 +81,7 @@ const VALUE_OPTIONS = new Set([
   'supersedes',
   'file',
   'related',
+  'session',
   'limit',
   'scope',
   'milestone',
@@ -106,6 +107,7 @@ const VALUE_OPTIONS = new Set([
   'supersedes',
   'file',
   'related',
+  'session',
   'limit',
   'children-of',
   'parent',
@@ -123,7 +125,7 @@ const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', '
 
 // A flag is only accepted where it means something. Every other flag is a
 // usage error, so `task add --dry-run` cannot silently write a task.
-const GLOBAL_FLAGS = new Set(['json', 'help', 'version']);
+const GLOBAL_FLAGS = new Set(['json', 'help', 'version', 'session']);
 const INIT_FLAGS = ['empty-tasks'];
 const FLAG_SCOPES = {
   status: ['panel'],
@@ -306,6 +308,11 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis help [command] [subcommand]
   trellis --version
   trellis --help
+
+Global flags:
+  --json          print the machine envelope; wins over --panel
+  --session <id>  stamp audit and evidence entries with the agent session, so
+                  a ledger can answer "did this session redo the last one"
 
 Exit codes:
   0 success / checks pass
@@ -1588,6 +1595,10 @@ export async function main(argv) {
       console.error(`error ${usageError.code}: ${usageError.message}`);
     }
     return usageError.exitCode;
+  }
+
+  if (typeof args.options.session === 'string' && args.options.session.trim() !== '') {
+    process.env.TRELLIS_SESSION = args.options.session.trim();
   }
 
   try {

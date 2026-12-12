@@ -6,7 +6,7 @@ import { makeCheck } from './checks.mjs';
 import { ProtocolError, RefusedError, UsageError } from './errors.mjs';
 import { exists, fileSha256, nowIso, parseActor, readText, renameWithRetry, assertMaxLength, syncFile, syncDirectory } from './util.mjs';
 import { STATE_DIR } from './store.mjs';
-import { currentAgent } from './identity.mjs';
+import { currentAgent, currentSession } from './identity.mjs';
 import { gitInfo, headCommit } from './git.mjs';
 
 export const EVIDENCE_DIR = `${STATE_DIR}/evidence`;
@@ -256,6 +256,7 @@ export async function addEvidence(root, { taskId, kind, uri, verdict, by, note =
     producedBy: actor.raw,
     producedAt: nowIso(),
     agent: currentAgent(),
+    session: currentSession(),
     note,
     proves: proves === null ? null : String(proves).trim(),
     commit: git.commit,

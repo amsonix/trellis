@@ -12,3 +12,14 @@ export function currentAgent() {
   if (trimmed === '') return null;
   return trimmed.slice(0, 120);
 }
+
+// Which agent session produced an event. Without it an audit log cannot answer
+// "did this session re-do what the last one did", which is the only way to
+// prove a coordination change worked.
+export function currentSession() {
+  const value = process.env.TRELLIS_SESSION;
+  if (!value) return null;
+  const trimmed = String(value).trim();
+  if (trimmed === '') return null;
+  return trimmed.slice(0, 120);
+}

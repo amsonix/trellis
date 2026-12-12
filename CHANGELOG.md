@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `--session <id>` (or `TRELLIS_SESSION`) stamps every audit and evidence entry
+  with the agent session that produced it. Without it a ledger can record what
+  happened but never answer "did this session redo the last one" — the question
+  every coordination change has to be measured against.
+- 305 `node:test` cases.
+
 ## [0.9.51] - 2026-12-12
 
 ### Changed
