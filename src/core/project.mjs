@@ -24,7 +24,7 @@ import { addEvidence, verifyTaskEvidence, requirePassingEvidence, listEvidence }
 import { acquireLease, releaseLease, leaseStatus, leaseConflicts } from './lease.mjs';
 import { milestoneProgress as computeMilestoneProgress } from './milestones.mjs';
 import { coverageFor, sourceMap } from './coverage.mjs';
-import { addRecord, listRecords, recordSummary, resolveRecord } from './records.mjs';
+import { addRecord, listRecords, recordSummary, resolveRecord, recordRefsForTask } from './records.mjs';
 import { taskReportSummary } from './reports.mjs';
 import { defaultState, loadState, saveState, appendAudit } from './store.mjs';
 import { RefusedError, UnavailableError, UsageError } from './errors.mjs';
@@ -503,6 +503,10 @@ async function computeNext(root, state, tasks, checks, role = null) {
   if (gateSatisfied(state, 'G4') && !gateSatisfied(state, 'G6') && stage === 'executing') {
     const { ready, excluded } = await leaseBlockedReady(root, tasks, role);
     if (ready.length > 0) {
+      // A task's own conclusions travel with it: the agent should not need a
+      // second call to learn what was already decided about this work.
+      const recordRefs = new Map();
+      for (const task of ready) recordRefs.set(task.id, await recordRefsForTask(root, task.id));
       return {
         kind: 'tasks',
         source: 'ready',
@@ -515,6 +519,7 @@ async function computeNext(root, state, tasks, checks, role = null) {
           priority: task.priority,
           createdAt: task.createdAt,
           ageDays: ageDays(task),
+          records: recordRefs.get(task.id) ?? { open: [], conclusions: [], openTotal: 0 },
           parent: task.parent ?? null,
           source: task.source ?? null,
           openChildren: tasks.filter(

@@ -73,7 +73,15 @@ async function loadRecords(root) {
   return map;
 }
 
-export async function listRecords(root, { openOnly = false, kind = null, fromTask = null, status = null, severity = null } = {}) {
+// A record can name a task in its text without having been filed from it:
+// 292 of 309 records in a real board name a T-id, but only 12 carry
+// `fromTask`. Both are the same claim, so both count.
+function namesTask(record, taskId) {
+  if (record.fromTask === taskId) return true;
+  return new RegExp(`(^|[^A-Za-z0-9-])${taskId}([^0-9]|$)`).test(record.text ?? '');
+}
+
+export async function listRecords(root, { openOnly = false, kind = null, fromTask = null, status = null, severity = null, related = null } = {}) {
   const records = [...(await loadRecords(root)).values()];
   return records
     .filter((record) => (openOnly ? record.status === 'open' : true))
@@ -81,6 +89,7 @@ export async function listRecords(root, { openOnly = false, kind = null, fromTas
     .filter((record) => (fromTask ? record.fromTask === fromTask : true))
     .filter((record) => (status ? record.status === status : true))
     .filter((record) => (severity ? record.severity === severity : true))
+    .filter((record) => (related ? namesTask(record, related) : true))
     .sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
 }
 
@@ -163,4 +172,29 @@ export async function recordSummary(root) {
     decision: records.filter((record) => record.kind === 'decision').length,
     high: records.filter((record) => record.severity === 'high').length
   };
+}
+
+export async function recordRefsForTask(root, taskId, { limit = 3 } = {}) {
+  const records = (await listRecords(root)).filter((record) => namesTask(record, taskId));
+  const open = records
+    .filter((record) => record.status === 'open')
+    .slice(0, limit)
+    .map((record) => ({ id: record.id, kind: record.kind, text: record.text, status: record.status }));
+  const conclusions = records
+    .filter((record) => record.status === 'resolved')
+    .slice(0, limit)
+    .map((record) => ({ id: record.id, text: record.text, resolution: record.resolution }));
+  return { open, conclusions, openTotal: records.filter((record) => record.status === 'open').length };
+}
+
+export async function getRecord(root, id) {
+  const record = (await loadRecords(root)).get(id);
+  if (!record) {
+    throw new RefusedError(
+      'RECORD_UNKNOWN',
+      `no record '${id}' in ${recordsPath(root)}; if '${id}' is not a project directory, pass --dir <project>`,
+      { record: id, root }
+    );
+  }
+  return record;
 }

@@ -71,9 +71,15 @@ records; `G6` fails while a decision is open.
 After a human resolves a decision, read the record and act on it:
 
 ```bash
-trellis task show T-NNN --context    # records resolved from that task
-trellis record list --json           # all records, including resolutions
+trellis task show T-NNN --context     # this task's records, printed
+trellis record show R-NNN             # one record
+trellis record list --related T-NNN   # records that name this task
+trellis record list --json            # all records, including resolutions
 ```
+
+`next` already carries each ready task's open records and settled conclusions
+(`records.open`, `records.conclusions`), so read those before reopening a
+question a previous session already settled.
 
 If the decision requires new work, create a task and link it back with the
 record in `Source` (Source is a comma-separated list):

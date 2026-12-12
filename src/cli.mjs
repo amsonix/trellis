@@ -11,7 +11,7 @@ import { planCoverage, sourceMap } from './core/coverage.mjs';
 import { listAdrs, setAdrStatus } from './core/adr.mjs';
 import { loadState, saveState, appendAudit } from './core/store.mjs';
 import { renderStatusPanel } from './core/text.mjs';
-import { listRecords, addRecord, resolveRecord } from './core/records.mjs';
+import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
 import {
   initProject,
@@ -79,6 +79,7 @@ const VALUE_OPTIONS = new Set([
   'text',
   'supersedes',
   'file',
+  'related',
   'scope',
   'milestone',
   'acceptance',
@@ -102,6 +103,7 @@ const VALUE_OPTIONS = new Set([
   'logs-keep',
   'supersedes',
   'file',
+  'related',
   'children-of',
   'parent',
   'source',
@@ -334,7 +336,7 @@ const HELP = {
   plan: ['Plan coverage and derivations.', 'trellis plan <coverage> ...'],
   skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force]'],
   record: ['Persist gaps and decisions so they are not forgotten.', 'trellis record <' + subcommandsOf('record') + '> ...'],
-  'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--json]'],
+  'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--related <T-NNN>] [--json]'],
   'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN>] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
   'record:resolve': ['Resolve a record; decisions require a human and --follow-up.', 'trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>'],
   'plan:coverage': ['Map ROADMAP exit criteria to tasks through Source.', 'trellis plan coverage [dir] [--strict] [--json]'],
@@ -547,7 +549,15 @@ function printNext(data) {
     if (data.checks.length > 0) printChecks({ checks: data.checks, summary: summarize(data.checks) });
   } else if (data.kind === 'tasks') {
     console.log('next tasks:');
-    for (const task of data.tasks) console.log(`  ${task.id} ${task.title} (${task.role})`);
+    for (const task of data.tasks) {
+      console.log(`  ${task.id} ${task.title} (${task.role})`);
+      for (const record of task.records?.open ?? []) {
+        console.log(`      open ${record.id} [${record.kind}] ${record.text}`);
+      }
+      for (const record of task.records?.conclusions ?? []) {
+        console.log(`      settled ${record.id}: ${record.resolution ?? record.text}`);
+      }
+    }
   } else {
     console.log('waiting: no gate or task is actionable');
     for (const item of data.attention ?? []) console.log(`  - [${item.code}] ${item.message}`);
@@ -858,10 +868,21 @@ async function dispatch(args) {
         kind: options.kind || null,
         fromTask: options.from || null,
         status: options.status || null,
-        severity: options.severity || null
+        severity: options.severity || null,
+        related: options.related || null
       });
       return { data, exitCode: 0, print: () => {
         for (const record of data) console.log(`${record.id} [${record.kind}/${record.status}] ${record.text}${record.fromTask ? ` (${record.fromTask})` : ''}`);
+      } };
+    }
+    if (subcommand === 'show') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError('record show needs a record id');
+      const data = await getRecord(dirOf(args), id);
+      return { data, exitCode: 0, print: () => {
+        console.log(`${data.id} [${data.kind}/${data.status}] ${data.text}`);
+        console.log(`  from: ${data.fromTask ?? '-'} | severity: ${data.severity} | by: ${data.by}`);
+        if (data.resolution) console.log(`  resolution: ${data.resolution} (${data.resolvedBy})`);
       } };
     }
     if (subcommand === 'add') {

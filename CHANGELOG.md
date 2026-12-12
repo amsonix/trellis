@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `record show <R-NNN>` reads one record (it was documented by the skill but did
+  not exist as a subcommand).
+- `record list --related <T-NNN>` finds records that only name the task in their
+  text: 292 of 309 records in a real board do that, while only 12 carry
+  `fromTask`.
+- `next` attaches `records.open` and `records.conclusions` to every ready task,
+  so a session sees what was already settled without a second call; the human
+  output prints them too.
+- 299 `node:test` cases.
+
 ## [0.9.48] - 2026-12-12
 
 ### Fixed

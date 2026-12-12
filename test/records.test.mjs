@@ -11,9 +11,10 @@ async function reportTaskDone(dir, taskId, by) {
   await reportTask(dir, taskId, { state: 'done', by });
 }
 import { approveGate } from '../src/core/gates.mjs';
+import { nextAction } from '../src/core/project.mjs';
 import { addTask } from '../src/core/mutations.mjs';
 import { projectStatus, projectReport, taskShow } from '../src/core/project.mjs';
-import { addRecord, listRecords, resolveRecord } from '../src/core/records.mjs';
+import { addRecord, listRecords, resolveRecord, getRecord } from '../src/core/records.mjs';
 import { parseTasks } from '../src/core/tasks.mjs';
 import { cleanup, makeProject } from './helpers.mjs';
 
@@ -219,6 +220,59 @@ test('record list filters by status and severity', async () => {
     assert.deepEqual((await listRecords(dir, { status: 'open', severity: 'high' })).map((r) => r.id), [high.id]);
     assert.equal((await listRecords(dir, { severity: 'low' })).length, 1);
     assert.equal((await listRecords(dir)).length, 3);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('a task carries its open records and settled conclusions into next', async () => {
+  const dir = await makeProject('generic');
+  try {
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann'],
+      ['G3', 'human:alice'], ['G4', 'coordinator:kim']
+    ]) await approveGate(dir, gate, { by });
+
+    const decision = await addRecord(dir, {
+      kind: 'decision', text: 'T-001 use A or B?', by: 'executor:w1'
+    });
+    await resolveRecord(dir, decision.id, { resolution: 'B', by: 'human:alice', followUp: 'none' });
+    const gap = await addRecord(dir, { kind: 'gap', text: 'T-001 error path uncovered', by: 'executor:w1' });
+
+    const action = await nextAction(dir);
+    assert.equal(action.kind, 'tasks');
+    const task = action.tasks.find((item) => item.id === 'T-001');
+    assert.ok(task, JSON.stringify(action.tasks.map((t) => t.id)));
+    assert.deepEqual(task.records.open.map((r) => r.id), [gap.id]);
+    assert.deepEqual(task.records.conclusions.map((r) => r.id), [decision.id]);
+    assert.equal(task.records.conclusions[0].resolution, 'B');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('record list --related finds records that only name the task in their text', async () => {
+  const dir = await makeProject('generic');
+  try {
+    const named = await addRecord(dir, { kind: 'gap', text: 'T-001 的 error path 未覆盖', by: 'executor:a' });
+    await addRecord(dir, { kind: 'gap', text: 'unrelated work', by: 'executor:a' });
+    const related = await listRecords(dir, { related: 'T-001' });
+    assert.deepEqual(related.map((r) => r.id), [named.id]);
+    assert.deepEqual(await listRecords(dir, { related: 'T-999' }), []);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('record show returns one record and refuses an unknown id', async () => {
+  const dir = await makeProject('generic');
+  try {
+    const record = await addRecord(dir, { kind: 'gap', text: 'x', by: 'executor:a' });
+    assert.equal((await getRecord(dir, record.id)).id, record.id);
+    await assert.rejects(
+      () => getRecord(dir, 'R-999'),
+      (error) => error.code === 'RECORD_UNKNOWN'
+    );
   } finally {
     await cleanup(dir);
   }
