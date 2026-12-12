@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { ROLES, TASK_STATUSES, TASK_PRIORITIES, TASK_PRIORITY_RANK, META_DIR } from './constants.mjs';
 import { ARTIFACTS } from './artifacts.mjs';
@@ -67,12 +68,33 @@ function splitRow(line) {
   return splitTableRow(line);
 }
 
+// One `status` used to parse the whole board a dozen times (see issue 11:
+// `parses = 2 + 10·N`). The parse is a pure function of the file's bytes, so
+// cache on a content hash — never on mtime, which `git checkout` rewrites and
+// which a same-size edit defeats. The cached value is cloned on the way out:
+// callers have always owned the objects they get back and some of them mutate.
+let taskCache = null;
+
+export function clearTaskCache() {
+  taskCache = null;
+}
+
 export async function parseTasks(root) {
   const file = path.join(root, META_DIR, TASKS_FILE);
   if (!(await exists(file))) {
     return { tasks: [], error: { code: 'TASKS_MISSING', message: `${TASKS_FILE} does not exist` } };
   }
   const text = await readText(file);
+  const key = crypto.createHash('sha256').update(text).digest('hex');
+  if (taskCache && taskCache.root === root && taskCache.key === key) {
+    return structuredClone(taskCache.value);
+  }
+  const value = parseTaskText(text);
+  taskCache = { root, key, value };
+  return structuredClone(value);
+}
+
+function parseTaskText(text) {
   const table = parseMarkdownTable(text);
   if (!table) {
     return { tasks: [], error: { code: 'TASKS_TABLE_MISSING', message: `${TASKS_FILE} has no Markdown table` } };

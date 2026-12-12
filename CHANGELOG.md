@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `parseTasks` caches on a sha256 of the board's bytes (never on mtime) and
+  clones the cached value, so callers keep owning their objects. A `status` on a
+  1,422-task / 4.4 MB board drops from 1.22 s to 0.90 s; the repeated-parse term
+  is `2 + 10·N` per call.
+- 307 `node:test` cases.
+
 ## [0.9.52] - 2026-12-12
 
 ### Added
