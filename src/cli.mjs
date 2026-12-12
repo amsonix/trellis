@@ -1140,6 +1140,20 @@ async function dispatch(args) {
           } else {
             console.log(`claimed ${taskId}; lease ${data.lease.id} on ${data.lease.domains.join(', ')}`);
           }
+          if (data.work) {
+            console.log(`  acceptance: ${data.work.acceptance}`);
+            console.log(`  verification: ${data.work.verification}`);
+            for (const record of data.work.records?.open ?? []) {
+              console.log(`  open ${record.id} [${record.kind}] ${record.text}`);
+            }
+            for (const record of data.work.records?.conclusions ?? []) {
+              console.log(`  settled ${record.id}: ${record.resolution ?? record.text}`);
+            }
+            if (data.work.reports?.count) {
+              console.log(`  reports: ${data.work.reports.count} archived (latest ${data.work.reports.latest.id})`);
+            }
+            console.log(`  finish: ${data.work.finish}`);
+          }
         }
       };
     }

@@ -43,7 +43,9 @@ test('a failing command records failing evidence and refuses done', async () => 
     await writeFile(script, 'process.exit(1);\n');
     await claimTask(dir, 'T-001', { by: 'executor:w1', disposition: 'clear' });
     await assert.rejects(
-      () => finishTask(dir, 'T-001', { run: `"${process.execPath}" "${script}"`, by: 'executor:w1' }),
+      () => finishTask(dir, 'T-001', {
+        run: `"${process.execPath}" "${script}"`, by: 'executor:w1', disposition: 'clear'
+      }),
       (error) => error.code === 'TASK_FINISH_FAILED'
     );
     const { tasks } = await parseTasks(dir);

@@ -1109,7 +1109,18 @@ export async function claimTask(root, taskId, { by, paths, dryRun = false } = {}
     appendAudit(state, 'task.claimed', actor, { task: taskId, lease: lease.id });
   }
   await saveState(root, state);
-  return { task: { ...task, status: 'in_progress' }, lease, takenOver };
+  // Everything the executor needs to start belongs in the claim answer: the
+  // task's own conclusions, its archived reports and the exact finish command.
+  // Otherwise the agent spends the next 2-3 turns fetching them.
+  const work = {
+    acceptance: task.acceptance,
+    verification: task.verification,
+    scope: task.scope,
+    records: await recordRefsForTask(root, taskId),
+    reports: await taskReportSummary(root, taskId),
+    finish: `trellis task finish ${taskId} --run "<verification>" --disposition clear --by ${actor.raw}`
+  };
+  return { task: { ...task, status: 'in_progress' }, lease, takenOver, work };
 }
 
 export async function addTask(
@@ -1811,6 +1822,17 @@ export async function finishTask(root, taskId, { run, by, disposition = null, ga
       status: task.status
     });
   }
+  // Validate the disposition before spawning the verification command. Checking
+  // it afterwards ran the whole suite, wrote a log and recorded evidence, then
+  // refused — so the agent paid for a test run it had to repeat.
+  const declared = disposition === 'clear' || Boolean(gap) || Boolean(decision);
+  if (!declared) {
+    throw new RefusedError(
+      'TASK_DISPOSITION_REQUIRED',
+      'declare --disposition clear, or record a --gap / --decision before finishing',
+      { task: taskId }
+    );
+  }
 
   const logDir = path.join(root, META_DIR, 'logs');
   const logName = `${taskId}-${nowIso().replace(/[:.]/g, '-')}.log`;
@@ -1860,14 +1882,6 @@ export async function finishTask(root, taskId, { run, by, disposition = null, ga
       log,
       evidence: evidence.id
     });
-  }
-  const declared = disposition === 'clear' || Boolean(gap) || Boolean(decision);
-  if (!declared) {
-    throw new RefusedError(
-      'TASK_DISPOSITION_REQUIRED',
-      'declare --disposition clear, or record a --gap / --decision before finishing',
-      { task: taskId }
-    );
   }
   const records = [];
   if (gap) {

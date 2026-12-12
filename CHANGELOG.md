@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `task claim` returns a work package: acceptance, verification, scope, the
+  task's open records and settled conclusions, archived report count, and the
+  exact `task finish` command. It used to return only the lease, so the executor
+  spent the next turns fetching the same facts one at a time.
+- `task finish` validates the disposition **before** spawning the verification
+  command. It used to run the whole suite, write a log and record evidence, then
+  refuse — the agent paid for a test run it had to repeat.
+- 303 `node:test` cases.
+
 ## [0.9.50] - 2026-12-12
 
 ### Added
