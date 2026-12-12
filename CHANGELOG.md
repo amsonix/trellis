@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `board stats` reports the board's bytes, rows, per-column cost and the largest
+  row, with `BOARD_LARGE` / `ROW_TOO_LARGE` warnings (thresholds 1 MB / 8 MB and
+  1 KB / 8 KB per row).
+- `board strip --column <name>` removes one column and reports the bytes saved;
+  `--dry-run` leaves the file byte-identical. On a real board an unvalidated
+  prose column held 48.7% of the bytes, so one strip took 4.45 MB to 2.27 MB.
+- 310 `node:test` cases.
+
 ## [0.9.53] - 2026-12-12
 
 ### Changed

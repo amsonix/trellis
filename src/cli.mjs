@@ -14,6 +14,7 @@ import { renderStatusPanel } from './core/text.mjs';
 import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
 import { searchProject } from './core/search.mjs';
+import { boardStats, stripBoardColumn } from './core/board.mjs';
 import {
   initProject,
   syncSkill,
@@ -81,6 +82,7 @@ const VALUE_OPTIONS = new Set([
   'supersedes',
   'file',
   'related',
+  'column',
   'session',
   'limit',
   'scope',
@@ -107,6 +109,7 @@ const VALUE_OPTIONS = new Set([
   'supersedes',
   'file',
   'related',
+  'column',
   'session',
   'limit',
   'children-of',
@@ -148,7 +151,8 @@ const FLAG_SCOPES = {
   'plan:coverage': ['strict'],
   restore: ['force'],
   init: INIT_FLAGS,
-  'skill:sync': ['force']
+  'skill:sync': ['force'],
+  'board:strip': ['dry-run']
 };
 
 // One list per command, used by both HELP and the "unknown subcommand"
@@ -164,7 +168,8 @@ const SUBCOMMANDS = {
   adr: ['new', 'list', 'status', 'accept', 'reject', 'supersede', 'set-status'],
   doc: ['list', 'show', 'check', 'scaffold'],
   plan: ['coverage'],
-  skill: ['sync']
+  skill: ['sync'],
+  board: ['stats', 'strip']
 };
 
 function subcommandsOf(command) {
@@ -220,7 +225,7 @@ function parseArgv(argv) {
 
   const command = positionals.shift() ?? null;
   let subcommand = null;
-  if (['task', 'evidence', 'lease', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'skill'].includes(command)) {
+  if (['task', 'evidence', 'lease', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'skill', 'board'].includes(command)) {
     subcommand = positionals.shift() ?? null;
   }
   validateFlags(command, subcommand, options);
@@ -253,6 +258,8 @@ Usage:
        profile defaults to generic, name defaults to the directory name)
   trellis status [dir] [--panel] [--json]
   trellis check [dir] [--stage <stage>] [--json]
+  trellis board stats [dir] [--json]
+  trellis board strip [dir] --column <name> [--dry-run]
   trellis search <query> [dir] [--limit <n>]
   trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
   trellis brief [dir] [--role <role>] [--json]
@@ -345,6 +352,7 @@ const HELP = {
   'doc:check': ['Run the structural checks for one document.', 'trellis doc check <ID> [dir] [--json]'],
   'doc:scaffold': ['Create a missing document from its template (never overwrites).', 'trellis doc scaffold <ID> --by <role>:<name> [dir] [--json]'],
   plan: ['Plan coverage and derivations.', 'trellis plan <coverage> ...'],
+  board: ['Inspect or trim the task board.', 'trellis board <stats|strip> [dir] [--column <name>] [--dry-run] [--json]'],
   skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force]'],
   record: ['Persist gaps and decisions so they are not forgotten.', 'trellis record <' + subcommandsOf('record') + '> ...'],
   'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--related <T-NNN>] [--json]'],
@@ -721,6 +729,25 @@ async function dispatch(args) {
     }
     const data = await nextAction(dirOf(args), options.role || null, { limit, batch, strategy });
     return { data, exitCode: 0, print: () => printNext(data) };
+  }
+
+  if (command === 'board') {
+    if (subcommand === 'stats') {
+      const data = await boardStats(dirOf(args));
+      return { data, exitCode: 0, print: () => {
+        console.log(`${data.path}: ${data.bytes} B, ${data.rows} rows, largest row ${data.maxRow.bytes} B (line ${data.maxRow.line})`);
+        for (const column of data.columns.slice(0, 6)) console.log(`  ${column.name.padEnd(16)} ${column.bytes} B  ${column.percent}%`);
+        for (const warning of data.warnings) console.log(`  ${warning.level}: ${warning.code} (${warning.bytes} B)`);
+      } };
+    }
+    if (subcommand === 'strip') {
+      const data = await stripBoardColumn(dirOf(args), options.column, { dryRun: Boolean(options['dry-run']) });
+      return { data, exitCode: 0, print: () => {
+        console.log(`${data.dryRun ? 'would remove' : 'removed'} column '${data.column}' from ${data.rows} rows`);
+        console.log(`  ${data.bytesBefore} B -> ${data.bytesAfter} B (saved ${data.bytesSaved} B)`);
+      } };
+    }
+    throw new UsageError(`unknown board subcommand '${subcommand}' (${subcommandsOf('board')})`);
   }
 
   if (command === 'search') {
