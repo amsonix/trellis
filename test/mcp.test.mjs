@@ -79,9 +79,12 @@ test('the MCP server exposes read tools and never a gate approval', async () => 
       }
     }
 
+    // A disabled tool exists; the call is a tool failure the model can read,
+    // not an unknown method, so the model stops retrying other names.
     const disabled = await call(client, 'trellis_task_claim', { task: 'T-001', by: 'executor:w1' });
-    assert.equal(disabled.error.code, -32601);
-    assert.match(disabled.error.message, /TRELLIS_MCP_WRITE=1/);
+    assert.equal(disabled.error, undefined);
+    assert.equal(disabled.result.isError, true);
+    assert.match(disabled.result.content[0].text, /TRELLIS_MCP_WRITE=1/);
 
     const unknown = await client.request('nope');
     assert.equal(unknown.error.code, -32601);

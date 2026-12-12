@@ -592,6 +592,17 @@ async function computeNext(root, state, tasks, checks, role = null) {
   return { kind: 'waiting', attention: await buildAttention(root, state, tasks, checks) };
 }
 
+function taskGateCounts(taskGates = {}) {
+  const counts = { total: 0, passed: 0, failed: 0, pending: 0 };
+  for (const gate of Object.values(taskGates)) {
+    counts.total += 1;
+    if (gate.status === 'passed') counts.passed += 1;
+    else if (gate.status === 'failed') counts.failed += 1;
+    else counts.pending += 1;
+  }
+  return counts;
+}
+
 export async function projectStatus(root) {
   const state = await loadState(root);
   const parsed = await parseTasks(root);
@@ -621,10 +632,14 @@ export async function projectStatus(root) {
     gates,
     staleGates: stale,
     driftedGates: drift,
-    taskGates: state.taskGates,
+    // The per-task gate map grows with every task that passed review: at 1,411
+    // tasks it was 37% of `status`. Agents need the counts, not the history;
+    // `task show` still exposes the per-task gate.
+    taskGates: taskGateCounts(state.taskGates),
     tasks: taskCounts(tasks),
     checks: { summary: checksResult.summary, blocking: checksResult.checks.filter((check) => hasBlocking([check])) },
     attention,
+    attentionTotal: attention.length,
     leases,
     next
   };

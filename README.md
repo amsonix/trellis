@@ -421,8 +421,8 @@ Exit codes are part of the contract:
    JSON ledger is an index and an audit trail. `reindex` can rebuild it.
 2. **No LLM in the core.** The protocol validates structure, roles, tasks and
    evidence. The model writes the content; the protocol checks it.
-3. **Evidence over claims.** `task decide --decision accept` refuses unless there is
-   passing evidence. `inconclusive` is not a pass.
+3. **Evidence over claims.** `task report --state done` and `task finish` refuse
+   unless there is passing evidence. `inconclusive` is not a pass.
 4. **No self-approval.** A gate's approver role cannot be the role that produced
    the work.
 5. **Write domains are explicit.** `task claim` acquires a lease over the task's

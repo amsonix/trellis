@@ -190,7 +190,39 @@ const readTools = [
     description: 'The available profiles and their required artifacts.',
     inputSchema: object(),
     run: () => ({ profiles: listProfiles() })
-  }
+  },
+  {
+    name: 'trellis_record_list',
+    description: 'List persisted gaps and decisions.',
+    inputSchema: object({
+      dir: dirProp,
+      open: { type: 'boolean' },
+      kind: text('gap or decision.'),
+      from: text('Source task id.'),
+      status: text('open or resolved.'),
+      severity: text('high, medium or low.')
+    }),
+    run: (args) => listRecords(dirOf(args), {
+      openOnly: Boolean(args.open), kind: args.kind ?? null,
+      fromTask: args.from ?? null, status: args.status ?? null, severity: args.severity ?? null
+    })
+  },
+  {
+    name: 'trellis_task_reports',
+    description: 'List archived narrative reports for a task. Use when you need what a previous agent wrote; not for changing status (use trellis_task_report) and not for reading one report body (use trellis_task_report_show).',
+    inputSchema: object({
+      dir: dirProp,
+      task: text('Task id.'),
+      all: { type: 'boolean', description: 'Include superseded reports.' }
+    }),
+    run: (args) => listTaskReports(dirOf(args), { taskId: args.task ?? null, includeSuperseded: Boolean(args.all) })
+  },
+  {
+    name: 'trellis_task_report_show',
+    description: 'Read one archived task report.',
+    inputSchema: object({ dir: dirProp, report: text('Report id.') }, ['report']),
+    run: (args) => readTaskReport(dirOf(args), args.report)
+  },
 ];
 
 const writeTools = [
@@ -310,7 +342,7 @@ const writeTools = [
   },
   {
     name: 'trellis_task_report',
-    description: 'Report a task state change. done requires passing evidence.',
+    description: 'Change a task status (todo, ready, in_progress, done). Use when moving a task; not for reading archived reports (use trellis_task_reports) and not for finishing a task (use trellis_task_finish). done requires passing evidence.',
     inputSchema: object(
       {
         dir: dirProp,
@@ -329,22 +361,6 @@ const writeTools = [
         by: args.by ?? null,
         dryRun: Boolean(args.dryRun)
       })
-  },
-  {
-    name: 'trellis_record_list',
-    description: 'List persisted gaps and decisions.',
-    inputSchema: object({
-      dir: dirProp,
-      open: { type: 'boolean' },
-      kind: text('gap or decision.'),
-      from: text('Source task id.'),
-      status: text('open or resolved.'),
-      severity: text('high, medium or low.')
-    }),
-    run: (args) => listRecords(dirOf(args), {
-      openOnly: Boolean(args.open), kind: args.kind ?? null,
-      fromTask: args.from ?? null, status: args.status ?? null, severity: args.severity ?? null
-    })
   },
   {
     name: 'trellis_record_add',
@@ -391,22 +407,6 @@ const writeTools = [
       taskId: args.task, text: args.text ?? null, sourcePath: args.file ?? null, actor: args.by,
       title: args.title ?? null, supersedes: args.supersedes ?? null
     })
-  },
-  {
-    name: 'trellis_task_reports',
-    description: 'List archived task reports.',
-    inputSchema: object({
-      dir: dirProp,
-      task: text('Task id.'),
-      all: { type: 'boolean', description: 'Include superseded reports.' }
-    }),
-    run: (args) => listTaskReports(dirOf(args), { taskId: args.task ?? null, includeSuperseded: Boolean(args.all) })
-  },
-  {
-    name: 'trellis_task_report_show',
-    description: 'Read one archived task report.',
-    inputSchema: object({ dir: dirProp, report: text('Report id.') }, ['report']),
-    run: (args) => readTaskReport(dirOf(args), args.report)
   },
   {
     name: 'trellis_evidence_add',
@@ -570,7 +570,19 @@ const writeTools = [
   }
 ];
 
-const tools = WRITE_ENABLED ? [...readTools, ...writeTools] : readTools;
+// `annotations` is what tells a client whether a tool writes. Without it the
+// spec default (destructiveHint: true) marks every read as destructive.
+const hinted = (list, readOnlyHint) =>
+  list.map((tool) => ({
+    ...tool,
+    annotations: tool.annotations ?? (readOnlyHint
+      ? { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+      : { readOnlyHint: false, destructiveHint: true, idempotentHint: false })
+  }));
+
+const tools = WRITE_ENABLED
+  ? [...hinted(readTools, true), ...hinted(writeTools, false)]
+  : hinted(readTools, true);
 
 function ok(id, result) {
   return { jsonrpc: '2.0', id, result };
@@ -585,13 +597,22 @@ async function callTool(id, params) {
   if (!tool) {
     const disabled = writeTools.find((candidate) => candidate.name === params.name);
     if (disabled) {
-      return fail(id, -32601, `tool '${params.name}' is disabled; start the server with TRELLIS_MCP_WRITE=1`);
+      // A disabled tool exists; the call is a tool failure, not an unknown
+      // method. -32601 tells the model the tool does not exist, so it retries
+      // with another name instead of reading the reason.
+      return ok(id, {
+        content: [{ type: 'text', text: `tool '${params.name}' is disabled; start the server with TRELLIS_MCP_WRITE=1` }],
+        isError: true
+      });
     }
     return fail(id, -32602, `unknown tool '${params.name}'`);
   }
   try {
     const data = await tool.run(params.arguments ?? {});
-    return ok(id, { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
+    return ok(id, {
+      content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+      structuredContent: data
+    });
   } catch (error) {
     const message =
       error instanceof ProtocolError ? `${error.code}: ${error.message}` : `INTERNAL: ${error.message}`;
@@ -605,7 +626,10 @@ async function dispatch(message) {
   switch (method) {
     case 'initialize':
       return ok(id, {
-        protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : PROTOCOL_FALLBACK,
+        // Echoing the client's version claims support we may not have. Reply
+        // with the version this server actually speaks; a client that needs a
+        // different one will report the mismatch itself.
+        protocolVersion: PROTOCOL_FALLBACK,
         capabilities: { tools: {} },
         serverInfo: SERVER_INFO
       });
@@ -613,7 +637,7 @@ async function dispatch(message) {
       return ok(id, {});
     case 'tools/list':
       return ok(id, {
-        tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
+        tools: tools.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations }))
       });
     case 'tools/call':
       return callTool(id, params ?? {});

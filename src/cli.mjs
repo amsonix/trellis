@@ -144,6 +144,26 @@ const FLAG_SCOPES = {
   'skill:sync': ['force']
 };
 
+// One list per command, used by both HELP and the "unknown subcommand"
+// errors. Hard-coded copies drifted: `task` listed 3 of 15, `evidence`
+// listed none of its real handlers, and agents were told to run `task decide`
+// long after it was deleted.
+const SUBCOMMANDS = {
+  task: ['list', 'show', 'derive', 'add', 'edit', 'claim', 'finish', 'ask', 'answer', 'report', 'report-save', 'report-show', 'reports', 'recover', 'cancel'],
+  evidence: ['add', 'list', 'retract'],
+  record: ['list', 'add', 'resolve'],
+  lease: ['status', 'release', 'reap'],
+  milestone: ['list', 'status', 'close', 'reopen'],
+  adr: ['new', 'list', 'status', 'accept', 'reject', 'supersede', 'set-status'],
+  doc: ['list', 'show', 'check', 'scaffold'],
+  plan: ['coverage'],
+  skill: ['sync']
+};
+
+function subcommandsOf(command) {
+  return (SUBCOMMANDS[command] ?? []).join('|');
+}
+
 function validateFlags(command, subcommand, options) {
   if (!command) return;
   const key = subcommand ? `${command}:${subcommand}` : command;
@@ -313,7 +333,7 @@ const HELP = {
   'doc:scaffold': ['Create a missing document from its template (never overwrites).', 'trellis doc scaffold <ID> --by <role>:<name> [dir] [--json]'],
   plan: ['Plan coverage and derivations.', 'trellis plan <coverage> ...'],
   skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force]'],
-  record: ['Persist gaps and decisions so they are not forgotten.', 'trellis record <list|add|resolve> ...'],
+  record: ['Persist gaps and decisions so they are not forgotten.', 'trellis record <' + subcommandsOf('record') + '> ...'],
   'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--json]'],
   'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN>] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
   'record:resolve': ['Resolve a record; decisions require a human and --follow-up.', 'trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>'],
@@ -331,7 +351,7 @@ const HELP = {
   'adr:supersede': ['Mark an ADR superseded.', 'trellis adr supersede <number|file> --by <role>:<name> [--note <text>] [dir]'],
   'adr:set-status': ['Set an ADR status explicitly.', 'trellis adr set-status <number|file> <proposed|accepted|rejected|superseded> --by <role>:<name> [dir]'],
   'adr:new': ['Create the next ADR from the template and audit it.', 'trellis adr new --title <decision> [--status proposed|accepted|superseded] --by <role>:<name> [dir] [--json]'],
-  task: ['Task board operations.', 'trellis task <list|show|derive|add|claim|ask|answer|report|recover|cancel> ...'],
+  task: ['Task board operations.', 'trellis task <' + subcommandsOf('task') + '> ...'],
   'task:derive': ['Create a child or follow-up from an existing task (explicit, audited).', 'trellis task derive <T-NNN> --title <t> --scope <paths> --acceptance <a> --verification <v> [--kind child|follow-up] [--source <ref>] --by <role>:<name>'],
   'task:show': ['Show one task, optionally with its context (read set, parent, children, evidence).', 'trellis task show <T-NNN> [dir] [--context] [--json]'],
   'task:list': ['List the task board.', 'trellis task list [dir] [--status <status>] [--role <role>] [--ready] [--children-of <T-NNN>] [--limit <n>] [--json]'],
@@ -348,12 +368,12 @@ const HELP = {
   'task:cancel': ['Cancel work that is no longer needed; canceled tasks do not satisfy dependencies.', 'trellis task cancel <T-NNN> --by human:<name> --reason <text> [--cascade]'],
   'task:finish': ['Run verification, record evidence and declare disposition.', 'trellis task finish <T-NNN> --run <command> (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>'],
   'task:edit': ['Edit a task field through the board validator (adds an audit record).', 'trellis task edit <T-NNN> [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--parent <T-NNN>] [--source <ref>] [--priority <p>] [--force] --by <role>:<name>'],
-  evidence: ['Evidence log operations.', 'trellis evidence <add|list|retract> ...'],
+  evidence: ['Evidence log operations.', 'trellis evidence <' + subcommandsOf('evidence') + '> ...'],
   'evidence:add': ['Record evidence for a task.', 'trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text>] [--supersedes <EV,...>] --by <role>:<name>'],
   'evidence:list': ['List evidence, optionally for one task.', 'trellis evidence list [--task <T-NNN>] [--json]'],
   'evidence:retract': ['Retract evidence with a reason (human, reviewer, verifier).', 'trellis evidence retract <EV-id> --by <role>:<name> --reason <text>'],
   verify: ['Check whether a task has enough passing evidence.', 'trellis verify <T-NNN> [--json]'],
-  lease: ['Write leases.', 'trellis lease <status|release> ...'],
+  lease: ['Write leases.', 'trellis lease <' + subcommandsOf('lease') + '> ...'],
   'lease:status': ['List held leases.', 'trellis lease status [--json]'],
   'lease:release': ['Release a held lease.', 'trellis lease release <T-NNN> --by <role>:<name>'],
   'lease:reap': ['Release leases older than a threshold (human only).', 'trellis lease reap --older-than <hours> --by human:<name>'],
@@ -555,6 +575,20 @@ function printTaskShow(data) {
   if (data.leases?.length) {
     console.log(`      leases: ${data.leases.map((lease) => `${lease.actor} [${lease.domains.join(', ')}]`).join('; ')}`);
   }
+  if (data.records?.length) {
+    // The skill tells agents to run `task show --context` to read a task's
+    // conclusions. Printing nothing here made that instruction a lie: the
+    // records existed only in --json, which is not what the skill said.
+    console.log('      records:');
+    for (const record of data.records) {
+      const mark = record.status === 'resolved' ? 'resolved' : 'open';
+      console.log(`        - ${record.id} [${record.kind}/${mark}] ${record.text}`);
+      if (record.resolution) console.log(`          → ${record.resolution}`);
+    }
+  }
+  if (data.reports?.count) {
+    console.log(`      reports: ${data.reports.count} archived (latest ${data.reports.latest.id})`);
+  }
   if (data.claimCommand) console.log(`      claim: ${data.claimCommand}`);
 }
 
@@ -631,7 +665,7 @@ async function dispatch(args) {
         print: () => console.log(data.changed ? `synced ${data.path}` : `${data.path} already current`)
       };
     }
-    throw new UsageError(`unknown skill subcommand '${subcommand}' (sync)`);
+    throw new UsageError(`unknown skill subcommand '${subcommand}' (${subcommandsOf('skill')})`);
   }
 
   if (command === 'init') {
@@ -790,7 +824,7 @@ async function dispatch(args) {
       const data = await scaffoldDoc(dirOf(args, 1), id, { by: options.by });
       return { data, exitCode: 0, print: () => console.log(`created ${data.path}`) };
     }
-    throw new UsageError(`unknown doc subcommand '${subcommand}' (list|show|check|scaffold)`);
+    throw new UsageError(`unknown doc subcommand '${subcommand}' (${subcommandsOf('doc')})`);
   }
 
   if (command === 'plan') {
@@ -814,7 +848,7 @@ async function dispatch(args) {
         }
       };
     }
-    throw new UsageError(`unknown plan subcommand '${subcommand}' (coverage)`);
+    throw new UsageError(`unknown plan subcommand '${subcommand}' (${subcommandsOf('plan')})`);
   }
 
   if (command === 'record') {
@@ -843,7 +877,7 @@ async function dispatch(args) {
       const data = await resolveRecord(dirOf(args), id, { resolution: options.resolution || options.decision, by: options.by, followUp: options['follow-up'] || null });
       return { data, exitCode: 0, print: () => console.log(`resolved ${data.id}: ${data.resolution}`) };
     }
-    throw new UsageError(`unknown record subcommand '${subcommand}' (list|add|resolve)`);
+    throw new UsageError(`unknown record subcommand '${subcommand}' (${subcommandsOf('record')})`);
   }
 
   if (command === 'milestone') {
@@ -881,7 +915,7 @@ async function dispatch(args) {
         }
       };
     }
-    throw new UsageError(`unknown milestone subcommand '${subcommand}' (list|status|close|reopen)`);
+    throw new UsageError(`unknown milestone subcommand '${subcommand}' (${subcommandsOf('milestone')})`);
   }
 
   if (command === 'adr') {
@@ -921,7 +955,7 @@ async function dispatch(args) {
       const data = await setAdrStatus(dirOf(args, subcommand === 'set-status' ? 2 : 1), target, status, { by: options.by, note: options.note ?? null });
       return { data, exitCode: 0, print: () => console.log(`${data.file}: ${data.status}`) };
     }
-    throw new UsageError(`unknown adr subcommand '${subcommand}' (new|list|status|accept|reject|supersede|set-status)`);
+    throw new UsageError(`unknown adr subcommand '${subcommand}' (${subcommandsOf('adr')})`);
   }
 
   if (command === 'task') {
@@ -1172,7 +1206,7 @@ async function dispatch(args) {
         }
       };
     }
-    throw new UsageError(`unknown task subcommand '${subcommand}' (list|claim|report)`);
+    throw new UsageError(`unknown task subcommand '${subcommand}' (${subcommandsOf('task')})`);
   }
 
   if (command === 'evidence') {
@@ -1202,36 +1236,6 @@ async function dispatch(args) {
         }
       };
     }
-    if (subcommand === 'derive') {
-      const from = args.positionals[0];
-      if (!from) throw new UsageError('task derive needs a source task id');
-      if (!options.title || !options.scope || !options.acceptance || !options.verification || !options.by) {
-        throw new UsageError('task derive needs --title, --scope, --acceptance, --verification and --by');
-      }
-      const kind = options.kind ?? 'child';
-      if (!['child', 'follow-up'].includes(kind)) throw new UsageError('--kind must be child or follow-up');
-      const data = await addTask(dirOf(args, 1), {
-        title: options.title,
-        scope: options.scope,
-        acceptance: options.acceptance,
-        verification: options.verification,
-        priority: options.priority || 'medium',
-        source: options.source || null,
-        ...(kind === 'child' ? { parent: from } : { followUpOf: from }),
-        by: options.by
-      });
-      return {
-        data,
-        exitCode: 0,
-        print: () => console.log(`derived ${data.task.id} from ${from} (${kind})`)
-      };
-    }
-    if (subcommand === 'show') {
-      const taskId = args.positionals[0];
-      if (!taskId) throw new UsageError('task show needs a task id');
-      const data = await taskShow(dirOf(args, 1), taskId, { context: Boolean(options.context) });
-      return { data, exitCode: 0, print: () => printTaskShow(data) };
-    }
     if (subcommand === 'list') {
       const items = await evidenceFor(dir, options.task || null);
       return { data: { items }, exitCode: 0, print: () => printEvidence(items) };
@@ -1248,7 +1252,7 @@ async function dispatch(args) {
         print: () => console.log(`retracted ${record.id} (${record.verdict}) by ${record.retracted.by}`)
       };
     }
-    throw new UsageError(`unknown evidence subcommand '${subcommand}' (add|list)`);
+    throw new UsageError(`unknown evidence subcommand '${subcommand}' (${subcommandsOf('evidence')})`);
   }
 
   if (command === 'verify') {
@@ -1317,7 +1321,7 @@ async function dispatch(args) {
         }
       };
     }
-    throw new UsageError(`unknown lease subcommand '${subcommand}' (status|release|reap)`);
+    throw new UsageError(`unknown lease subcommand '${subcommand}' (${subcommandsOf('lease')})`);
   }
 
   if (command === 'guard') {

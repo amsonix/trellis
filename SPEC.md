@@ -292,10 +292,11 @@ done        → in_progress | todo        (audited reopen)
 `TASK_STATE_LEGACY`. `task finish` is the normal route to `done`.
 
 `task claim` sets `in_progress` and acquires a lease over the task's scope.
-`task finish` runs the verification command, records evidence and moves the task
-to `pending`; it never marks `done` directly. A human accepts it with
-`task decide --decision accept`, which verifies evidence and sets `done`.
-`task report --state done` is refused from `in_progress`.
+`task finish` runs the verification command, records passing evidence and moves
+the task to `done`. It requires a disposition — `--disposition clear`,
+`--gap <text>` or `--decision <text>` — so a task cannot close silently without
+saying whether it left anything behind. `task report --state done` is refused
+without passing evidence.
 
 `task cancel <T-NNN> --by human|coordinator --reason ...` closes work that is no
 longer needed: it releases the lease, records `task.canceled` and moves the task
@@ -534,7 +535,12 @@ Implemented through `0.2.x`:
 - a per-project write lock and atomic JSON writes;
 - `TRELLIS_AGENT` attribution and `TRELLIS_STRICT=1`;
 - an MCP server (`bin/trellis-mcp.mjs`): read tools by default, write tools
-  behind `TRELLIS_MCP_WRITE=1`, and never gate approval;
+  behind `TRELLIS_MCP_WRITE=1`, and never gate approval. Every tool carries
+  `annotations`, so a client can tell a read from a write instead of assuming
+  the spec default (`destructiveHint: true`). A disabled tool answers as a tool
+  error (`isError: true`) rather than an unknown method, so the model reads the
+  reason instead of retrying another name. `initialize` replies with the version
+  this server speaks, never an echo of the client's.
 - 113 `node:test` cases.
 
 Not yet:

@@ -4,6 +4,33 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `trellis evidence show` and `trellis evidence derive` ran the **task**
+  handlers: the copy-pasted blocks let `evidence derive` create a task as a
+  side effect. They now refuse as unknown evidence subcommands.
+- Subcommand lists in HELP and in "unknown subcommand" errors come from one
+  table (`SUBCOMMANDS`), so they can no longer drift from the dispatcher.
+- `SPEC.md` and `README.md` still described `task decide`, a command deleted in
+  0.9.41; the task flow now documents `task finish` and its disposition.
+- `task show` printed no records in its human output although the skill told
+  agents to read conclusions with `task show --context`; it now prints them,
+  plus a report count.
+
+### Changed
+
+- `status --json`: `taskGates` is a count summary (`total/passed/failed/pending`)
+  instead of the full per-task map, which grew with every reviewed task (37% of
+  the payload at 1,411 tasks). `attentionTotal` is included. On the mote board
+  `status` drops from 39,384 to 18,942 bytes.
+- MCP: tools carry `annotations`; three read-only tools (`record_list`,
+  `task_reports`, `task_report_show`) moved out of the write set; a disabled
+  tool returns `isError` instead of `-32601`; `initialize` no longer echoes the
+  client's protocol version; responses add `structuredContent`.
+- 296 `node:test` cases.
+
 ## [0.9.47] - 2026-12-02
 
 ### Fixed
