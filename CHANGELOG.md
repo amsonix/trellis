@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `test/mcp-wiring.test.mjs`: a static check that every MCP tool reads exactly
+  the arguments its schema declares (catches a promised-but-ignored parameter
+  and a read-but-undeclared one), plus a full write lifecycle driven only
+  through MCP. Verified by planting a dead `ghost` property: the check goes red.
+- 318 `node:test` cases.
+
 ## [0.9.58] - 2026-12-14
 
 ### Added

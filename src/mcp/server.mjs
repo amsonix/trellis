@@ -685,7 +685,7 @@ async function main() {
   }
 }
 
-export { main };
+export { main, tools, readTools, writeTools };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
