@@ -267,7 +267,8 @@ test('large JSON output is flushed through a pipe', async () => {
     }
     await writeFile(tasksPath, `${text}${rows.join('\n')}\n`);
 
-    const result = await run(['task', 'list', '--dir', dir, '--json']);
+    // `--limit 0` asks for the whole board; the default page is bounded.
+    const result = await run(['task', 'list', '--limit', '0', '--dir', dir, '--json']);
     assert.equal(result.code, 0);
     assert.ok(result.stdout.length > 65536, `stdout was ${result.stdout.length} bytes`);
     const payload = JSON.parse(result.stdout);

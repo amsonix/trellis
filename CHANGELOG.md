@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `task list` returns cards by default (id, milestone, title, role, status,
+  priority, parent, source, children) instead of every field. On a 1,424-task
+  board that is 6.19 MB → 210 KB. `--full` restores the old shape.
+- `task list` pages at 200 tasks and reports `total` / `truncated`; `--limit 0`
+  asks for everything. `trellis_task_list` over MCP behaves the same.
+- 319 `node:test` cases, plus `.scratch/agent-collab-efficiency/acceptance.md`
+  with the before/after measurements.
+
 ## [0.9.59] - 2026-12-14
 
 ### Added

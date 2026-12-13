@@ -133,18 +133,32 @@ const readTools = [
   {
     name: 'trellis_task_list',
     description: 'The task board with scope, dependencies, acceptance and status.',
-    inputSchema: object({ dir: dirProp }),
+    inputSchema: object({
+      dir: dirProp,
+      full: { type: 'boolean', description: 'Return every field. Default: cards only.' },
+      limit: { type: 'integer', minimum: 0, description: 'Maximum tasks. Defaults to 200; 0 means all.' }
+    }),
     run: async (args) => {
       const { tasks } = await parseTasks(dirOf(args));
+      const limit = args.limit === undefined ? 200 : args.limit;
+      const page = limit > 0 ? tasks.slice(0, limit) : tasks;
       return {
-        tasks: tasks.map((task) => {
+        total: tasks.length,
+        truncated: page.length < tasks.length,
+        tasks: page.map((task) => {
           const children = tasks.filter((item) => item.parent === task.id);
-          return {
-            ...task,
+          const card = {
+            id: task.id,
+            milestone: task.milestone,
+            title: task.title,
+            role: task.role,
+            status: task.status,
+            priority: task.priority,
             parent: task.parent ?? null,
             children: children.map((item) => item.id),
             openChildren: children.filter((item) => !['done', 'canceled'].includes(item.status)).length
           };
+          return args.full ? { ...task, ...card } : card;
         })
       };
     }

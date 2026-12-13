@@ -128,7 +128,7 @@ const VALUE_OPTIONS = new Set([
   'owner'
 ]);
 
-const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all']);
+const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full']);
 
 // A flag is only accepted where it means something. Every other flag is a
 // usage error, so `task add --dry-run` cannot silently write a task.
@@ -146,7 +146,7 @@ const FLAG_SCOPES = {
   'task:add': ['force'],
   'task:edit': ['force'],
   'task:report': ['dry-run'],
-  'task:list': ['ready'],
+  'task:list': ['ready', 'full'],
   'task:cancel': ['cascade'],
   'task:show': ['context'],
   next: ['context'],
@@ -284,7 +284,7 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis task cancel <T-NNN> --by human:<name> --reason <text>
   trellis task finish <T-NNN> --run <command> [--report <text> | --report-file <path>] (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>
   trellis task edit <T-NNN> [--force] [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--priority <p>] --by <role>:<name>
-  trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>] [--dir <dir>]
+  trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>] [--full] [--dir <dir>]
   trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>
   trellis task reports [<T-NNN>] [--all]
   trellis task report-show <RP-NNN>
@@ -379,7 +379,7 @@ const HELP = {
   task: ['Task board operations.', 'trellis task <' + subcommandsOf('task') + '> ...'],
   'task:derive': ['Create a child or follow-up from an existing task (explicit, audited).', 'trellis task derive <T-NNN> --title <t> --scope <paths> --acceptance <a> --verification <v> [--kind child|follow-up] [--source <ref>] --by <role>:<name>'],
   'task:show': ['Show one task, optionally with its context (read set, parent, children, evidence).', 'trellis task show <T-NNN> [dir] [--context] [--json]'],
-  'task:list': ['List the task board.', 'trellis task list [dir] [--status <status>] [--role <role>] [--ready] [--children-of <T-NNN>] [--limit <n>] [--json]'],
+  'task:list': ['List the task board.', 'trellis task list [dir] [--status <status>] [--role <role>] [--ready] [--children-of <T-NNN>] [--limit <n>] [--full] [--json]'],
   'task:add': ['Validate and append a task row.', 'trellis task add --title <t> --scope <paths> --acceptance <a> --verification <v> --by <role>:<name> [--role <role>] [--milestone <M0>] [--priority high|medium|low] [--depends-on <ids>] [--follow-up-of <T-NNN>] [--parent <T-NNN>] [--source <ref>] [--id <T-NNN>] [--from <json>] [--force]'],
   'task:claim': ['Claim a task (creates the lease) or take over an orphaned claim.', 'trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dry-run]'],
   'task:ask': ['Record a decision needed from a human.', 'trellis task ask <T-NNN> --question <text> --by <role>:<name>'],
@@ -1125,20 +1125,45 @@ async function dispatch(args) {
           return task.dependsOn.every((id) => tasks.find((item) => item.id === id)?.status === 'done');
         });
       }
-      const limit = Number.parseInt(options.limit ?? '0', 10);
-      if (Number.isFinite(limit) && limit > 0) filtered = filtered.slice(0, limit);
+      // Default to a bounded list: a 1,424-task board is 1.3 MB even as cards.
+      // `--limit 0` asks for everything; `truncated`/`total` make the cut
+      // explicit so a caller never mistakes a page for the whole board.
+      const requested = options.limit === undefined ? 200 : Number.parseInt(options.limit, 10);
+      if (!Number.isFinite(requested) || requested < 0) throw new UsageError('--limit must be zero or a positive integer');
+      const total = filtered.length;
+      if (requested > 0) filtered = filtered.slice(0, requested);
       const sources = sourceMap(tasks);
+      // A whole board of full rows is the largest payload this CLI can produce
+      // (6.2 MB on a 1,424-task board). A card carries what a list is for; the
+      // prose fields are one `task show` away.
       const decorated = filtered.map((task) => {
         const children = tasks.filter((item) => item.parent === task.id);
-        return {
-          ...task,
+        const card = {
+          id: task.id,
+          milestone: task.milestone,
+          title: task.title,
+          role: task.role,
+          status: task.status,
+          priority: task.priority,
           parent: task.parent ?? null,
+          source: task.source ?? null,
           effectiveSource: sources.get(task.id) ?? null,
           children: children.map((item) => item.id),
           openChildren: children.filter((item) => !['done', 'canceled'].includes(item.status)).length
         };
+        return options.full ? { ...task, ...card } : card;
       });
-      return { data: { tasks: decorated, items: decorated }, exitCode: 0, print: () => printTaskList(decorated) };
+      return {
+        data: {
+          tasks: decorated,
+          items: decorated,
+          total,
+          truncated: decorated.length < total,
+          projected: !options.full
+        },
+        exitCode: 0,
+        print: () => printTaskList(decorated)
+      };
     }
     if (subcommand === 'edit') {
       const taskId = args.positionals[0];
