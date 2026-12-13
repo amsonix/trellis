@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `test/cli-wiring.test.mjs` drives every write command through the CLI in one
+  lifecycle. It exists because the `task finish` bug (0.9.41-0.9.56) was pure
+  wiring and every library-level test passed while the command could never
+  succeed. Verified by reverting the fix: the test goes red.
+- 316 `node:test` cases.
+
 ## [0.9.57] - 2026-12-14
 
 ### Fixed
