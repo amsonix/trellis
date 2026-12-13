@@ -69,7 +69,7 @@ export function renderStatusPanel(data) {
   const tasks = data.tasks ?? {};
   lines.push(
     `tasks: done ${tasks.done}  canceled ${tasks.canceled}  in_progress ${tasks.in_progress}  ` +
-      `todo ${tasks.todo}  ready ${tasks.ready}  | records: ${data.records?.open ?? 0} open (${data.records?.decision ?? 0} decision, ${data.records?.gap ?? 0} gap)`
+      `todo ${tasks.todo}  ready ${tasks.ready}  | records: ${data.health?.records?.open ?? data.records?.open ?? 0} open`
   );
   const summary = data.checks?.summary ?? {};
   lines.push(`checks: ${summary.pass} pass  ${summary.warn} warn  ${summary.fail} fail  ${summary.unavailable} unavailable`);
@@ -78,6 +78,10 @@ export function renderStatusPanel(data) {
     .map((lease) => Math.max(0, Math.floor((Date.now() - Date.parse(lease.createdAt)) / 60000)))
     .reduce((max, value) => Math.max(max, value), 0);
   lines.push(`leases: ${leases.length} held${leases.length > 0 ? `  (oldest ${oldest}m)` : ''}`);
+  if (data.health?.board) {
+    const kb = Math.round(data.health.board.bytes / 1024);
+    lines.push(`board: ${data.health.board.rows} rows, ${kb} KB, largest row ${data.health.board.maxRowBytes} B`);
+  }
 
   const attention = data.attention ?? [];
   for (const item of attention.slice(0, 3)) {

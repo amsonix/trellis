@@ -26,6 +26,7 @@ import { milestoneProgress as computeMilestoneProgress } from './milestones.mjs'
 import { coverageFor, sourceMap } from './coverage.mjs';
 import { addRecord, listRecords, recordSummary, resolveRecord, recordRefsForTask } from './records.mjs';
 import { taskReportSummary } from './reports.mjs';
+import { boardWarnings } from './board.mjs';
 import { defaultState, loadState, saveState, appendAudit } from './store.mjs';
 import { RefusedError, UnavailableError, UsageError } from './errors.mjs';
 import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeText, covers, overlaps, normalizeSource, exists } from './util.mjs';
@@ -608,6 +609,28 @@ function taskGateCounts(taskGates = {}) {
   return counts;
 }
 
+async function projectHealth(root, board) {
+  const records = await listRecords(root);
+  const total = records.length;
+  const fromTask = records.filter((record) => record.fromTask).length;
+  const linkable = records.filter((record) => /T-\d+/.test(record.text ?? '')).length;
+  return {
+    board: {
+      bytes: board?.bytes ?? 0,
+      rows: board?.rows ?? 0,
+      maxRowBytes: board?.maxRowBytes ?? 0,
+      warnings: boardWarnings(board ?? {})
+    },
+    records: {
+      total,
+      open: records.filter((record) => record.status === 'open').length,
+      fromTask,
+      linkable,
+      fromTaskCoverage: total === 0 ? 100 : Math.round((fromTask / total) * 100)
+    }
+  };
+}
+
 export async function projectStatus(root) {
   const state = await loadState(root);
   const parsed = await parseTasks(root);
@@ -631,6 +654,19 @@ export async function projectStatus(root) {
       approvedBy: g5Passed ? tasks.map((task) => state.taskGates?.[task.id]?.approvedBy).filter(Boolean).join(', ') : null
     };
   }
+  const health = await projectHealth(root, parsed.board);
+  if (attention && health.board.warnings.length > 0) {
+    for (const warning of health.board.warnings) {
+      attention.push({
+        kind: 'health',
+        code: warning.code,
+        message:
+          warning.code === 'ROW_LARGE' || warning.code === 'ROW_TOO_LARGE'
+            ? `the task board has a ${warning.bytes} B row; see trellis board stats`
+            : `the task board is ${warning.bytes} B; see trellis board stats`
+      });
+    }
+  }
   return {
     project: { name: state.project.name, profile: state.project.profile },
     stage: computeStage(state, tasks),
@@ -645,6 +681,7 @@ export async function projectStatus(root) {
     checks: { summary: checksResult.summary, blocking: checksResult.checks.filter((check) => hasBlocking([check])) },
     attention,
     attentionTotal: attention.length,
+    health,
     leases,
     next
   };

@@ -16,6 +16,15 @@ function boardPath(root) {
   return path.join(root, META_DIR, TASKS_FILE);
 }
 
+export function boardWarnings({ bytes = 0, maxRowBytes = 0 } = {}) {
+  const warnings = [];
+  if (bytes >= FAIL_BYTES) warnings.push({ code: 'BOARD_TOO_LARGE', level: 'fail', bytes, limit: FAIL_BYTES });
+  else if (bytes >= WARN_BYTES) warnings.push({ code: 'BOARD_LARGE', level: 'warn', bytes, limit: WARN_BYTES });
+  if (maxRowBytes >= FAIL_ROW_BYTES) warnings.push({ code: 'ROW_TOO_LARGE', level: 'fail', bytes: maxRowBytes });
+  else if (maxRowBytes >= WARN_ROW_BYTES) warnings.push({ code: 'ROW_LARGE', level: 'warn', bytes: maxRowBytes });
+  return warnings;
+}
+
 export async function boardStats(root) {
   const file = boardPath(root);
   const text = await readText(file);
@@ -40,17 +49,9 @@ export async function boardStats(root) {
     bytes: columnBytes[index] ?? 0,
     percent: bytes > 0 ? Math.round(((columnBytes[index] ?? 0) / bytes) * 1000) / 10 : 0
   }));
-  const warnings = [];
-  if (bytes >= FAIL_BYTES) {
-    warnings.push({ code: 'BOARD_TOO_LARGE', level: 'fail', bytes, limit: FAIL_BYTES });
-  } else if (bytes >= WARN_BYTES) {
-    warnings.push({ code: 'BOARD_LARGE', level: 'warn', bytes, limit: WARN_BYTES });
-  }
-  if (maxRow.bytes >= FAIL_ROW_BYTES) {
-    warnings.push({ code: 'ROW_TOO_LARGE', level: 'fail', bytes: maxRow.bytes, line: maxRow.line });
-  } else if (maxRow.bytes >= WARN_ROW_BYTES) {
-    warnings.push({ code: 'ROW_LARGE', level: 'warn', bytes: maxRow.bytes, line: maxRow.line });
-  }
+  const warnings = boardWarnings({ bytes, maxRowBytes: maxRow.bytes }).map((warning) =>
+    warning.code === 'ROW_LARGE' || warning.code === 'ROW_TOO_LARGE' ? { ...warning, line: maxRow.line } : warning
+  );
   return {
     path: `${META_DIR}/${TASKS_FILE}`,
     bytes,

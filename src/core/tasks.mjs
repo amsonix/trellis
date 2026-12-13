@@ -154,7 +154,17 @@ function parseTaskText(text) {
       row: table.start + 2 + index
     });
   }
-  return { tasks, error: null };
+  let maxRowBytes = 0;
+  for (const row of table.rows) {
+    let size = 0;
+    for (const cell of row) size += Buffer.byteLength(cell ?? '');
+    if (size > maxRowBytes) maxRowBytes = size;
+  }
+  return {
+    tasks,
+    error: null,
+    board: { bytes: Buffer.byteLength(text), rows: table.rows.length, maxRowBytes }
+  };
 }
 
 export function taskById(tasks, id) {

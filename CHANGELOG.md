@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `status` carries `health`: board bytes/rows/largest row plus `BOARD_LARGE` and
+  `ROW_TOO_LARGE` warnings, and record counts with `fromTaskCoverage`. The
+  warnings also surface in `attention`, so a board that has quietly grown is
+  visible without running `board stats` by hand.
+- The `--panel` view gained a board line and now shows the real open-record
+  count (it printed 0 because `status` carried no record summary).
+- 312 `node:test` cases.
+
 ## [0.9.54] - 2026-12-12
 
 ### Added
