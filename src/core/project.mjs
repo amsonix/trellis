@@ -18,7 +18,8 @@ import {
   firstUnsatisfiedProjectGate,
   staleGates,
   driftedGates,
-  gateDigest
+  gateDigest,
+  gateChanges
 } from './gates.mjs';
 import { addEvidence, verifyTaskEvidence, requirePassingEvidence, listEvidence } from './evidence.mjs';
 import { acquireLease, releaseLease, leaseStatus, leaseConflicts } from './lease.mjs';
@@ -169,7 +170,7 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
   };
 }
 
-export async function runChecks(root, stage = null) {
+export async function runChecks(root, stage = null, { changes = null } = {}) {
   const state = await loadState(root);
   const profile = getProfile(state.project.profile);
   const checks = [];
@@ -226,7 +227,9 @@ export async function runChecks(root, stage = null) {
     }
   }
 
-  const drift = await driftedGates(root, state);
+  // One request computes gate changes once and passes them down: each
+  // gateChanges call re-reads every artifact that a passed gate depends on.
+  const drift = changes ? changes.drift : await driftedGates(root, state);
   for (const item of drift) {
     checks.push(
       makeCheck(
@@ -237,7 +240,7 @@ export async function runChecks(root, stage = null) {
       )
     );
   }
-  const stale = await staleGates(root, state);
+  const stale = changes ? changes.stale : await staleGates(root, state);
   for (const item of stale) {
     checks.push(
       makeCheck(
@@ -423,8 +426,8 @@ function stopReason(result) {
   return null;
 }
 
-async function nextFrom(root, state, tasks, checks, role = null, { limit = null, batch = null, strategy = 'priority', context = false } = {}) {
-  const result = await computeNext(root, state, tasks, checks, role);
+async function nextFrom(root, state, tasks, checks, role = null, { limit = null, batch = null, strategy = 'priority', context = false, changes = null } = {}) {
+  const result = await computeNext(root, state, tasks, checks, role, changes);
   if (result.kind === 'tasks' && result.source === 'ready' && Number.isInteger(batch) && batch > 0) {
     const skip = new Set((result.excluded ?? []).map((item) => item.id));
     result.tasks = selectTaskBatch(tasks, role, { batch, strategy, excludeIds: skip });
@@ -463,7 +466,7 @@ async function nextFrom(root, state, tasks, checks, role = null, { limit = null,
   return { ...result, needsUser, reason: needsUser ? stopReason(result) : null };
 }
 
-async function computeNext(root, state, tasks, checks, role = null) {
+async function computeNext(root, state, tasks, checks, role = null, changes = null) {
   const invalid = tasks.filter((task) => task.statusValid === false || task.priorityValid === false);
   if (invalid.length > 0) {
     return {
@@ -484,7 +487,7 @@ async function computeNext(root, state, tasks, checks, role = null) {
     };
   }
   const stage = computeStage(state, tasks);
-  const stale = await staleGates(root, state);
+  const stale = changes ? changes.stale : await staleGates(root, state);
   // A stale plan gate must be re-approved before review/integration, but it does
   // not stop execution that G4 already allows. Putting it first made `next`
   // return an approved-but-stale gate while ready tasks were claimable.
@@ -635,13 +638,14 @@ export async function projectStatus(root) {
   const state = await loadState(root);
   const parsed = await parseTasks(root);
   const tasks = parsed.tasks ?? [];
-  const checksResult = await runChecks(root);
+  const changes = await gateChanges(root, state);
+  const checksResult = await runChecks(root, null, { changes });
   const attention = await buildAttention(root, state, tasks, checksResult.checks);
-  const next = await nextFrom(root, state, tasks, checksResult.checks);
+  const next = await nextFrom(root, state, tasks, checksResult.checks, null, { changes });
   const leases = await leaseStatus(root);
   const gates = gateSummary(state);
-  const stale = await staleGates(root, state);
-  const drift = await driftedGates(root, state);
+  const stale = changes.stale;
+  const drift = changes.drift;
   for (const item of stale) {
     if (gates[item.gate]) gates[item.gate].stale = true;
   }

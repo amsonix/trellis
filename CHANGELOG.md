@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `status` computes gate changes once and passes the result to `runChecks` and
+  `computeNext` instead of each recomputing them. Every `gateChanges` run
+  re-reads each artifact a passed gate depends on, so one `status` used to read
+  `ROADMAP` 24 times and `RESEARCH` 11 times. On a 4.4 MB board: 0.90 s → 0.46 s.
+- 313 `node:test` cases.
+
 ## [0.9.55] - 2026-12-13
 
 ### Added
