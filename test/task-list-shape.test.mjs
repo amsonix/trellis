@@ -57,3 +57,31 @@ test('task list returns cards and honours the page contract', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('record list pages and summarises, and record show keeps the full text', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-record-shape-'));
+  try {
+    assert.equal((await run(dir, ['init', dir, '--name', 'records'])).code, 0);
+    const long = 'x'.repeat(400);
+    for (let i = 0; i < 210; i += 1) {
+      const added = await run(dir, ['record', 'add', '--kind', 'gap', '--text', `${long} ${i}`, '--by', 'executor:a']);
+      assert.equal(added.code, 0, added.stderr);
+    }
+
+    const page = JSON.parse((await run(dir, ['record', 'list', '--json'])).stdout);
+    assert.equal(page.meta.total, 210);
+    assert.equal(page.meta.truncated, true);
+    assert.equal(page.data.length, 200);
+    assert.equal(page.data[0].textTruncated, true);
+    assert.ok(page.data[0].text.length <= 161);
+
+    const all = JSON.parse((await run(dir, ['record', 'list', '--limit', '0', '--full', '--json'])).stdout);
+    assert.equal(all.data.length, 210);
+    assert.equal(all.meta.truncated, false);
+
+    const shown = JSON.parse((await run(dir, ['record', 'show', 'R-001', '--json'])).stdout);
+    assert.equal(shown.data.text.length, 402);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

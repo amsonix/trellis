@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `record list` returns summaries: text and resolution truncated to 160
+  characters with `textTruncated`, a 200-record page, and `total`/`truncated` in
+  the envelope's `meta`. On a 315-record board: 524 KB → 146 KB. `--full` and
+  `--limit 0` restore the old shape. `trellis_record_list` over MCP matches.
+- Added the missing MCP `trellis_record_show`; `trellis_record_list` already
+  pointed readers at it.
+- 320 `node:test` cases.
+
 ## [0.9.60] - 2026-12-14
 
 ### Changed

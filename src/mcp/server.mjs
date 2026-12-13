@@ -22,7 +22,7 @@ import {
   taskShow,
   listProfiles
 } from '../core/project.mjs';
-import { listRecords, addRecord, resolveRecord } from '../core/records.mjs';
+import { listRecords, addRecord, resolveRecord, getRecord } from '../core/records.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport } from '../core/reports.mjs';
 import { searchProject } from '../core/search.mjs';
 import { listDocs, showDoc, checkDoc, createAdr } from '../core/docs.mjs';
@@ -218,19 +218,48 @@ const readTools = [
   },
   {
     name: 'trellis_record_list',
-    description: 'List persisted gaps and decisions.',
+    description: 'List persisted gaps and decisions as summaries. Use when scanning; not for reading one record in full (use trellis_record_show). Text is truncated to 160 characters unless full is set.',
     inputSchema: object({
       dir: dirProp,
       open: { type: 'boolean' },
       kind: text('gap or decision.'),
       from: text('Source task id.'),
       status: text('open or resolved.'),
-      severity: text('high, medium or low.')
+      severity: text('high, medium or low.'),
+      related: text('Records that name this task id.'),
+      full: { type: 'boolean', description: 'Return full text instead of a summary.' },
+      limit: { type: 'integer', minimum: 0, description: 'Maximum records. Defaults to 200; 0 means all.' }
     }),
-    run: (args) => listRecords(dirOf(args), {
-      openOnly: Boolean(args.open), kind: args.kind ?? null,
-      fromTask: args.from ?? null, status: args.status ?? null, severity: args.severity ?? null
-    })
+    run: async (args) => {
+      const records = await listRecords(dirOf(args), {
+        openOnly: Boolean(args.open), kind: args.kind ?? null,
+        fromTask: args.from ?? null, status: args.status ?? null,
+        severity: args.severity ?? null, related: args.related ?? null
+      });
+      const limit = args.limit === undefined ? 200 : args.limit;
+      const page = limit > 0 ? records.slice(0, limit) : records;
+      const clamp = (value) => (typeof value === 'string' && value.length > 160 ? `${value.slice(0, 160)}…` : value);
+      const items = args.full
+        ? page
+        : page.map((record) => ({
+            id: record.id,
+            kind: record.kind,
+            status: record.status,
+            severity: record.severity,
+            fromTask: record.fromTask,
+            createdAt: record.createdAt,
+            text: clamp(record.text),
+            resolution: clamp(record.resolution),
+            textTruncated: (record.text ?? '').length > 160 || (record.resolution ?? '').length > 160
+          }));
+      return { items, total: records.length, truncated: page.length < records.length };
+    }
+  },
+  {
+    name: 'trellis_record_show',
+    description: 'Read one record in full. Use after trellis_record_list shows a summary; not for listing (use trellis_record_list).',
+    inputSchema: object({ dir: dirProp, record: text('Record id.') }, ['record']),
+    run: (args) => getRecord(dirOf(args), args.record)
   },
   {
     name: 'trellis_task_reports',

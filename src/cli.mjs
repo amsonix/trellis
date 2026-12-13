@@ -150,7 +150,7 @@ const FLAG_SCOPES = {
   'task:cancel': ['cascade'],
   'task:show': ['context'],
   next: ['context'],
-  'record:list': ['open'],
+  'record:list': ['open', 'full'],
   'record:add': ['severity'],
   'plan:coverage': ['strict'],
   restore: ['force'],
@@ -920,7 +920,7 @@ async function dispatch(args) {
 
   if (command === 'record') {
     if (subcommand === 'list') {
-      const data = await listRecords(dirOf(args), {
+      const records = await listRecords(dirOf(args), {
         openOnly: Boolean(options.open),
         kind: options.kind || null,
         fromTask: options.from || null,
@@ -928,9 +928,41 @@ async function dispatch(args) {
         severity: options.severity || null,
         related: options.related || null
       });
-      return { data, exitCode: 0, print: () => {
-        for (const record of data) console.log(`${record.id} [${record.kind}/${record.status}] ${record.text}${record.fromTask ? ` (${record.fromTask})` : ''}`);
-      } };
+      // Same contract as `task list`: a bounded page that says it is a page.
+      // 314 records are 524 KB of JSON today; the number only grows.
+      const requested = options.limit === undefined ? 200 : Number.parseInt(options.limit, 10);
+      if (!Number.isFinite(requested) || requested < 0) throw new UsageError('--limit must be zero or a positive integer');
+      const total = records.length;
+      // Record text is the substance, so a list keeps a summary and `record
+      // show` keeps the whole thing; `textTruncated` says which you got.
+      const clamp = (value) =>
+        typeof value === 'string' && value.length > 160 ? `${value.slice(0, 160)}…` : value;
+      const shape = (record) => {
+        if (options.full) return record;
+        return {
+          id: record.id,
+          kind: record.kind,
+          status: record.status,
+          severity: record.severity,
+          fromTask: record.fromTask,
+          createdAt: record.createdAt,
+          text: clamp(record.text),
+          resolution: clamp(record.resolution),
+          textTruncated:
+            (record.text ?? '').length > 160 || (record.resolution ?? '').length > 160
+        };
+      };
+      const page = requested > 0 ? records.slice(0, requested) : records;
+      const data = options.full ? page : page.map(shape);
+      return {
+        data,
+        meta: { total, truncated: data.length < total },
+        exitCode: 0,
+        print: () => {
+          for (const record of data) console.log(`${record.id} [${record.kind}/${record.status}] ${record.text}${record.fromTask ? ` (${record.fromTask})` : ''}`);
+          if (data.length < total) console.log(`(${data.length} of ${total}; --limit 0 for all)`);
+        }
+      };
     }
     if (subcommand === 'show') {
       const id = args.positionals[0];
@@ -1674,7 +1706,9 @@ export async function main(argv) {
   try {
     const result = await dispatch(args);
     if (args.options.json) {
-      console.log(JSON.stringify({ ok: result.exitCode === 0, command: args.command, data: result.data }, null, 2));
+      const envelope = { ok: result.exitCode === 0, command: args.command, data: result.data };
+      if (result.meta) envelope.meta = result.meta;
+      console.log(JSON.stringify(envelope, null, 2));
     } else if (args.command && !args.options.help) {
       result.print();
     } else if (args.options.help || !args.command) {
