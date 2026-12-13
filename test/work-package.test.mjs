@@ -59,3 +59,47 @@ test('next --context carries the read set in one call', async () => {
     assert.ok(Array.isArray(data.read ?? []));
   }
 });
+
+async function run(dir, args) {
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [bin, ...args], { cwd: dir });
+    return { code: 0, stdout, stderr: '' };
+  } catch (error) {
+    return { code: error.code ?? 1, stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
+  }
+}
+
+test('task finish accepts --disposition from the command line', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await run(dir, ['task', 'claim', 'T-001', '--by', 'executor:a', '--dir', dir]);
+    const done = await run(dir, [
+      'task', 'finish', 'T-001', '--run', 'true', '--disposition', 'clear',
+      '--by', 'executor:a', '--dir', dir
+    ]);
+    // The library required a disposition while the CLI never passed one, so
+    // this used to fail on every invocation.
+    assert.equal(done.code, 0, done.stderr);
+    const shown = await run(dir, ['task', 'show', 'T-001', '--json', '--dir', dir]);
+    assert.equal(JSON.parse(shown.stdout).data.task.status, 'done');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('task finish --report archives the report in the same call', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await run(dir, ['task', 'claim', 'T-001', '--by', 'executor:a', '--dir', dir]);
+    const done = await run(dir, [
+      'task', 'finish', 'T-001', '--run', 'true', '--disposition', 'clear',
+      '--report', 'done, nothing left open', '--by', 'executor:a', '--dir', dir
+    ]);
+    assert.equal(done.code, 0, done.stderr);
+    assert.match(done.stdout, /report RP-001/);
+    const shown = await run(dir, ['task', 'show', 'T-001', '--json', '--dir', dir]);
+    assert.equal(JSON.parse(shown.stdout).data.reports.count, 1);
+  } finally {
+    await cleanup(dir);
+  }
+});

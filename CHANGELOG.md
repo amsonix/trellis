@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `task finish` never passed `--disposition`, `--gap` or `--decision` from the
+  CLI to the library, so **every** command-line finish failed with
+  `TASK_DISPOSITION_REQUIRED` since the requirement was introduced. The MCP tool
+  `trellis_task_finish` had the same missing wiring and documented a `pending`
+  state that no longer exists. Both are wired and covered by tests at the
+  interface layer, which is where the gap was.
+
+### Added
+
+- `task finish --report <text>` / `--report-file <path>` archives the narrative
+  report in the same call, removing one more round per task.
+- 315 `node:test` cases.
+
 ## [0.9.56] - 2026-12-14
 
 ### Changed

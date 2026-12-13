@@ -26,7 +26,7 @@ import { acquireLease, releaseLease, leaseStatus, leaseConflicts } from './lease
 import { milestoneProgress as computeMilestoneProgress } from './milestones.mjs';
 import { coverageFor, sourceMap } from './coverage.mjs';
 import { addRecord, listRecords, recordSummary, resolveRecord, recordRefsForTask } from './records.mjs';
-import { taskReportSummary } from './reports.mjs';
+import { taskReportSummary, saveTaskReport } from './reports.mjs';
 import { boardWarnings } from './board.mjs';
 import { defaultState, loadState, saveState, appendAudit } from './store.mjs';
 import { RefusedError, UnavailableError, UsageError } from './errors.mjs';
@@ -1159,7 +1159,7 @@ export async function claimTask(root, taskId, { by, paths, dryRun = false } = {}
     scope: task.scope,
     records: await recordRefsForTask(root, taskId),
     reports: await taskReportSummary(root, taskId),
-    finish: `trellis task finish ${taskId} --run "<verification>" --disposition clear --by ${actor.raw}`
+    finish: `trellis task finish ${taskId} --run "<verification>" --disposition clear --report "<what you did>" --by ${actor.raw}`
   };
   return { task: { ...task, status: 'in_progress' }, lease, takenOver, work };
 }
@@ -1850,7 +1850,7 @@ export async function reportTask(root, taskId, { state: newStatus, note = null, 
   return { task: { ...task, status: newStatus }, evidence, warnings };
 }
 
-export async function finishTask(root, taskId, { run, by, disposition = null, gap = null, decision = null, timeoutMs = 30 * 60 * 1000 } = {}) {
+export async function finishTask(root, taskId, { run, by, disposition = null, gap = null, decision = null, report = null, reportFile = null, timeoutMs = 30 * 60 * 1000 } = {}) {
   if (!taskId) throw new UsageError('task finish needs a task id');
   if (!run) throw new UsageError('task finish needs --run "<command>"');
   if (!by) throw new UsageError('task finish needs --by <role>:<name>');
@@ -1936,6 +1936,15 @@ export async function finishTask(root, taskId, { run, by, disposition = null, ga
     }));
   }
   const reported = await reportTask(root, taskId, { state: 'done', by });
+  let archived = null;
+  if (report || reportFile) {
+    archived = await saveTaskReport(root, {
+      taskId,
+      text: report ?? null,
+      sourcePath: reportFile ?? null,
+      actor: by
+    });
+  }
   return {
     taskId,
     exitCode,
@@ -1943,6 +1952,7 @@ export async function finishTask(root, taskId, { run, by, disposition = null, ga
     evidence,
     task: reported.task,
     records,
+    report: archived,
     warnings: reported.warnings ?? []
   };
 }

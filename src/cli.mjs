@@ -82,6 +82,8 @@ const VALUE_OPTIONS = new Set([
   'supersedes',
   'file',
   'related',
+  'report-file',
+  'report',
   'column',
   'session',
   'limit',
@@ -109,6 +111,8 @@ const VALUE_OPTIONS = new Set([
   'supersedes',
   'file',
   'related',
+  'report-file',
+  'report',
   'column',
   'session',
   'limit',
@@ -278,7 +282,7 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis task answer <Q-NNN> --decision <text> --by human:<name>
   trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
   trellis task cancel <T-NNN> --by human:<name> --reason <text>
-  trellis task finish <T-NNN> --run <command> (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>
+  trellis task finish <T-NNN> --run <command> [--report <text> | --report-file <path>] (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>
   trellis task edit <T-NNN> [--force] [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--priority <p>] --by <role>:<name>
   trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>] [--dir <dir>]
   trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>
@@ -387,7 +391,7 @@ const HELP = {
   'task:report': ['Report a task state; done requires passing evidence.', 'trellis task report <T-NNN> --state <status> [--note <text>] [--by <role>:<name>] [--dry-run]'],
   'task:recover': ['Return an in_progress task with no lease to ready or todo.', 'trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]'],
   'task:cancel': ['Cancel work that is no longer needed; canceled tasks do not satisfy dependencies.', 'trellis task cancel <T-NNN> --by human:<name> --reason <text> [--cascade]'],
-  'task:finish': ['Run verification, record evidence and declare disposition.', 'trellis task finish <T-NNN> --run <command> (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>'],
+  'task:finish': ['Run verification, record evidence and declare disposition.', 'trellis task finish <T-NNN> --run <command> (--disposition clear | --gap <text> | --decision <text>) [--report <text> | --report-file <path>] --by <role>:<name>'],
   'task:edit': ['Edit a task field through the board validator (adds an audit record).', 'trellis task edit <T-NNN> [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--parent <T-NNN>] [--source <ref>] [--priority <p>] [--force] --by <role>:<name>'],
   evidence: ['Evidence log operations.', 'trellis evidence <' + subcommandsOf('evidence') + '> ...'],
   'evidence:add': ['Record evidence for a task.', 'trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text>] [--supersedes <EV,...>] --by <role>:<name>'],
@@ -1216,13 +1220,27 @@ async function dispatch(args) {
       if (!options.by) throw new UsageError('task finish needs --by <role>:<name>');
       const taskId = args.positionals[0];
       if (!taskId) throw new UsageError('task finish needs a task id');
-      const data = await finishTask(dir, taskId, { run: options.run, by: options.by });
+      // These three were dropped here for several releases: the library
+      // required a disposition while the CLI never passed one, so every
+      // `task finish` from the command line failed. Library-level tests could
+      // not see it. `--report` closes the last extra round: archive the report
+      // in the same call that finishes the task.
+      const data = await finishTask(dir, taskId, {
+        run: options.run,
+        by: options.by,
+        disposition: options.disposition || null,
+        gap: options.gap || null,
+        decision: options.decision || null,
+        report: options.report || null,
+        reportFile: options['report-file'] || null
+      });
       return {
         data,
         exitCode: 0,
         print: () => {
           console.log(`finished ${taskId} (exit 0); evidence ${data.evidence.id}; log ${data.log}`);
           for (const record of data.records ?? []) console.log(`  record ${record.id}: ${record.text}`);
+          if (data.report) console.log(`  report ${data.report.id}: ${data.report.path}`);
           for (const warning of data.warnings ?? []) console.log(`  warning ${warning.code}: ${warning.message}`);
         }
       };

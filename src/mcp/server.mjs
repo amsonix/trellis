@@ -509,17 +509,31 @@ const writeTools = [
   {
     name: 'trellis_task_finish',
     description:
-      'Run a verification command, record its output as evidence and move the task to pending when it exits 0. A non-zero exit records failing evidence and refuses done.',
+      'Run a verification command, record passing evidence and move the task to done. Requires a disposition: clear, or a gap/decision record. A non-zero exit records failing evidence and refuses done. Use when finishing; not for changing status without evidence (use trellis_task_report).',
     inputSchema: object(
       {
         dir: dirProp,
         task: text('Task id.'),
         run: text('Command to run in the project root.'),
+        disposition: text('clear, or leave empty and pass gap or decision.'),
+        gap: text('Record a gap when finishing.'),
+        decision: text('Record a decision when finishing.'),
+        report: text('Archive a narrative report in the same call.'),
+        reportFile: text('Path to a report file to archive.'),
         by: text('Producer as role:name.')
       },
       ['task', 'run', 'by']
     ),
-    run: (args) => finishTask(dirOf(args), args.task, { run: args.run, by: args.by })
+    run: (args) =>
+      finishTask(dirOf(args), args.task, {
+        run: args.run,
+        by: args.by,
+        disposition: args.disposition ?? null,
+        gap: args.gap ?? null,
+        decision: args.decision ?? null,
+        report: args.report ?? null,
+        reportFile: args.reportFile ?? null
+      })
   },
   {
     name: 'trellis_task_cancel',
