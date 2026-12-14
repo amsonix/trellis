@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `npm run health` / `scripts/health.mjs`: structural checks for the repository
+  itself. Import cycles and any `src/core/` dependency on an adapter
+  (`src/cli.mjs`, `src/mcp/`, `src/a2a/`) fail; the number of core modules that
+  import `node:fs` (15) or `store` (11) and the 44 currently unused exports are
+  ratcheted against `scripts/health-baseline.json`, so they can shrink but not
+  grow. The assessment found AGENTS.md claimed otherwise and nothing checked it.
+- `test/health-structure.test.mjs` runs the same analysis, so `npm test`
+  enforces it. Verified by planting a dead export: the suite goes red.
+- 369 `node:test` cases.
+
 ## [0.9.72] - 2026-12-14
 
 ### Changed

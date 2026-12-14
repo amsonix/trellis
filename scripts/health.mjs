@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// Structural health for the repository itself.
+//
+// The quality assessment found AGENTS.md's claims about `src/core/` were false
+// (15 modules import `node:fs`) and that nothing checked them. This script
+// checks what can be a hard invariant, and ratchets the rest against a recorded
+// baseline so the number can only go down.
+//
+//   node scripts/health.mjs            report and enforce
+//   node scripts/health.mjs --json     machine output
+
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+async function mjsFiles(dir) {
+  const out = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...(await mjsFiles(full)));
+    else if (entry.name.endsWith('.mjs')) out.push(full);
+  }
+  return out;
+}
+
+function importsOf(text) {
+  return [...text.matchAll(/^import\s+(?:[^'"]*?\sfrom\s+)?['"](\.[^'"]+)['"]/gm)].map((match) => match[1]);
+}
+
+function exportedNames(text) {
+  return [...text.matchAll(/^export\s+(?:async\s+)?(?:function|const|class)\s+([A-Za-z0-9_]+)/gm)].map((m) => m[1]);
+}
+
+export async function analyze(base = root) {
+  const files = await mjsFiles(path.join(base, 'src'));
+  const contents = new Map();
+  for (const file of files) contents.set(file, await readFile(file, 'utf8'));
+
+  // Graph of local imports
+  const edges = new Map();
+  for (const [file, text] of contents) {
+    const targets = [];
+    for (const spec of importsOf(text)) {
+      const resolved = path.resolve(path.dirname(file), spec);
+      if (contents.has(resolved)) targets.push(resolved);
+    }
+    edges.set(file, targets);
+  }
+
+  // Cycles
+  const cycles = [];
+  const state = new Map();
+  const visit = (node, stack) => {
+    state.set(node, 'visiting');
+    for (const next of edges.get(node) ?? []) {
+      if (state.get(next) === 'visiting') {
+        cycles.push([...stack.slice(stack.indexOf(next)), next].map((file) => path.relative(base, file)));
+      } else if (!state.has(next)) visit(next, [...stack, next]);
+    }
+    state.set(node, 'done');
+  };
+  for (const file of contents.keys()) if (!state.has(file)) visit(file, [file]);
+
+  // Layering: core must not depend on the adapters
+  const layering = [];
+  for (const [file, targets] of edges) {
+    const rel = path.relative(base, file).split(path.sep).join('/');
+    if (!rel.startsWith('src/core/')) continue;
+    for (const target of targets) {
+      const targetRel = path.relative(base, target).split(path.sep).join('/');
+      if (targetRel.startsWith('src/mcp/') || targetRel.startsWith('src/a2a/') || targetRel === 'src/cli.mjs') {
+        layering.push(`${rel} -> ${targetRel}`);
+      }
+    }
+  }
+
+  // Boundary counts (ratcheted, not enforced as zero: the assessment measured
+  // the current shape and the point is that it cannot grow unnoticed).
+  const coreFiles = [...contents.keys()].filter((file) => file.includes(`${path.sep}core${path.sep}`));
+  const fsImporters = coreFiles
+    .filter((file) => /from 'node:fs/.test(contents.get(file)))
+    .map((file) => path.relative(base, file));
+  const storeImporters = coreFiles
+    .filter((file) => /from '\.\/store\.mjs'/.test(contents.get(file)))
+    .map((file) => path.relative(base, file));
+
+  // Exports nothing outside the defining file mentions
+  const deadExports = [];
+  for (const [file, text] of contents) {
+    const rel = path.relative(base, file);
+    for (const name of exportedNames(text)) {
+      const pattern = new RegExp(`\\b${name}\\b`);
+      let used = false;
+      for (const [other, otherText] of contents) {
+        if (other === file) continue;
+        if (pattern.test(otherText)) { used = true; break; }
+      }
+      if (!used) deadExports.push(`${rel}#${name}`);
+    }
+  }
+
+  return { files: files.length, cycles, layering, fsImporters, storeImporters, deadExports };
+}
+
+async function main() {
+  const report = await analyze();
+  const baseline = JSON.parse(await readFile(path.join(root, 'scripts/health-baseline.json'), 'utf8'));
+  const failures = [];
+
+  for (const cycle of report.cycles) failures.push(`import cycle: ${cycle.join(' -> ')}`);
+  for (const edge of report.layering) failures.push(`core must not import an adapter: ${edge}`);
+
+  if (report.fsImporters.length > baseline.coreFsImporters) {
+    failures.push(
+      `core modules importing node:fs grew from ${baseline.coreFsImporters} to ${report.fsImporters.length}`
+    );
+  }
+  if (report.storeImporters.length > baseline.coreStoreImporters) {
+    failures.push(
+      `core modules importing store grew from ${baseline.coreStoreImporters} to ${report.storeImporters.length}`
+    );
+  }
+  const known = new Set(baseline.deadExports);
+  const fresh = report.deadExports.filter((entry) => !known.has(entry));
+  for (const entry of fresh) failures.push(`new dead export: ${entry}`);
+
+  if (process.argv.includes('--json')) {
+    console.log(JSON.stringify({ ...report, failures }, null, 2));
+  } else {
+    console.log(
+      `health: ${report.files} modules, ${report.cycles.length} cycle(s), ${report.layering.length} layering violation(s)`
+    );
+    console.log(
+      `health: core imports node:fs in ${report.fsImporters.length}/${baseline.coreFsImporters} allowed, ` +
+        `store in ${report.storeImporters.length}/${baseline.coreStoreImporters} allowed, ` +
+        `dead exports ${report.deadExports.length} (${fresh.length} new)`
+    );
+  }
+  if (failures.length > 0) {
+    for (const failure of failures) console.error(`health: ${failure}`);
+    process.exit(1);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+  await main();
+}

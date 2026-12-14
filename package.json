@@ -39,7 +39,8 @@
     "check": "node --test && node bin/trellis.mjs --version",
     "demo": "node bin/trellis.mjs init /tmp/trellis-demo",
     "check:release": "node scripts/release-check.mjs --tag-from-git",
-    "check:negatives": "node scripts/negative-controls.mjs"
+    "check:negatives": "node scripts/negative-controls.mjs",
+    "health": "node scripts/health.mjs"
   },
   "engines": {
     "node": ">=20"
