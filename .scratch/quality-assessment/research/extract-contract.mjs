@@ -380,4 +380,75 @@ say('');
 say('## resolved mentions');
 for (const [text, line] of skillGood) say(`  ok  ${text}  (SKILL.md:${line})`);
 
+
+// ------------------------------------------------------- [F] flag vocabulary
+// A surface that names a flag the parser rejects is worse than one that omits
+// it: the user copies the documented line and gets a USAGE error.
+function setLiteral(lines, name) {
+  const head = new RegExp(`^const ${name} = new Set\\(\\[`);
+  const start = lines.findIndex((l) => head.test(l));
+  if (start < 0) throw new Error(`set ${name} not found`);
+  // Sets are either one line (FLAG_OPTIONS) or a block ending in `]);`.
+  if (/\]\)\s*;\s*$/.test(lines[start])) {
+    return new Set([...lines[start].matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]));
+  }
+  const end = lines.findIndex((l, i) => i > start && /^\]\);/.test(l));
+  const body = lines.slice(start + 1, end).join('\n');
+  return new Set([...body.matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]));
+}
+const valueOptions = setLiteral(cli, 'VALUE_OPTIONS');
+const flagOptions = setLiteral(cli, 'FLAG_OPTIONS');
+const globalFlags = setLiteral(cli, 'GLOBAL_FLAGS');
+const accepted = new Set([...valueOptions, ...flagOptions, ...globalFlags]);
+
+// Only flags inside a span that IS a trellis/task command count as trellis
+// flags. Otherwise `git log --grep` on a line that also mentions trellis
+// pollutes the vocabulary.
+function commandSpans(lines) {
+  const spans = [];
+  lines.forEach((line, i) => {
+    for (const m of line.matchAll(/`([^`]+)`/g)) {
+      const text = m[1].replace(/^\$ /, '').trim();
+      if (/^(trellis|task)\s/.test(text)) spans.push([text, i + 1]);
+    }
+    if (/^ {2,4}(?:trellis|task)\b/.test(line)) spans.push([line.trim(), i + 1]);
+  });
+  return spans;
+}
+
+function flagsIn(lines, raw = false) {
+  const hits = new Map();
+  // HELP entries are single-quoted usage strings, not backticked spans.
+  const items = raw
+    ? lines.flatMap((line, i) => [...line.matchAll(/'(trellis [^']+)'/g)].map((m) => [m[1], i + 1]))
+    : commandSpans(lines);
+  for (const [text, line] of items) {
+    if (/git\s+log|git\s+worktree|npm\s|node\s+/.test(text)) continue;
+    for (const m of text.matchAll(/--([a-z][a-z0-9-]*)/g)) {
+      const list = hits.get(m[1]) ?? [];
+      list.push(line);
+      hits.set(m[1], list);
+    }
+  }
+  return hits;
+}
+
+say('# F — flag vocabulary: names used per surface vs names the parser accepts');
+say('');
+say(`parser accepts ${accepted.size} flags: VALUE_OPTIONS ${valueOptions.size}, FLAG_OPTIONS ${flagOptions.size}, GLOBAL ${globalFlags.size}`);
+say('');
+for (const [label, lines, raw] of [
+  ['SPEC.md', spec],
+  ['README.md', readme],
+  ['SKILL.md', skill],
+  ['cli.mjs HELP', cli.slice(344, 420), true]
+]) {
+  const hits = flagsIn(lines, Boolean(raw));
+  const bad = [...hits].filter(([flag]) => !accepted.has(flag));
+  say(`## ${label}: ${hits.size} distinct --flags in trellis/task commands, ${bad.length} not accepted by the parser`);
+  for (const [flag, ls] of bad) say(`  --${flag}  (${label} line ${ls.slice(0, 6).join(',')})`);
+  if (!bad.length) say('  (none)');
+  say('');
+}
+
 process.stdout.write(out.join('\n') + '\n');

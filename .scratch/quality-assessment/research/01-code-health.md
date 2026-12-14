@@ -130,14 +130,17 @@ grep -oE "command === '[a-z0-9:-]+'" src/cli.mjs | sort -u | wc -l  # 61
 
 26 个导出覆盖六类关注点，同时 import 17 个 core 模块（fan-out 全仓第一）：
 
-| 职责 | 导出 |
-|---|---|
-| 脚手架 / 模板 | `TEMPLATE_DIR` `TEMPLATE_MAP` `syncSkill` `initProject` |
-| 检查 / 状态 / 报告 | `runChecks` `projectStatus` `projectReport` `agentBrief` `nextAction` |
-| 任务变更（13 个） | `claimTask` `addTask` `editTask` `taskShow` `cancelTask` `recoverTask` `applyTaskScope` `askTask` `answerTask` `reportTask` `finishTask` `addTasks` `reapLeases` |
-| 证据 / 校验 | `addTaskEvidence` `verifyTask` `evidenceFor` `reindex` |
+| 职责 | 导出 | 数 |
+|---|---|---:|
+| 脚手架 / 模板 | `TEMPLATE_DIR` `TEMPLATE_MAP` `syncSkill` `initProject` | 4 |
+| 检查 | `runChecks` | 1 |
+| 状态与导航 | `projectStatus` `nextAction` | 2 |
+| 报告 / 简报 | `projectReport` `agentBrief` | 2 |
+| 任务变更 | `claimTask` `addTask` `editTask` `taskShow` `cancelTask` `recoverTask` `applyTaskScope` `askTask` `answerTask` `reportTask` `finishTask` `addTasks` `reapLeases` | 13 |
+| 证据 / 校验 / 重建 | `addTaskEvidence` `verifyTask` `evidenceFor` `reindex` | 4 |
+| **合计** | | **26** |
 
-它自己还**执行 shell**（§5.4）。`init` 的模板写入与 `finish` 的进程编排、`next` 的优先级调度放在同一个文件里，是没有理由的耦合。
+它自己还**执行 shell**（§5.4）。`init` 的模板写入与 `finish` 的进程编排、`next` 的优先级调度放在同一个文件里，是没有理由的耦合；**四类的共同点只是"都被 CLI 调用"**，这不是内聚。
 
 ```
 grep -oE "^export (async )?(function|const) [A-Za-z_$]+" src/core/project.mjs | wc -l   # 26
@@ -179,7 +182,7 @@ grep -c "from './" src/core/project.mjs                                         
 | R3 | task card 投影 | `cli.mjs:1173` / `mcp/server.mjs:150` | **已漂移**：CLI 11 字段，MCP 9 字段，缺 `source`、`effectiveSource` |
 | R4 | record 摘要投影 | `cli.mjs:943` / `mcp/server.mjs:245` | 字段相同，逻辑相同（尚未漂移，但也没有共享点） |
 | R5 | JSONL 追加（mkdir + open 'a'） | `evidence.mjs:39` / `records.mjs:17` | 两处独立实现 |
-| R6 | evidence 分片枚举 | `compact.mjs:33` / `evidence.mjs:104` | 两处独立实现 |
+| R6 | evidence 分片枚举 | `compact.mjs:34`（`readdir` @36）/ `evidence.mjs:104`（`readdir` @105） | 两处独立实现 |
 | R7 | JSONL 逐行读取 + 跳过空行 + JSON.parse | `records.mjs:36` / `reports.mjs:42` | 两处独立实现 |
 
 **R3 是可验证的行为差异**（不是审美问题）：
@@ -215,7 +218,11 @@ done
 # 5 行输出,全是 1
 ```
 
-**另有 1 个未引用的私有函数**：`compact.mjs:24 async function readSize`（refs=1）。它是真的死代码——`compact` 的重构残留，且与 `fs.stat` 的重复职责。
+**另有 1 个未引用的私有函数**：`compact.mjs:24 async function readSize`（全文件只有定义、无调用）。它是 `compact` 重构后的残留——现行路径改用 `fs.stat`（`compact.mjs:109,137`）与 `Buffer.byteLength`（`:82`）算字节/行数，`readSize` 已无职责。
+
+```
+grep -c "readSize" src/core/compact.mjs        # 1:只有定义
+```
 
 **B 类前 10**（`exports.mjs` 输出，`localRefs` = 本模块内引用次数）：
 
@@ -236,7 +243,7 @@ B 类不是"死代码"，是**没必要的公共面**：`STATE_FILE`、`RECORDS_
 
 **导出面总量**：243 个导出符号中 30 个（12.3%）没有外部消费者，5 个完全无引用。
 
-**判断**：死代码维度**几乎不扣分**——5 个符号都是 1–4 行的小东西，删掉零风险。真正的问题不是"死"，是"公共面在无成本地增长"（D3，−0.2）。
+**判断**：死代码维度**几乎不扣分**——5 个符号都是 1–4 行的小东西，删掉零风险。真正的问题不是"死"，是"公共面在无成本地增长"（扣3，−0.2）。
 
 ---
 
@@ -276,7 +283,7 @@ bin/trellis.mjs, bin/trellis-mcp.mjs        (入口)
 
 ## 5. `src/core` 与 FS / 终端 / 时钟的解耦：逐条核对 `AGENTS.md`
 
-`AGENTS.md` 写了 5 条可证伪的结构断言。逐条实测：
+`AGENTS.md` 写了 6 条可证伪的结构断言。逐条实测：
 
 | # | 断言（原文） | 实测 | 判定 |
 |---|---|---|---|
@@ -290,9 +297,12 @@ bin/trellis.mjs, bin/trellis-mcp.mjs        (入口)
 ### 5.1 时钟：19 处 / 9 个文件
 
 ```
-grep -ro "Date\.now()\|new Date()" src/core/ | cut -d: -f1 | sort | uniq -c | sort -rn
-#  4 project.mjs   3 lock.mjs   3 lock.mjs(new Date)   2 compact.mjs
-#  1 util.mjs  1 text.mjs  1 tasks.mjs  1 lease.mjs  1 evidence.mjs  1 doctor.mjs  1 compact.mjs(new Date)
+grep -ro "Date\.now()\|new Date()" src/core/ | sort | uniq -c | sort -rn
+#   4 src/core/project.mjs:Date.now()     3 src/core/lock.mjs:new Date()     3 src/core/lock.mjs:Date.now()
+#   2 src/core/compact.mjs:Date.now()     1 src/core/util.mjs:new Date()     1 src/core/text.mjs:Date.now()
+#   1 src/core/tasks.mjs:new Date()       1 src/core/lease.mjs:Date.now()    1 src/core/evidence.mjs:Date.now()
+#   1 src/core/doctor.mjs:Date.now()      1 src/core/compact.mjs:new Date()
+# 合计 19 处 / 9 个文件（按行数则是 18 行：lock.mjs:30 一行写了两个 new Date()）
 ```
 
 后果不是"违反教条"，是**测试只能靠真实时间**：`text.mjs:78` 的租约年龄、`project.mjs:802` 的 `ageDays`、`lock.mjs` 的 `STALE_MS` 判定，都必须造时间差才能测；`util.mjs:93 nowIso()` 让"当前时间"成为 17 个 fan-in 消费者的隐式输入。
@@ -305,7 +315,14 @@ grep -ro "Date\.now()\|new Date()" src/core/ | cut -d: -f1 | sort | uniq -c | so
 | 传递可达（+8） | `artifacts` `coverage` `export-a2a` `milestones` `mutations` `scope` `search` `tasks` |
 | fs-free（8） | `checks` `constants` `errors` `frontmatter` `git` `identity` `profiles` `text` |
 
-`fs.*` 调用点共 **74** 个。**fs-free 的 8 个里还有 3 个不纯**：`git.mjs` 起子进程、`identity.mjs` 读 `process.env`、`text.mjs` 有时钟。**真正"纯且确定"的 core 模块只有 5 个（16%）：`checks` `constants` `errors` `frontmatter` `profiles`。**
+`fs.*` 调用点共 **74** 个：
+
+```
+grep -ohE '(^|[^A-Za-z_$])fs\.[a-zA-Z]+' src/core/*.mjs | wc -l    # 74
+# 注意:直接 grep -oh 'fs\.[a-zA-Z]*' 会多数 3 个 —— recordRefs.set/has/get 里的 "Refs."
+```
+
+**fs-free 的 8 个里还有 3 个不纯**：`git.mjs` 起子进程、`identity.mjs` 读 `process.env`、`text.mjs` 有时钟。**真正"纯且确定"的 core 模块只有 5 个（16%）：`checks` `constants` `errors` `frontmatter` `profiles`。**
 
 ### 5.3 `.trellis/` 访问并没有收敛到 3 个模块
 
@@ -324,10 +341,11 @@ grep -l "from './store.mjs'" src/core/*.mjs | wc -l   # 11
 `finishTask`（`src/core/project.mjs:1853`）把验证命令**真的跑起来**：
 
 ```
-src/core/project.mjs:1900   const child = spawn(shell, args, { cwd: root });
-src/core/project.mjs:1889   if (process.platform === 'win32') { … writeFile(batch, `@echo off\r\n${run}\r\n`) … }
+src/core/project.mjs:1888   if (process.platform === 'win32') {
+src/core/project.mjs:1892   await fs.writeFile(batch, `@echo off\r\n${run}\r\n`, 'utf8');
 src/core/project.mjs:1893   shell = process.env.ComSpec || 'cmd.exe';
-src/core/project.mjs:1898   shell = '/bin/sh';
+src/core/project.mjs:1896   shell = '/bin/sh';
+src/core/project.mjs:1900   const child = spawn(shell, args, { cwd: root });
 ```
 
 一个名为"纯领域"的模块里，同时存在：`spawn`、`process.platform`、`process.env.ComSpec`、临时 `.cmd` 文件写入、`setTimeout` + `SIGKILL`、stdout/stderr 聚合、退出码转证据。而这条路径产出的 **evidence 是 `done` 转换的阻塞前提**——也就是说**最关键的阻塞检查，其证据来自 core 内部的任意 shell 执行**。
@@ -352,8 +370,8 @@ src/core/project.mjs:1898   shell = '/bin/sh';
 | 检查项 | 存在？ | 证据 |
 |---|---|---|
 | lint（eslint / oxlint / biome） | ❌ | `ls -a \| grep -icE "eslint\|biome\|oxlint"` → 0 |
-| 类型检查（tsconfig / jsconfig + checkJs） | ❌ | `find . -maxdepth 2 -name "tsconfig*.json" -o -name "jsconfig*.json"` → 空 |
-| 格式化（prettier / editorconfig） | ❌ | 同上 |
+| 类型检查（tsconfig / jsconfig + checkJs） | ❌ | `find . -maxdepth 2 \( -name "tsconfig*.json" -o -name "jsconfig*.json" \)` → 空 |
+| 格式化（prettier / editorconfig） | ❌ | `ls .prettierrc* .editorconfig` → 0 个 |
 | 重复度门禁（jscpd / 自制） | ❌ | 无 |
 | 死导出检测（knip / ts-prune） | ❌ | 无 |
 | devDependencies | ❌ | `null`（**一个都没有**） |
@@ -395,16 +413,16 @@ test('core stays fs-free where the ledger is concerned', () => {
 
 | 优先级 | 扣分点 | 证据（一行命令） | 修法 | 代价 | 收益 |
 |---|---|---|---|---|---|
-| **P0** | 结构规则无门禁（D5） | `grep -rn "node:fs" test/*.mjs \| grep -c "src/core"` → 0 | 加 30 行结构测试 + 把附录 A 收成 `npm run health`；先让测试红，再二选一（改代码 or 改文档） | **S**，2–4h | 让 §5 的腐化**停止增长**；之后每次评审都有机器依据 |
-| **P1** | CLI/MCP 双写漂移（D2） | `grep -n "const card = {" src/cli.mjs src/mcp/server.mjs` | core 增 `page()` + `taskCard()`，两适配器改调用 | **S–M**，0.5–1d | 消 4 处分页 + 2 处截断 + 1 处已发生的契约分歧 |
-| **P1** | 导出面泄漏（D3） | 附录 A `exports.mjs` | 删 5 个死导出；30 个 B 类改本地 `const` | **S**，1–2h | 公共面从 243 降到 ~208，无风险 |
-| **P2** | core 纯度表述失真（D4 的一半） | 附录 A `graph.mjs` | 改 `AGENTS.md` 3 处措辞 + `mutations.mjs` 头注释；**不要**急着搬 fs | **S**，0.5h | 文档与现实一致；后续评审不再被误导 |
-| **P2** | 规模集中（D1） | `wc -l src/core/project.mjs src/cli.mjs` | 拆 `project.mjs` → `bootstrap` / `status` / `report` / `mutations`；`dispatch` → 命令表（`Map<command, handler>`） | **M–L**，2–4d | 变更风险下降；单文件可读性提升 |
-| **P3** | core 真解耦（D4 的另一半） | `graph.mjs` → 23/31 | 把 fs 原语从 `util` 抽出为 `fsx.mjs`，core 其余模块只依赖纯 util | **L**，3–5d | 可测性提升（现在 **76/80** 个测试文件需要真实临时目录）；**但收益递减，不建议本轮做** |
+| **P0** | 结构规则无门禁（扣5） | `grep -rn "node:fs" test/*.mjs \| grep -c "src/core"` → 0 | 加 ~20 行结构测试 + 把附录 A 收成 `npm run health`；先让测试红，再二选一（改代码 or 改文档） | **S**，2–4h | 让 §5 的腐化**停止增长**；之后每次评审都有机器依据 |
+| **P1** | CLI/MCP 双写漂移（扣2） | `grep -n "const card = {" src/cli.mjs src/mcp/server.mjs` | core 增 `page()` + `taskCard()`，两适配器改调用 | **S–M**，0.5–1d | 消 4 处分页 + 2 处截断 + 1 处已发生的契约分歧 |
+| **P1** | 导出面泄漏（扣3） | 附录 A `exports.mjs` | 删 5 个死导出；30 个 B 类改本地 `const` | **S**，1–2h | 公共面从 243 降到 ~208，无风险 |
+| **P2** | core 纯度表述失真（扣4 的一半） | 附录 A `graph.mjs` | 改 `AGENTS.md` 3 处措辞 + `mutations.mjs` 头注释；**不要**急着搬 fs | **S**，0.5h | 文档与现实一致；后续评审不再被误导 |
+| **P2** | 规模集中（扣1） | `wc -l src/core/project.mjs src/cli.mjs` | 拆 `project.mjs` → `bootstrap` / `status` / `report` / `mutations`；`dispatch` → 命令表（`Map<command, handler>`） | **M–L**，2–4d | 变更风险下降；单文件可读性提升 |
+| **P3** | core 真解耦（扣4 的另一半） | `graph.mjs` → 23/31 | 把 fs 原语从 `util` 抽出为 `fsx.mjs`，core 其余模块只依赖纯 util | **L**，3–5d | 可测性提升（现在 **76/80** 个测试文件需要真实临时目录）；**但收益递减，不建议本轮做** |
 
 ### 不建议做的事
 
-- **不要为了"core 不许碰 fs"去重写证据/存储层**。`store`/`evidence`/`lease`/`records`/`reports` 的 fs 使用是**本体的**（JSONL 就是存储），把它们搬到 adapter 只会把 IO 逻辑复制到两个 adapter（正是 D2 的成因）。
+- **不要为了"core 不许碰 fs"去重写证据/存储层**。`store`/`evidence`/`lease`/`records`/`reports` 的 fs 使用是**本体的**（JSONL 就是存储），把它们搬到 adapter 只会把 IO 逻辑复制到两个 adapter（正是扣2 的成因）。
 - **不要加 eslint 全家桶**。项目显式零依赖；把本报告的 4 个脚本变成 `npm run health`（~80 行，零依赖）已经覆盖 lint 抓不到的真正问题（分层、重复、死导出）。
 
 ---
@@ -417,7 +435,7 @@ test('core stays fs-free where the ledger is concerned', () => {
 | 测试有效性 / negative control 完备性 | **交给票据 02** | 本报告只统计了测试规模（80 文件 / 319 用例 / 993 断言 / 76 of 80 需要真实临时目录），未评估断言质量 |
 | 运行时性能与规模 | **交给票据 04** | 分页默认 200 的现象在此只作为重复点记录，未做基准 |
 | 契约一致性 | **交给票据 03** | §2 的 R3（card 字段差异）是**代码健康视角**的"双写漂移"；它是否构成契约缺陷由 03 判定 |
-| 模块规模阈值 | **判断，非测量** | "500 行/模块"、"200 行/函数"是行业经验值，不是本项目写下的标准。若维护者认为 2,000 行可接受，D1 的权重应下调 |
+| 模块规模阈值 | **判断，非测量** | "500 行/模块"、"200 行/函数"是行业经验值，不是本项目写下的标准。若维护者认为 2,000 行可接受，扣1 的权重应下调 |
 | `git` 起子进程（`git.mjs`） | 记录，不扣分 | 它被 `evidence` 用于取 HEAD，属于"域需要"，且失败被容忍；只作为"8 个 fs-free 模块里 3 个其实不纯"的注脚 |
 
 ---

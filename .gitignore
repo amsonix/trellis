@@ -4,3 +4,7 @@ coverage/
 .trellis/tmp/
 *.log
 dist/
+
+# Wayfinder effort artifacts are working notes; the tracker is local. Generated
+# fixtures under _repro are throwaway projects and must never be committed.
+.scratch/**/_repro/

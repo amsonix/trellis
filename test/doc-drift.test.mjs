@@ -83,3 +83,39 @@ test('task show prints its records, so the skill instruction is true', async () 
     await cleanup(dir);
   }
 });
+
+test('doc show renders a document and doc derive is not a hidden write path', async () => {
+  const dir = await makeProject('generic');
+  try {
+    const shown = await run(dir, ['doc', 'show', 'PROJECT', '--dir', dir]);
+    assert.equal(shown.code, 0, shown.stderr);
+    assert.match(shown.stdout, /id: PROJECT/);
+
+    // The doc block carried stale copies of the task handlers: `doc derive`
+    // appended a task row while its help listed only list|show|check|scaffold.
+    const before = JSON.parse((await run(dir, ['task', 'list', '--json', '--dir', dir])).stdout).data.total;
+    const derived = await run(dir, [
+      'doc', 'derive', 'T-001', '--title', 'x', '--scope', 's',
+      '--acceptance', 'a', '--verification', 'v', '--by', 'executor:a', '--dir', dir
+    ]);
+    assert.equal(derived.code, 2);
+    assert.match(derived.stderr, /unknown doc subcommand 'derive'/);
+    const after = JSON.parse((await run(dir, ['task', 'list', '--json', '--dir', dir])).stdout).data.total;
+    assert.equal(after, before);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('search resolves its root from --dir or cwd, never from the query', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await run(dir, ['record', 'add', '--kind', 'gap', '--text', 'tenant isolation', '--by', 'executor:a', '--dir', dir]);
+    const fromCwd = await execFileAsync(process.execPath, [bin, 'search', 'tenant'], { cwd: dir });
+    assert.match(fromCwd.stdout, /R-001/);
+    const withDir = await run(dir, ['search', 'tenant', '--dir', dir]);
+    assert.match(withDir.stdout, /R-001/);
+  } finally {
+    await cleanup(dir);
+  }
+});

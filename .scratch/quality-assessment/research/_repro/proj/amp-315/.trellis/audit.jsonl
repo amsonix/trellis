@@ -1,5 +1,0 @@
-{"at":"2026-12-14T02:30:04.858Z","action":"project.init","actor":null,"agent":null,"session":null,"detail":{"dir":"/Users/micoshowtime/Documents/trellis/.scratch/quality-assessment/research/_repro/proj/amp-315","managementDir":"/Users/micoshowtime/Documents/trellis/.scratch/quality-assessment/research/_repro/proj/amp-315/.trellis","profile":"generic","taskBoard":"open"}}
-{"at":"2026-12-14T02:30:05.017Z","action":"gate.G0.passed","actor":"human:amp","agent":null,"session":null,"detail":{"note":null,"taskId":null}}
-{"at":"2026-12-14T02:30:05.141Z","action":"gate.G1.passed","actor":"architect:amp","agent":null,"session":null,"detail":{"note":null,"taskId":null}}
-{"at":"2026-12-14T02:30:05.263Z","action":"gate.G2.passed","actor":"architect:amp","agent":null,"session":null,"detail":{"note":null,"taskId":null}}
-{"at":"2026-12-14T02:30:05.363Z","action":"gate.G3.passed","actor":"human:amp","agent":null,"session":null,"detail":{"note":null,"taskId":null}}

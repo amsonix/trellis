@@ -264,7 +264,7 @@ Usage:
   trellis check [dir] [--stage <stage>] [--json]
   trellis board stats [dir] [--json]
   trellis board strip [dir] --column <name> [--dry-run]
-  trellis search <query> [dir] [--limit <n>]
+  trellis search <query> [--limit <n>] [--dir <dir>]
   trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
   trellis brief [dir] [--role <role>] [--json]
   trellis report [dir] [--json]
@@ -766,7 +766,11 @@ async function dispatch(args) {
     if (!query) throw new UsageError('search needs a query');
     const limit = options.limit === undefined ? 10 : Number.parseInt(options.limit, 10);
     if (!Number.isInteger(limit) || limit < 1) throw new UsageError('--limit must be a positive integer');
-    const data = await searchProject(dirOf(args), query, { limit });
+    // `dirOf` takes positionals[0] as the root, but search uses every
+    // positional as the query — so `trellis search tenant` used to scan a
+    // directory named "tenant". Search takes its root from --dir or cwd only.
+    const root = options.dir ? path.resolve(options.dir) : process.cwd();
+    const data = await searchProject(root, query, { limit });
     return { data, exitCode: 0, print: () => {
       if (data.length === 0) {
         console.log('no matches; try a shorter phrase or a different term');
@@ -803,36 +807,6 @@ async function dispatch(args) {
   }
 
   if (command === 'doc') {
-    if (subcommand === 'derive') {
-      const from = args.positionals[0];
-      if (!from) throw new UsageError('task derive needs a source task id');
-      if (!options.title || !options.scope || !options.acceptance || !options.verification || !options.by) {
-        throw new UsageError('task derive needs --title, --scope, --acceptance, --verification and --by');
-      }
-      const kind = options.kind ?? 'child';
-      if (!['child', 'follow-up'].includes(kind)) throw new UsageError('--kind must be child or follow-up');
-      const data = await addTask(dirOf(args, 1), {
-        title: options.title,
-        scope: options.scope,
-        acceptance: options.acceptance,
-        verification: options.verification,
-        priority: options.priority || 'medium',
-        source: options.source || null,
-        ...(kind === 'child' ? { parent: from } : { followUpOf: from }),
-        by: options.by
-      });
-      return {
-        data,
-        exitCode: 0,
-        print: () => console.log(`derived ${data.task.id} from ${from} (${kind})`)
-      };
-    }
-    if (subcommand === 'show') {
-      const taskId = args.positionals[0];
-      if (!taskId) throw new UsageError('task show needs a task id');
-      const data = await taskShow(dirOf(args, 1), taskId, { context: Boolean(options.context) });
-      return { data, exitCode: 0, print: () => printTaskShow(data) };
-    }
     if (subcommand === 'list') {
       const data = await listDocs(dirOf(args));
       return {
@@ -848,30 +822,6 @@ async function dispatch(args) {
             console.log(`${item.id.padEnd(14)} ${state.padEnd(16)} ${item.path}`);
           }
         }
-      };
-    }
-    if (subcommand === 'derive') {
-      const from = args.positionals[0];
-      if (!from) throw new UsageError('task derive needs a source task id');
-      if (!options.title || !options.scope || !options.acceptance || !options.verification || !options.by) {
-        throw new UsageError('task derive needs --title, --scope, --acceptance, --verification and --by');
-      }
-      const kind = options.kind ?? 'child';
-      if (!['child', 'follow-up'].includes(kind)) throw new UsageError('--kind must be child or follow-up');
-      const data = await addTask(dirOf(args, 1), {
-        title: options.title,
-        scope: options.scope,
-        acceptance: options.acceptance,
-        verification: options.verification,
-        priority: options.priority || 'medium',
-        source: options.source || null,
-        ...(kind === 'child' ? { parent: from } : { followUpOf: from }),
-        by: options.by
-      });
-      return {
-        data,
-        exitCode: 0,
-        print: () => console.log(`derived ${data.task.id} from ${from} (${kind})`)
       };
     }
     if (subcommand === 'show') {

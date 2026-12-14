@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `doc show` was dead: the `doc` block began with stale copies of the **task**
+  `derive`/`show` handlers, whose `subcommand === 'show'` matched first. It
+  reported `TASK_UNKNOWN: task PROJECT is not on the task board`.
+- Worse, the same stale copy made `doc derive` a hidden **write** path: a
+  command whose help lists `list|show|check|scaffold` appended a task row.
+  Both copies are gone; `doc derive` now refuses.
+- `search <query>` read its project root from the first positional, so
+  `trellis search tenant` scanned a directory named `tenant` and found nothing.
+  It takes the root from `--dir` or the current directory only.
+- 324 `node:test` cases.
+
 ## [0.9.62] - 2026-12-14
 
 ### Fixed

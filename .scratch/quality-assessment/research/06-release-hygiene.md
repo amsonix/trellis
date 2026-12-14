@@ -8,7 +8,7 @@ Scope: 只读 git 历史，无评分，无结论性评级。
 - 采样时刻：2026-12-14T10:05+08:00（统计快照固定于此后就不再移动）
 - **统计快照 = tag `v0.9.61` / 提交 `63ac4c1`**，2026-12-14T00:43:37+08:00，分支 `main`
 - 规模（快照处）：217 个提交、78 个 tag、0 个 merge、单一作者 `amsonix <axen1314@gmail.com>`（217/217）
-- 仓库在分析过程中前进了 1 个提交（`e51aee3`，10:25:31），它不属于本快照，单独记于第 9 节
+- 仓库在分析过程中前进了 2 个提交和 1 个 tag（`e51aee3` 10:25:31 修复、`eb0d6d8` 10:30:18 发布 v0.9.62），不属于本快照，单独记于第 9 节
 
 ## 统计口径
 
@@ -20,8 +20,8 @@ Scope: 只读 git 历史，无评分，无结论性评级。
 二者相同的原因：窗口之前最近的提交是 `e26f39e`（2026-11-27 18:02，v0.9.46），窗口内最早的提交是 `e993c2d`（2026-12-02 11:14）。文中一律使用第 2 个定义，命令写作 `--since=2026-11-30T00:00:00+0800`。
 
 ```bash
-git rev-list --count --since=2026-11-30T00:00:00+0800 HEAD        # 29
-git log -1 --format='%h %ad %s' --date=iso $(git rev-list -1 --before=2026-11-30T00:00:00+0800 HEAD)
+git rev-list --count --since=2026-11-30T00:00:00+0800 v0.9.61        # 29
+git log -1 --format='%h %ad %s' --date=iso $(git rev-list -1 --before=2026-11-30T00:00:00+0800 v0.9.61)
 ```
 
 窗口内 **29 个提交，15 次发布**。
@@ -121,7 +121,7 @@ git show --numstat --format='' <commit> | awk '{i+=$1; d+=$2} END {print i+d}'
 14 个发布提交全部是**恰好 7 行、恰好 3 个文件**（`CHANGELOG.md`、`package.json`、`src/core/constants.mjs`），形态完全一致：
 
 ```bash
-for c in $(git rev-list --since=2026-11-30T00:00:00+0800 HEAD --grep='^chore: release'); do
+for c in $(git rev-list --since=2026-11-30T00:00:00+0800 v0.9.61 --grep='^chore: release'); do
   echo "$c $(git show --numstat --format='' $c | awk '{i+=$1;d+=$2} END {print i+d}')"
 done | awk '{print $2}' | sort -u      # 只有 7
 ```
@@ -133,7 +133,7 @@ done | awk '{print $2}' | sort -u      # 只有 7
 **窗口内 1 个：`e993c2d`（v0.9.47）。**
 
 ```bash
-for c in $(git rev-list HEAD); do
+for c in $(git rev-list v0.9.61); do
   f=$(git diff-tree --no-commit-id --name-only -r "$c")
   echo "$f" | grep -qx package.json || continue
   echo "$f" | grep -vE '^(CHANGELOG\.md|package\.json|src/core/constants\.mjs)$' | grep -q . && echo "$c"
@@ -150,7 +150,7 @@ done
 
 ## 5. 修复是否回修前一版本引入的问题
 
-窗口内 3 个 `fix:` 提交。方法是把每个 fix 在父提交上**逐行 blame**，按被改行的引入时间分桶：`v0.9.46..HEAD` 之内算"窗口内引入"，否则算"更早"；再单独看紧邻的前一版本窗口。
+窗口内 3 个 `fix:` 提交。方法是把每个 fix 在父提交上**逐行 blame**，按被改行的引入时间分桶：`v0.9.46..v0.9.61` 之内算"窗口内引入"，否则算"更早"；再单独看紧邻的前一版本窗口。
 
 ```bash
 C=e993c2d; P=$(git rev-parse $C^)
@@ -184,7 +184,7 @@ git blame -l -L <a>,<b> e993c2d^ -- package.json src/core/constants.mjs src/cli.
 
 ## 6. CHANGELOG 与 tag 的对应关系
 
-**集合级：78 ↔ 78，完全一一对应，无重复、无孤儿。**
+**集合级（快照 v0.9.61 处）：78 ↔ 78，完全一一对应，无重复、无孤儿。**
 
 ```bash
 grep -oE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md | sed 's/## \[//;s/\]//' | sort -V > /tmp/cl.txt
@@ -193,7 +193,7 @@ comm -13 /tmp/cl.txt /tmp/tg.txt   # tag 有、CHANGELOG 无 -> 空
 comm -23 /tmp/cl.txt /tmp/tg.txt   # CHANGELOG 有、tag 无 -> 空
 ```
 
-**tag 时刻的内容一致性**：78/78 的 tag 树里 `package.json` 版本 == `PROTOCOL_VERSION` == tag 名，0 处不一致。
+**tag 时刻的内容一致性（快照 v0.9.61 处）**：78/78 的 tag 树里 `package.json` 版本 == `PROTOCOL_VERSION` == tag 名，0 处不一致。
 
 ```bash
 for t in $(git tag --list); do v=${t#v}
@@ -218,7 +218,7 @@ done
 **机制层面**：每个功能提交都先写 `## [Unreleased]` 小节，发布提交再把它定版为 `## [x.y.z] - 日期` 并追加链接引用。窗口内 29/29 个提交都改了 `CHANGELOG.md`，即没有"代码进了仓库但 changelog 忘了写"的情况。
 
 ```bash
-for c in $(git rev-list --since=2026-11-30T00:00:00+0800 HEAD); do
+for c in $(git rev-list --since=2026-11-30T00:00:00+0800 v0.9.61); do
   git diff-tree --no-commit-id --name-only -r "$c" | grep -qx CHANGELOG.md || echo "$c 未改 CHANGELOG"
 done   # 无输出
 ```
@@ -260,23 +260,29 @@ git log --oneline --since=2026-11-18 --until=2026-11-26 | head -30
 2. **发布提交本身极干净（恒定 7 行 / 3 文件），但版本号在窗口内有一次混进功能提交（`e993c2d`）。** 后果是客观上无法只回滚那 6 个缺陷而不回滚版本号；该版本同时也是唯一没有独立发布提交、唯一由 `fix:` 提交承担 tag 的版本。
 3. **改动热点高度集中：`src/cli.mjs` 被 15 个功能提交中的 10 个改动，`src/core/project.mjs` 7 个，`src/mcp/server.mjs` 6 个。** 3 个 fix 提交**全部**（3/3）同时落在 `src/cli.mjs` 与 `src/core/project.mjs` 上；同期 10 个 `feat:`/`perf:` 提交里有 9 个也改动这两个文件之一——高改动频率与缺陷修复落点完全重合。
    ```bash
-   for c in $(git rev-list --since=2026-11-30T00:00:00+0800 HEAD --invert-grep --grep='^chore: release'); do
+   for c in $(git rev-list --since=2026-11-30T00:00:00+0800 v0.9.61 --invert-grep --grep='^chore: release'); do
      git diff-tree --no-commit-id --name-only -r "$c"; done | sort | uniq -c | sort -rn | head
    ```
 4. **修复流是"清欠账"，不是"补新坑"。** 3 个 fix 的 129 行被改旧行中，128 行（99.2%）指向窗口之前引入的代码，缺陷年龄中位数 25.7 天（平均 22.7 天，范围 1.4–38.9 天；只有 1 行短于 3 天）。这和"一天多次发布"并不矛盾：发布很快，但被修的东西是老的。按"修复紧邻前一版本引入缺陷"的口径，本期回修率为 0/3，这 3 个 fix 不携带"上一版本坏了"的信号。
 5. **单人、无 merge、无独立审查。** 217/217 个提交、78/78 个 tag 都出自同一作者，仓库 0 个 merge 提交。CHANGELOG 由写代码的同一个提交写就（29/29），所以"代码与变更记录一致"是本流程里唯一被自动化断言过的一致性（`test/release-notes.test.mjs`），而 tag↔版本↔CHANGELOG 的三方一致性仍靠手工。
 6. **能红的检查覆盖范围没有随版本增长。** `release-notes.test.mjs` 里硬编码的版本清单停在 `0.9.8`；`release-tarball.mjs` 对 tag/版本不匹配只 warn；因此"发布标签错了"这件事在当前仓库里没有任何检查会失败。历史上确实发生过 4 类标签/编号错误（第 7 节），当前不再发生，但阻止它复发的是习惯而不是检查。
-7. **CHANGELOG 里写死的测试计数没有校验。** 最近 12 个版本逐版递增（300→320），0.9.61 声称 `320 node:test cases`，而 HEAD 上 `test/*.mjs` 中 `test(` 静态出现 325 次。两者口径可能不同（参数化/循环），但该数字是散文断言，没有任何检查会因它漂移而失败。
+7. **CHANGELOG 里写死的测试计数只是散文断言。** 最近 12 个版本逐版递增（300→320），0.9.61 声称 `320 node:test cases`；快照 v0.9.61 的 81 个测试文件中，行首 `test(` 用例为 319 处、全量 `test(` 出现 325 次——与声称值基本吻合，但没有任何检查会因该数字漂移而失败。
+   ```bash
+   git show v0.9.61:CHANGELOG.md | grep -oE '[0-9]+ `node:test` cases' | head -12
+   for f in $(git ls-tree -r --name-only v0.9.61 test/ | grep '\.mjs$'); do git show "v0.9.61:$f"; done \
+     | grep -cE '^\s*test\('
+   ```
 
 ## 9. 分析期间新增的提交（不属于上述快照，但直接命中本票据问题）
 
-统计快照固定在 `63ac4c1`（v0.9.61）。**10:25:31 仓库在分析过程中前进了 1 个提交**：
+统计快照固定在 `63ac4c1`（v0.9.61）。**分析过程中仓库前进了 2 个提交和 1 个 tag**，均由并发进程在同一工作区产生：
 
 ```bash
-git log -1 --format='%H %ad %s' --date=iso HEAD
-# e51aee3 2026-12-14 10:25:31 +0800 fix: task list human output crashed on the card projection
-git tag --points-at e51aee3      # 空：HEAD 未被任何 tag 指向
-git describe --tags --exact-match HEAD   # 报错 -> development build
+git log --format='%h %ad %s' --date=iso 63ac4c1..HEAD
+# e51aee3 2026-12-14 10:25:31 fix: task list human output crashed on the card projection
+# eb0d6d8 2026-12-14 10:30:18 chore: release 0.9.62
+git tag --points-at e51aee3    # 空：修复提交本身未被 tag 指向
+git describe --tags --exact-match eb0d6d8   # v0.9.62
 ```
 
 事实：
@@ -296,9 +302,25 @@ git describe --tags --exact-match HEAD   # 报错 -> development build
 对第 5 节结论需要同时记录两面：
 
 1. 在固定快照（v0.9.61）内，回修紧邻前一版本的比例是 **0/3**；
-2. 若把分析期间这个提交计入，则变为 **1/4**，且它是唯一一个真正的"紧邻前一版本回归"——引入于 0.9.60、在 0.9.61 中发布、9.7 小时后修复，**且未伴随新发布**（HEAD 因此处于未打 tag 状态，`scripts/release-tarball.mjs` 会把它当 development build 并警告）。
+2. 若把分析期间这个提交计入，则变为 **1/4**，且它是唯一一个真正的"紧邻前一版本回归"——引入于 0.9.60、随 0.9.61 带病发布、9.7 小时后修复。
 
-该提交同时把 3210 个评估用 scratch 文件扫进了仓库，是"提交混合"的一个极端实例；但它由本次评估会话产生，不代表项目自身的开发历史，因此未计入第 1–8 节的任何统计。
+**随后 4 分 47 秒后（10:30:18）发布了 v0.9.62**，tag 正确落在发布提交 `eb0d6d8` 上，编号单调、无版本复用：
+
+```bash
+git show --stat --format='%h %ad %s' --date=iso eb0d6d8 -- CHANGELOG.md package.json src/core/constants.mjs
+# CHANGELOG.md 3 ++- | package.json 2 +- | src/core/constants.mjs 2 +-  （4 增 3 删，与第 2 节的 14 次发布形态完全一致）
+```
+
+- v0.9.61 → v0.9.62 间隔 **9 小时 47 分**；0.9.62 的 CHANGELOG 只有一个 `### Fixed` 条目，就是上面这个 0.9.60 回归。
+- 但该发布提交同时新增了 **196 个 `.scratch/` 文件**（同样来自本次评估的抽取产物），把一次纯版本发布变成了 199 文件提交：
+  ```bash
+  git diff-tree --no-commit-id --name-status -r eb0d6d8 | awk '{print $1}' | sort | uniq -c
+  git diff-tree --no-commit-id --name-only -r eb0d6d8 | grep -v '^\.scratch/'
+  # 只剩 CHANGELOG.md package.json src/core/constants.mjs
+  ```
+- 截至最后一次核对（10:33），状态为 **79 个 tag ↔ 79 个 CHANGELOG 版本小节**，无 `## [Unreleased]` 残留，即第 6 节的一一对应关系在新版本上继续成立。
+
+这两个提交（`e51aee3`、`eb0d6d8`）连同其携带的 3210 + 196 个 scratch 文件都是本次评估会话的产物，不代表项目自身的开发历史，因此**未计入第 1–8 节的任何统计**。但它们附带两个可观察的事实：一次真实的 0.9.60 回归在 0.9.61 发布 9.7 小时后才被修掉、并在 5 分钟内补发版本；以及这个仓库的"发布提交只含 3 个文件"的形态**可以被 `git add -A` 轻易破坏**，当前没有任何检查会因此变红。
 
 ## 10. 局限
 
@@ -317,10 +339,10 @@ W=2026-11-30T00:00:00+0800
 
 # 窗口与规模
 git log --since=$W --format='%h %ad %s' --date=format:'%Y-%m-%d %H:%M'
-git rev-list --count --since=$W HEAD                       # 29
-git tag --list | wc -l                                     # 78
-git rev-list --count --merges HEAD                         # 0
-git shortlog -sne HEAD                                     # 1 位作者
+git rev-list --count --since=$W v0.9.61                       # 29
+git tag --list --merged v0.9.61 | wc -l                     # 78（快照处）
+git rev-list --count --merges v0.9.61                         # 0
+git shortlog -sne v0.9.61                                     # 1 位作者
 
 # 发布节奏
 git tag --list --sort=v:refname --format='%(refname:short) %(creatordate:iso-strict)'
@@ -334,7 +356,7 @@ prev=v0.9.46; for t in v0.9.47 v0.9.48 v0.9.49 v0.9.50 v0.9.51 v0.9.52 v0.9.53 \
 git show --numstat --format='' <commit> | awk '{i+=$1;d+=$2} END {print i+d}'
 
 # 混入版本号的提交
-for c in $(git rev-list HEAD); do f=$(git diff-tree --no-commit-id --name-only -r "$c")
+for c in $(git rev-list v0.9.61); do f=$(git diff-tree --no-commit-id --name-only -r "$c")
   echo "$f" | grep -qx package.json && \
   echo "$f" | grep -vE '^(CHANGELOG\.md|package\.json|src/core/constants\.mjs)$' | grep -q . && echo "$c"; done
 
