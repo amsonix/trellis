@@ -25,6 +25,8 @@ import {
 import { listRecords, addRecord, resolveRecord, getRecord } from '../core/records.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport } from '../core/reports.mjs';
 import { searchProject } from '../core/search.mjs';
+import { paginate, taskCard, fullTask, recordCard, childrenOf } from '../core/page.mjs';
+import { sourceMap } from '../core/coverage.mjs';
 import { listDocs, showDoc, checkDoc, createAdr } from '../core/docs.mjs';
 import { planCoverage } from '../core/coverage.mjs';
 import {
@@ -140,27 +142,16 @@ const readTools = [
     }),
     run: async (args) => {
       const { tasks } = await parseTasks(dirOf(args));
-      const limit = args.limit === undefined ? 200 : args.limit;
-      const page = limit > 0 ? tasks.slice(0, limit) : tasks;
-      return {
-        total: tasks.length,
-        truncated: page.length < tasks.length,
-        tasks: page.map((task) => {
-          const children = tasks.filter((item) => item.parent === task.id);
-          const card = {
-            id: task.id,
-            milestone: task.milestone,
-            title: task.title,
-            role: task.role,
-            status: task.status,
-            priority: task.priority,
-            parent: task.parent ?? null,
-            children: children.map((item) => item.id),
-            openChildren: children.filter((item) => !['done', 'canceled'].includes(item.status)).length
-          };
-          return args.full ? { ...task, ...card } : card;
-        })
-      };
+      const page = paginate(tasks, { limit: args.limit === undefined ? undefined : args.limit });
+      const sources = sourceMap(tasks);
+      const cards = page.items.map((task) => {
+        const options = {
+          effectiveSource: sources.get(task.id) ?? null,
+          children: childrenOf(tasks, task.id)
+        };
+        return args.full ? fullTask(task, options) : taskCard(task, options);
+      });
+      return { tasks: cards, total: page.total, truncated: page.truncated };
     }
   },
   {
@@ -236,23 +227,12 @@ const readTools = [
         fromTask: args.from ?? null, status: args.status ?? null,
         severity: args.severity ?? null, related: args.related ?? null
       });
-      const limit = args.limit === undefined ? 200 : args.limit;
-      const page = limit > 0 ? records.slice(0, limit) : records;
-      const clamp = (value) => (typeof value === 'string' && value.length > 160 ? `${value.slice(0, 160)}…` : value);
-      const items = args.full
-        ? page
-        : page.map((record) => ({
-            id: record.id,
-            kind: record.kind,
-            status: record.status,
-            severity: record.severity,
-            fromTask: record.fromTask,
-            createdAt: record.createdAt,
-            text: clamp(record.text),
-            resolution: clamp(record.resolution),
-            textTruncated: (record.text ?? '').length > 160 || (record.resolution ?? '').length > 160
-          }));
-      return { items, total: records.length, truncated: page.length < records.length };
+      const page = paginate(records, { limit: args.limit === undefined ? undefined : args.limit });
+      return {
+        items: args.full ? page.items : page.items.map(recordCard),
+        total: page.total,
+        truncated: page.truncated
+      };
     }
   },
   {

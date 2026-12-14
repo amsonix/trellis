@@ -14,6 +14,7 @@ import { renderStatusPanel } from './core/text.mjs';
 import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
 import { searchProject } from './core/search.mjs';
+import { paginate, parseLimit, taskCard, fullTask, recordCard, childrenOf } from './core/page.mjs';
 import { boardStats, stripBoardColumn } from './core/board.mjs';
 import {
   initProject,
@@ -892,38 +893,16 @@ async function dispatch(args) {
         related: options.related || null
       });
       // Same contract as `task list`: a bounded page that says it is a page.
-      // 314 records are 524 KB of JSON today; the number only grows.
-      const requested = options.limit === undefined ? 200 : Number.parseInt(options.limit, 10);
-      if (!Number.isFinite(requested) || requested < 0) throw new UsageError('--limit must be zero or a positive integer');
-      const total = records.length;
-      // Record text is the substance, so a list keeps a summary and `record
-      // show` keeps the whole thing; `textTruncated` says which you got.
-      const clamp = (value) =>
-        typeof value === 'string' && value.length > 160 ? `${value.slice(0, 160)}…` : value;
-      const shape = (record) => {
-        if (options.full) return record;
-        return {
-          id: record.id,
-          kind: record.kind,
-          status: record.status,
-          severity: record.severity,
-          fromTask: record.fromTask,
-          createdAt: record.createdAt,
-          text: clamp(record.text),
-          resolution: clamp(record.resolution),
-          textTruncated:
-            (record.text ?? '').length > 160 || (record.resolution ?? '').length > 160
-        };
-      };
-      const page = requested > 0 ? records.slice(0, requested) : records;
-      const data = options.full ? page : page.map(shape);
+      const limit = parseLimit(options.limit);
+      const page = paginate(records, { limit });
+      const data = options.full ? page.items : page.items.map(recordCard);
       return {
         data,
-        meta: { total, truncated: data.length < total },
+        meta: { total: page.total, truncated: page.truncated },
         exitCode: 0,
         print: () => {
           for (const record of data) console.log(`${record.id} [${record.kind}/${record.status}] ${record.text}${record.fromTask ? ` (${record.fromTask})` : ''}`);
-          if (data.length < total) console.log(`(${data.length} of ${total}; --limit 0 for all)`);
+          if (page.truncated) console.log(`(${data.length} of ${page.total}; --limit 0 for all)`);
         }
       };
     }
@@ -1123,41 +1102,26 @@ async function dispatch(args) {
       // Default to a bounded list: a 1,424-task board is 1.3 MB even as cards.
       // `--limit 0` asks for everything; `truncated`/`total` make the cut
       // explicit so a caller never mistakes a page for the whole board.
-      const requested = options.limit === undefined ? 200 : Number.parseInt(options.limit, 10);
-      if (!Number.isFinite(requested) || requested < 0) throw new UsageError('--limit must be zero or a positive integer');
-      const total = filtered.length;
-      if (requested > 0) filtered = filtered.slice(0, requested);
+      const limit = parseLimit(options.limit);
+      const page = paginate(filtered, { limit });
       const sources = sourceMap(tasks);
-      // A whole board of full rows is the largest payload this CLI can produce
-      // (6.2 MB on a 1,424-task board). A card carries what a list is for; the
-      // prose fields are one `task show` away.
-      const decorated = filtered.map((task) => {
-        const children = tasks.filter((item) => item.parent === task.id);
-        const card = {
-          id: task.id,
-          milestone: task.milestone,
-          title: task.title,
-          role: task.role,
-          status: task.status,
-          priority: task.priority,
-          parent: task.parent ?? null,
-          source: task.source ?? null,
+      const decorated = page.items.map((task) => {
+        const options_ = {
           effectiveSource: sources.get(task.id) ?? null,
-          children: children.map((item) => item.id),
-          openChildren: children.filter((item) => !['done', 'canceled'].includes(item.status)).length
+          children: childrenOf(tasks, task.id)
         };
-        return options.full ? { ...task, ...card } : card;
+        return options.full ? fullTask(task, options_) : taskCard(task, options_);
       });
       return {
         data: {
           tasks: decorated,
           items: decorated,
-          total,
-          truncated: decorated.length < total,
+          total: page.total,
+          truncated: page.truncated,
           projected: !options.full
         },
         exitCode: 0,
-        print: () => printTaskList(decorated, { total, truncated: decorated.length < total })
+        print: () => printTaskList(decorated, { total: page.total, truncated: page.truncated })
       };
     }
     if (subcommand === 'edit') {

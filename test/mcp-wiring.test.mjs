@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 import { createInterface } from 'node:readline';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -118,6 +121,34 @@ test('a full write lifecycle works through MCP', async () => {
       const search = await call(client, 'trellis_search', { dir, query: 'left open' });
       assert.equal(search.result.isError, undefined, JSON.stringify(search.result));
       assert.ok(payload(search).length >= 1);
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI and MCP return the same card shape', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-parity-'));
+  await initProject({ dir, name: 'parity', profile: 'generic' });
+  try {
+    const cli = (args) =>
+      execFileAsync(process.execPath, [fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url)), ...args, '--dir', dir])
+        .then((result) => JSON.parse(result.stdout));
+
+    await withClient({ TRELLIS_MCP_WRITE: '1' }, async (client) => {
+      await client.request('initialize', { protocolVersion: '2025-06-18' });
+
+      const cliTasks = (await cli(['task', 'list', '--json'])).data.tasks;
+      const mcpTasks = payload(await call(client, 'trellis_task_list', { dir })).tasks;
+      assert.deepEqual(Object.keys(mcpTasks[0]).sort(), Object.keys(cliTasks[0]).sort(),
+        'the two surfaces drifted: task cards must carry the same fields');
+
+      const cliRecords = (await cli(['record', 'list', '--json'])).data;
+      const mcpRecords = payload(await call(client, 'trellis_record_list', { dir })).items;
+      if (cliRecords.length > 0) {
+        assert.deepEqual(Object.keys(mcpRecords[0]).sort(), Object.keys(cliRecords[0]).sort(),
+          'record cards must carry the same fields');
+      }
     });
   } finally {
     await rm(dir, { recursive: true, force: true });

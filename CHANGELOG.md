@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Pagination and card projection live in `src/core/page.mjs` and are shared by
+  CLI and MCP. They had drifted: the CLI task card carried `source` and
+  `effectiveSource`, the MCP card did not, and `total` meant different things on
+  each surface. A parity test now fails if the shapes diverge.
+- 355 `node:test` cases.
+
 ## [0.9.67] - 2026-12-14
 
 ### Changed
