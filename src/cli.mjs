@@ -302,7 +302,7 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit>
                               --verdict <pass|fail|inconclusive> --by <role>:<name> [--dir <dir>]
   trellis evidence retract <EV-id> --by <role>:<name> --reason <text> [--dir <dir>]
-  trellis evidence list [--task <T-NNN>] [--dir <dir>] [--json]
+  trellis evidence list [--task <T-NNN>] [--limit <n>] [--dir <dir>] [--json]
   trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--from <T-NNN>] [--limit <n>] [--full]
   trellis record show <R-NNN> [dir] [--json]
   trellis record add --kind gap|decision --text <text> [--from <T-NNN>] --by <role>:<name>
@@ -400,7 +400,7 @@ const HELP = {
   'task:edit': ['Edit a task field through the board validator (adds an audit record).', 'trellis task edit <T-NNN> [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--parent <T-NNN>] [--source <ref>] [--priority <p>] [--force] --by <role>:<name>'],
   evidence: ['Evidence log operations.', 'trellis evidence <' + subcommandsOf('evidence') + '> ...'],
   'evidence:add': ['Record evidence for a task.', 'trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text>] [--supersedes <EV,...>] --by <role>:<name>'],
-  'evidence:list': ['List evidence, optionally for one task.', 'trellis evidence list [--task <T-NNN>] [--json]'],
+  'evidence:list': ['List evidence, optionally for one task.', 'trellis evidence list [--task <T-NNN>] [--limit <n>] [--json]'],
   'record:show': ['Show one record in full.', 'trellis record show <R-NNN> [dir] [--json]'],
   'evidence:retract': ['Retract evidence with a reason (human, reviewer, verifier).', 'trellis evidence retract <EV-id> --by <role>:<name> --reason <text>'],
   verify: ['Check whether a task has enough passing evidence.', 'trellis verify <T-NNN> [--json]'],
@@ -1332,8 +1332,20 @@ async function dispatch(args) {
       };
     }
     if (subcommand === 'list') {
-      const items = await evidenceFor(dir, options.task || null);
-      return { data: { items }, exitCode: 0, print: () => printEvidence(items) };
+      // Evidence had no bound: 2,041 records on a real project is a 1.34 MB
+      // default response, the largest of any read command.
+      const all = await evidenceFor(dir, options.task || null);
+      const limit = parseLimit(options.limit);
+      const page = paginate(all, { limit });
+      return {
+        data: { items: page.items, total: page.total, truncated: page.truncated },
+        meta: { total: page.total, truncated: page.truncated },
+        exitCode: 0,
+        print: () => {
+          printEvidence(page.items);
+          if (page.truncated) console.log(`(${page.items.length} of ${page.total}; --limit 0 for all)`);
+        }
+      };
     }
     if (subcommand === 'retract') {
       const evidenceId = args.positionals[0];

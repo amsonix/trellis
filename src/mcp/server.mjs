@@ -170,8 +170,15 @@ const readTools = [
   {
     name: 'trellis_evidence_list',
     description: 'Evidence records, optionally for one task.',
-    inputSchema: object({ dir: dirProp, task: text('Task id, e.g. T-001.') }),
-    run: (args) => evidenceFor(dirOf(args), args.task ?? null)
+    inputSchema: object({
+      dir: dirProp, task: text('Task id, e.g. T-001.'),
+      limit: { type: 'integer', minimum: 0, description: 'Items to return; 0 for all (default 200).' }
+    }),
+    run: async (args) => {
+      const all = await evidenceFor(dirOf(args), args.task ?? null);
+      const page = paginate(all, { limit: args.limit });
+      return { items: page.items, total: page.total, truncated: page.truncated };
+    }
   },
   {
     name: 'trellis_verify',
