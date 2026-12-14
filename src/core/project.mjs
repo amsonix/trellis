@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASK_TRANSITIONS, LEGACY_TASK_STATUSES, GATE_DEFS, ROLES, PROJECT_GATES, META_DIR, TASK_PRIORITIES } from './constants.mjs';
+import { clampText } from './page.mjs';
 import { makeCheck, summarize, hasBlocking, exitCodeFor } from './checks.mjs';
 import { getProfile, listProfiles } from './profiles.mjs';
 import { checkAllArtifacts, readArtifact, ARTIFACTS } from './artifacts.mjs';
@@ -276,7 +277,7 @@ async function buildAttention(root, state, tasks, checks) {
     attention.push({
       kind: 'record',
       code: record.kind === 'decision' ? 'DECISION_OPEN' : 'GAP_OPEN',
-      message: `${record.id} (${record.kind}) from ${record.fromTask ?? 'project'}: ${record.text}`,
+      message: `${record.id} (${record.kind}) from ${record.fromTask ?? 'project'}: ${clampText(record.text)}`,
       record: record.id,
       task: record.fromTask
     });
@@ -524,7 +525,7 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
           title: task.title,
           role: task.role,
           scope: task.scope,
-          acceptance: task.acceptance,
+          acceptance: clampText(task.acceptance, 240),
           priority: task.priority,
           createdAt: task.createdAt,
           ageDays: ageDays(task),
@@ -558,7 +559,7 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
           title: task.title,
           role: task.role,
           scope: task.scope,
-          acceptance: task.acceptance,
+          acceptance: clampText(task.acceptance, 240),
           priority: task.priority,
           createdAt: task.createdAt,
           ageDays: ageDays(task),
@@ -872,7 +873,7 @@ export async function projectReport(root) {
       kind: 'record',
       severity: record.severity === 'high' ? 'high' : 'medium',
       code: record.kind === 'decision' ? 'DECISION_OPEN' : 'GAP_OPEN',
-      message: `${record.id} (${record.kind}) from ${record.fromTask ?? 'project'}: ${record.text}`,
+      message: `${record.id} (${record.kind}) from ${record.fromTask ?? 'project'}: ${clampText(record.text)}`,
       action: `trellis record resolve ${record.id} --resolution "..." --by human:<name>`
     });
   }

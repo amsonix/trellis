@@ -29,15 +29,23 @@ test('status and next stay inside a payload budget on a large board', async () =
     await initProject({ dir, name: 'bounds', profile: 'generic' });
     const file = path.join(dir, '.trellis/docs/TASKS.md');
     const text = await readFile(file, 'utf8');
+    // Realistic row width: the previous fixture used ~193-byte rows while the
+    // real board averages 3,213, so the budget passed only on a toy board.
     const rows = [];
+    const pad = (text, length) => text.padEnd(length, 'x');
     for (let i = 2; i <= 1400; i += 1) {
-      rows.push(`| T-${String(i).padStart(3, '0')} | M0 | Task ${i} | executor | bench/t${i} | - | accept ${i} | verify ${i} | todo | medium | 2026-01-01 | - | ROADMAP#M0/exit-1 |`);
+      rows.push(
+        `| T-${String(i).padStart(3, '0')} | M0 | ${pad(`Task ${i} `, 500)} | executor | bench/t${i} | - | ` +
+          `${pad('acceptance text ', 900)} | ${pad('verification text ', 900)} | todo | medium | 2026-01-01 | - | ROADMAP#M0/exit-1 |`
+      );
     }
     await writeFile(file, `${text}${rows.join('\n')}\n`);
     clearTaskCache();
 
     for (let i = 0; i < 200; i += 1) {
-      await addRecord(dir, { kind: 'gap', text: `open gap ${i} on T-001`, fromTask: 'T-001', by: 'executor:w1' });
+      await addRecord(dir, {
+        kind: 'gap', text: `open gap ${i} on T-001 ${'x'.repeat(1500)}`, fromTask: 'T-001', by: 'executor:w1'
+      });
     }
     for (const [gate, by] of [
       ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann'],
@@ -45,13 +53,14 @@ test('status and next stay inside a payload budget on a large board', async () =
     ]) await approveGate(dir, gate, { by });
 
     const status = await run(dir, ['status', '--json']);
-    assert.ok(status.bytes < 100 * 1024, `status --json was ${status.bytes} bytes`);
+    // Measured 31,976 B with realistic widths; the budget is a ceiling, not a target.
+    assert.ok(status.bytes < 64 * 1024, `status --json was ${status.bytes} bytes`);
     assert.ok(status.data.attention.length <= 50, `attention had ${status.data.attention.length}`);
     assert.ok(status.data.attentionTotal > 50, 'attentionTotal must report the real count');
     assert.equal(status.data.attentionTruncated, true);
 
     const next = await run(dir, ['next', '--json']);
-    assert.ok(next.bytes < 60 * 1024, `next --json was ${next.bytes} bytes`);
+    assert.ok(next.bytes < 24 * 1024, `next --json was ${next.bytes} bytes`);
     assert.ok(next.data.tasks.length <= 10, `next returned ${next.data.tasks.length} tasks`);
     assert.equal(next.data.truncated, true);
     assert.ok(next.data.tasksTotal > 10);

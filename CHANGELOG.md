@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Payload bounds are now real. `status` embeds each attention record through
+  `clampText` (160 chars) and `next` caps `Acceptance` at 240 chars. On a
+  1,400-task board with realistic 3,213-byte rows and 200 open records of
+  1,509 bytes, `status --json` fell from 122,723 B to **31,976 B** and `next`
+  from 35,597 B to 12,162 B. The ceiling in `test/payload-bounds.test.mjs` is
+  now 64 KB / 24 KB, and its fixture uses realistic widths (it used 193-byte
+  rows before, which is why the 100 KB claim passed only on a toy board).
+- 374 `node:test` cases.
+
 ## [0.9.75] - 2026-12-14
 
 ### Fixed
