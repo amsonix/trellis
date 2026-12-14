@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Every one of the 75 refusal codes now carries a next step. `src/core/hints.mjs`
+  maps a code to an actionable line (it must contain a backticked command, which
+  a test enforces) and `ProtocolError` appends it once, only when the message
+  does not already name a step. The assessment found 64 of 86 codes gave no
+  guidance at all.
+- 367 `node:test` cases.
+
 ## [0.9.71] - 2026-12-14
 
 ### Added
