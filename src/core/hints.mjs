@@ -75,7 +75,10 @@ export const HINTS = {
   FOLLOWUP_SCOPE: 'keep it inside the parent: `trellis task edit <T-NNN> --scope <paths>`',
   PARENT_HAS_OPEN_CHILDREN: 'finish or cancel them: `trellis task list --children-of <T-NNN>`',
   PARENT_LEASE_HELD: 'release the parent lease: `trellis lease release <T-NNN> --by <actor>`',
-  TASK_BEFORE_PLAN: 'approve G4 first: `trellis gate G4 --approve --by <role>:<name>`',
+  // The refusal carries the gate it needs in `details`; a static hint here
+  // contradicted the message and told the agent to approve the wrong gate.
+  TASK_BEFORE_PLAN: (details) =>
+    `approve ${details?.gate ?? 'the plan gate'} first: \`trellis gate ${details?.gate ?? 'G2'} --approve --by <role>:<name>\``,
   TASK_BACKLOG_FORCE_ROLE: 'pass `--force` with `--by human:<name>`',
   TASK_LEASE_HELD_BY_OTHER: 'release it: `trellis lease release <T-NNN> --by <actor>`',
   TASK_SCOPE_INVALID: 'use a relative path without `..` or `*`: `trellis task edit <T-NNN> --scope <paths>`',
@@ -120,8 +123,8 @@ export const HINTS = {
 
 const ACTIONABLE = /`[^`]+`|\brun\b|\buse\b|\badd\b|\bpass\b/;
 
-export function withHint(code, message) {
-  const hint = HINTS[code];
+export function withHint(code, message, details = {}) {
+  const hint = typeof HINTS[code] === 'function' ? HINTS[code](details) : HINTS[code];
   if (!hint) return message;
   if (ACTIONABLE.test(message)) return message;
   return `${message} — ${hint}`;

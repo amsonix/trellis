@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- An invalid `--limit` is a usage error again (`exit 2`); `parseLimit` threw a
+  bare Error that the CLI wrapped as `INTERNAL` with a misleading "rerun with
+  --json" hint.
+- Hints can read their refusal details: `TASK_BEFORE_PLAN` told the agent to
+  approve G4 while the refusal it was appended to required G2. It now derives
+  the gate from `details.gate`.
+- 376 `node:test` cases.
+
 ## [0.9.76] - 2026-12-14
 
 ### Changed

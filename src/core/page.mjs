@@ -1,4 +1,5 @@
 import { parseScope } from './util.mjs';
+import { UsageError } from './errors.mjs';
 
 // Pagination and card shapes were written three times (task list CLI, task list
 // MCP, record list CLI/MCP), and they drifted: the CLI card carried `source`
@@ -64,7 +65,7 @@ export function recordCard(record) {
 export function parseLimit(value, { fallback = PAGE_LIMIT } = {}) {
   if (value === undefined || value === null || value === '') return fallback;
   const limit = Number.parseInt(value, 10);
-  if (!Number.isFinite(limit) || limit < 0) throw new Error('--limit must be zero or a positive integer');
+  if (!Number.isFinite(limit) || limit < 0) throw new UsageError('--limit must be zero or a positive integer');
   return limit;
 }
 

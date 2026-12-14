@@ -9,8 +9,19 @@ const ACTION = /`[^`]+`/;
 
 test('every hint names an executable step', () => {
   for (const [code, hint] of Object.entries(HINTS)) {
-    assert.match(hint, ACTION, `${code} hint has no command: ${hint}`);
+    const text = typeof hint === 'function' ? hint({ gate: 'G2' }) : hint;
+    assert.match(text, ACTION, `${code} hint has no command: ${text}`);
   }
+});
+
+test('a hint can read its refusal details', () => {
+  const error = new RefusedError('TASK_BEFORE_PLAN', 'once G2 is approved', { gate: 'G3' });
+  assert.match(error.message, /trellis gate G3 --approve/);
+});
+
+test('parseLimit rejects a non-number as usage, not internal', async () => {
+  const { parseLimit } = await import('../src/core/page.mjs');
+  assert.throws(() => parseLimit('nope'), (error) => error.code === 'USAGE');
 });
 
 test('an error without guidance gains its hint exactly once', () => {

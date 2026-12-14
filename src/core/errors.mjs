@@ -2,7 +2,7 @@ import { withHint } from './hints.mjs';
 
 export class ProtocolError extends Error {
   constructor(code, message, details = {}, exitCode = 3) {
-    super(withHint(code, message));
+    super(withHint(code, message, details));
     this.name = 'ProtocolError';
     this.code = code;
     this.details = details;
