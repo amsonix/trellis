@@ -24,7 +24,6 @@ export const HINTS = {
   TASK_PARENT_UNKNOWN: 'run `trellis task list` to pick an existing parent',
   TASK_PARENT_CLOSED: 'pick a parent that is still open, or add a task without `--parent`',
   TASK_PARENT_DEPTH: 'attach it with `--parent <T-NNN>` of a top-level task instead',
-  TASK_PARENT_CYCLE: 'run `trellis check` and remove one of the two `--parent` links',
   TASK_PARENT_SELF: 'pick another parent, or drop `--parent`',
   TASK_PARENT_SCOPE: 'widen the parent scope with `trellis task edit <T-NNN> --scope <paths>`',
   TASK_ID_DUPLICATE: 'pick another id, or `trellis task show <T-NNN>` to inspect the existing one',
@@ -36,7 +35,6 @@ export const HINTS = {
   EVIDENCE_REQUIRED: 'add passing evidence: `trellis evidence add --task <T-NNN> --kind test --uri <file> --verdict pass`',
   EVIDENCE_UNKNOWN: 'run `trellis evidence list --task <T-NNN>` to see the ids',
   EVIDENCE_ALREADY_RETRACTED: 'add a new record instead: `trellis evidence add --verdict pass`',
-  EVIDENCE_FAIL: 'fix it, then record a pass with `trellis evidence add --verdict pass`',
 
   // Records
   RECORD_UNKNOWN: 'run `trellis record list` to see the ids',
@@ -54,19 +52,13 @@ export const HINTS = {
   GATE_OUT_OF_ORDER: 'approve the earlier gate first; `trellis next` names it',
   GATE_APPROVER: 'approve with a role that did not produce the work; `trellis brief` lists the approver',
   GATE_BLOCKED: 'run `trellis check` to see the failing checks, then fix them',
-  GATE_UNKNOWN: 'run `trellis status` to see which gates exist',
 
   // Board and artifacts
-  TASKS_MISSING: 'create the board with `trellis init <dir>`',
   TASKS_TABLE_MISSING: 'restore the Markdown table in `.trellis/docs/TASKS.md`',
-  TASKS_HEADER_INVALID: 'restore the header columns with `trellis doc scaffold TASKS` after checking `trellis check`',
-  ARTIFACT_UNKNOWN: 'run `trellis doc list` to see the artifact ids',
   TASK_INVALID: 'run `trellis check` to see which rule failed',
 
   // Project state
-  ALREADY_INITIALIZED: 'pass `--force` to re-approve, or `trellis status` to inspect the project',
-  NOT_INITIALIZED: 'run `trellis init <dir>` first',
-  LOCK_HELD: 'another command is running; retry after it finishes, or remove `.trellis/lock` if it is stale',
+  ALREADY_INITIALIZED: 'run `trellis status --dir <dir>` to use the existing project, or remove `.trellis/` to start over',
 
   // Follow-ups and parents
   FOLLOWUP_PARENT_STATE: 'finish or claim the parent first: `trellis task show <T-NNN>`',
@@ -114,6 +106,16 @@ export const HINTS = {
   ADR_ROLE: 'create with `--by human:<name>` or `--by architect:<name>`',
   ADR_EXISTS: 'run `trellis adr list` to see the existing records',
   BOARD_COLUMN_UNKNOWN: 'run `trellis board stats` to see the column names',
+
+  // ADRs, backups, milestones
+  ADR_TERMINAL: 'start a new decision: `trellis adr new --title <decision> --by <role>:<name>`',
+  ADR_TRANSITION: 'set it with `trellis adr set-status <number> <proposed|accepted|rejected|superseded> --by <role>:<name>`',
+  ADR_STATUS_MISSING: 'add a Status line to the ADR, or `trellis adr set-status <number> accepted --by human:<name>`',
+  BACKUP_EXISTS: 'choose another `--out` directory, or remove the existing one',
+  RESTORE_EXISTS: 'pass `--force` to overwrite, or restore into a new `--dir <path>`',
+  MILESTONE_UNKNOWN: 'run `trellis milestone list` to see milestone ids',
+  MILESTONE_ROLE: 'close with `--by human:<name>` or `--by coordinator:<name>`',
+  MILESTONE_OPEN_TASKS: 'finish or cancel them: `trellis task list --status todo`',
 
   // Process
   INTERNAL: 'rerun with `--json` for the detail and report the command',

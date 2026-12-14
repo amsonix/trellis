@@ -8,6 +8,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Hints: added the eight missing refusal codes (ADR/BACKUP/MILESTONE families),
+  removed eight hints that could never fire (they belonged to check codes), and
+  corrected `ALREADY_INITIALIZED` (it suggested `init --force`, which the CLI
+  refuses). A test now requires every refusal code in `src/` to have a hint.
+- 377 `node:test` cases.
+
+### Fixed
+
 - An invalid `--limit` is a usage error again (`exit 2`); `parseLimit` threw a
   bare Error that the CLI wrapped as `INTERNAL` with a misleading "rerun with
   --json" hint.

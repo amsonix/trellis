@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HINTS, withHint } from '../src/core/hints.mjs';
 import { ProtocolError, RefusedError } from '../src/core/errors.mjs';
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // The assessment found 64 of 86 error codes never said what to do next. A hint
 // that does not name an action is decoration, so this suite requires one.
@@ -41,4 +44,26 @@ test('a message that already names a step is left alone', () => {
 test('a code with no hint keeps its message unchanged', () => {
   const error = new ProtocolError('SOMETHING_ELSE', 'plain message');
   assert.equal(error.message, 'plain message');
+});
+
+test('every refusal code in src has a hint', async () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const files = [];
+  const walk = async (dir) => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.name.endsWith('.mjs')) files.push(full);
+    }
+  };
+  await walk(path.join(root, 'src'));
+  const codes = new Set();
+  for (const file of files) {
+    const text = await readFile(file, 'utf8');
+    for (const match of text.matchAll(/(?:RefusedError|UnavailableError|ProtocolError)\(\s*'([A-Z_]+)'/g)) {
+      codes.add(match[1]);
+    }
+  }
+  const missing = [...codes].filter((code) => !HINTS[code]);
+  assert.deepEqual(missing, [], `refusal codes without a hint: ${missing.join(', ')}`);
 });
