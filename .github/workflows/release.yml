@@ -21,6 +21,8 @@ jobs:
         run: node --test
       - name: Coverage gate
         run: node scripts/coverage-gate.mjs
+      - name: Release identity
+        run: node scripts/release-check.mjs --tag "$GITHUB_REF_NAME"
       - name: Build the tarball
         run: node scripts/release-tarball.mjs
       - name: Create the release when it does not exist

@@ -37,11 +37,13 @@ try {
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const expectedTag = `v${pkg.version}`;
 if (tag !== expectedTag) {
-  console.warn(
-    tag
-      ? `warning: HEAD is tagged ${tag}, not ${expectedTag}; the tarball does not match package.json`
-      : `warning: HEAD is not tagged; ${pkg.version} is a development build, not a release`
-  );
+  // A tagged HEAD that disagrees with package.json is a broken release, not a
+  // development build: refuse it. Untagged HEAD stays a dev build.
+  if (tag) {
+    console.error(`error: HEAD is tagged ${tag}, not ${expectedTag}; refusing to build`);
+    process.exit(1);
+  }
+  console.warn(`warning: HEAD is not tagged; ${pkg.version} is a development build, not a release`);
 }
 
 const { stdout } = await execFileAsync(npm, ['pack', '--pack-destination', out], { cwd: root, env });

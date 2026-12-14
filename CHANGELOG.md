@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `scripts/release-check.mjs` and `src/core/release.mjs`: the release identity
+  must agree — `package.json`, `PROTOCOL_VERSION`, the CHANGELOG top entry and,
+  when tagged, the git tag. The release workflow runs the strict form, and
+  `release-tarball.mjs` now refuses to build a tagged HEAD that disagrees with
+  `package.json` instead of warning.
+- `npm run check:release` and `npm run check:negatives` for the maintenance
+  commands the assessment introduced.
+- 363 `node:test` cases.
+
 ## [0.9.70] - 2026-12-14
 
 ### Fixed
