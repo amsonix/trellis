@@ -134,7 +134,7 @@ the project is opened, so the agent starts from `status` and `next` instead of
 guessing the stage.
 
 The skill carries the rules that matter: claim a task before writing its scope,
-record passing evidence before a `done` report, move a decision request to `pending`,
+record passing evidence before a `done` report, record a decision request without changing the task,
 and never approve a gate for work you produced. The same brief is available from
 the CLI: `trellis brief --role <role>`.
 
@@ -278,8 +278,8 @@ lifecycle for runtimes that speak it:
 |---|---|
 | `todo`, `ready` | `submitted` |
 | `in_progress` | `working` |
-| `pending` | `input-required` |
-| `review`, `blocked` | legacy; migrate to `pending` |
+| `pending` (legacy) | `input-required` |
+| `review`, `blocked` (legacy) | migrate to `todo` or `in_progress` |
 | `done` | `completed` |
 
 The full Trellis status, role, scope, dependencies, acceptance and verification
@@ -332,10 +332,10 @@ trellis task add --title <text> --scope <paths> --acceptance <text> --verificati
                    --by <role>:<name>
 trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
 trellis task ask <T-NNN> --question <text> --by <role>:<name>
-trellis task answer <Q-NNN> --decision <text> --by human:<name>
+trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>
 trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
 trellis task cancel <T-NNN> --by human:<name> --reason <text>
-trellis task finish <T-NNN> --run <command> --by <role>:<name>   # ends at pending
+trellis task finish <T-NNN> --run <command> --by <role>:<name>   # ends at done
 trellis task edit <T-NNN> [--acceptance <a>] [--depends-on <list>] [--parent <T-NNN>] --by <role>:<name>
 trellis task add --from <tasks.json> --by <role>:<name>
 trellis doc list [dir] [--json]
@@ -350,7 +350,7 @@ trellis milestone close <M0> --by <role>:<name> [--note <text>]
 trellis plan coverage [dir] [--strict] [--json]
 trellis task show <T-NNN> [dir] [--context] [--json]
 trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>]
-trellis task report <T-NNN> --state <todo|ready|in_progress|pending|done> [--reason <text>] [--note <text>] [--by <role>:<name>]
+trellis task report <T-NNN> --state <todo|ready|in_progress|done> [--reason <text>] [--note <text>] [--by <role>:<name>]
 trellis record list [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>]
 trellis record add --kind gap|decision --text <text> [--from <T-NNN>] --by <role>:<name>
 trellis record resolve <R-NNN> --resolution <text> --by human:<name>

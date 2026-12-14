@@ -50,3 +50,14 @@ test('every per-command help page renders without undefined', async () => {
     assert.ok(!page.includes('undefined'), `help ${family} printed undefined`);
   }
 });
+
+test('the HELP table has no duplicate keys', async () => {
+  const source = await readFile(path.join(root, 'src/cli.mjs'), 'utf8');
+  const start = source.indexOf('const HELP = {');
+  const end = source.indexOf('\n};', start);
+  const block = source.slice(start, end);
+  const keys = [...block.matchAll(/^\s{2}'([^']+)':/gm)].map((match) => match[1]);
+  const seen = new Set();
+  const duplicates = keys.filter((key) => (seen.has(key) ? true : (seen.add(key), false)));
+  assert.deepEqual(duplicates, [], `duplicate HELP keys: ${duplicates.join(', ')}`);
+});

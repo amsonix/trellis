@@ -8,6 +8,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- SPEC/README/HELP agree with the code again: `next` documents its 10-task cap
+  and `tasksTotal`/`truncated`; `task report --state pending` is no longer
+  described as releasing a lease; README's four `pending` teaching lines and
+  `task answer <Q-NNN>` are gone; `record show` is in SUBCOMMANDS and has a help
+  page; the duplicate `task:reports` HELP key is removed.
+- `test/docs-consistency.test.mjs` now fails on a duplicate HELP key — the
+  round-2 assessment found one that the suite did not see.
+- 378 `node:test` cases.
+
+### Fixed
+
 - Hints: added the eight missing refusal codes (ADR/BACKUP/MILESTONE families),
   removed eight hints that could never fire (they belonged to check codes), and
   corrected `ALREADY_INITIALIZED` (it suggested `init --force`, which the CLI

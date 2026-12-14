@@ -429,6 +429,11 @@ claim failure re-run `next` rather than switching to `task list`. `task list`
 is a diagnostic and backlog view, never a selection input. `--batch` is a
 candidate set, not a reservation; `claim` is the lock.
 
+The array is bounded: `next` returns at most 10 tasks by default (`--limit`
+raises it) and reports `tasksTotal` and `truncated` alongside it. A truncated
+batch is still the candidate set; re-run `next` after claiming to see the
+rest.
+
 ## 11. Checks and severity
 
 Every check returns one of:
@@ -449,7 +454,7 @@ A lease is a held claim over write domains. Active leases are recorded in
 - `task claim` acquires a lease over the task's scope; a conflicting lease
   refuses the claim. `TRELLIS_MAX_LEASES` caps the number of leases one actor
   may hold (`LEASE_LIMIT`).
-- `task finish` / `task report --state pending` releases the lease.
+- `task finish` releases the lease (`task report --state done` does not claim one).
 - `lease release <T-NNN> --by <role>:<name>` releases a held lease without
   completing the task — the recovery path when a task is abandoned or blocked.
   The record keeps `releasedAt` and `releasedBy`. Releasing a lease nobody
