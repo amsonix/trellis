@@ -36,6 +36,14 @@ CHANGELOG 写的是 "all 84 now contain a runnable `trellis ...` command"，实�
 
 原因与前三轮同类：新加的测试只查"命令族存在"，不查必填 flag——**又一个"断言存在而非正确"**。
 
+## 三之二、第五轮整改（0.9.82）
+
+- 10 条缺必填参数的 hint 已补全（`--by`/task id/`--run`/`--task`）；`ADR_STATUS_MISSING` 改为手工补 `## Status` 后执行的 `adr set-status`。
+- 新增**行为测试**：把每条 hint 的命令（按占位符语义填值）在临时项目里执行，exit 2 即失败——上一轮"只查命令族"的弱代理被替换掉。
+- 修 CHANGELOG 两处失实："9 个测试契约"（非 10）、"84 条都可执行"（实为 73）。
+- docs-consistency 增加语义断言：`next` 的 tasksTotal/truncated、`ask` 不改状态、README 不教 pending。
+- 393 测试。
+
 ## 四、仍未消除
 
 - **Agent 可用性**：10 条 USAGE hint、1 条错误 hint；docs 的语义层测试仍缺。
