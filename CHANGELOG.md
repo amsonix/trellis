@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `scripts/negative-controls.mjs --run` was never usable: it passed a code
+  string where a list of files was expected, and, had that been fixed, it would
+  have mutated the working tree while running the suite in an unmutated copy,
+  reporting every check as GREEN and leaving `src/` downgraded. It now copies
+  the repo per code, overrides severity at runtime inside the copy (so ternary
+  sites like `DECISION_OPEN`/`GAP_OPEN` are targeted exactly), and never writes
+  to the working tree. The scan also finds all 58 blocking codes (it missed the
+  five conditional ones because it read severity as a literal).
+- Its parser is unit-tested (`test/negative-controls.test.mjs`).
+
 ## [0.9.73] - 2026-12-14
 
 ### Added

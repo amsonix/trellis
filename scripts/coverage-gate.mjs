@@ -28,9 +28,10 @@ export const FILE_FLOORS = {
 export const MODULE_FLOORS = { lines: 60, branches: 30, functions: 45 };
 
 // Modules whose work happens in a spawned process: V8 cannot see across the
-// process boundary. `coverage-gate.mjs` runs the whole suite from its main()., so their coverage here measures only the import. They are
+// process boundary. `coverage-gate.mjs` and `negative-controls.mjs` run the
+// whole suite from their main(); their parsers are covered by unit tests., so their coverage here measures only the import. They are
 // covered by the stdio tests (`test/mcp*.test.mjs`, `test/a2a*.test.mjs`).
-export const COVERAGE_EXEMPT = new Set(['server.mjs', 'coverage-gate.mjs']);
+export const COVERAGE_EXEMPT = new Set(['server.mjs', 'coverage-gate.mjs', 'negative-controls.mjs']);
 
 export function parseFileRows(stdout) {
   const rows = new Map();
