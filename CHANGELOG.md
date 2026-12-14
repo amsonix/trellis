@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `test/blocking-checks.test.mjs`: negative controls for 53 blocking checks,
+  including the nine that no test had ever executed. Every blocking check now
+  has a case that makes it fire.
+- `scripts/negative-controls.mjs`: lists blocking checks that no test names, and
+  with `--run` downgrades each unnamed one to `warn` in a throwaway copy and
+  reports whether the suite still passes. The audit that produced the assessment
+  was a one-off manuscript; this makes it re-runnable.
+- 350 `node:test` cases.
+
 ## [0.9.65] - 2026-12-14
 
 ### Added
