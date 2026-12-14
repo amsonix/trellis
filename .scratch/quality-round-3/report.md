@@ -42,6 +42,13 @@
 - **Agent 可用性**：hint 可执行率 54.8%；27 条只给旗标/路径、10 条缺 `--by`；新增 1 条错误 hint（`ADR_STATUS_MISSING`）。本轮新发现 `task answer` 人类输出打印 `T-001 is undefined`（`cli.mjs:1204` 读不存在的 `data.task.status`）。
 - **结构**：`node:fs` 15、`store` 11、死导出 33 仍未下降；AGENTS.md 的"只有 store/evidence/lease 碰 .trellis"仍不成立（20/34 模块碰）。
 
+## 四之二、第三轮整改（0.9.81）
+
+- **F**：84 条 hint 全部含可执行 `trellis ...` 命令（27 条原本只有旗标/路径）；新增测试强制"每个 hint 含已知命令族"。`ADR_STATUS_MISSING` 改为指向真实修复。
+- **D 收尾**：10 个未钉住的码全部加上严重级断言（`LOCK_UNREADABLE` 用符号链接环触发 ELOOP）。抽查 `LOCK_UNREADABLE`、`TASK_PARENT_SELF` 突变实测由 GREEN 变 RED。
+- **契约**：`task answer` 输出不再打印 `T-001 is undefined`（`task` 返回补 status）；usage 的 `<Q-NNN>` 改为 `<R-NNN>` 并加测试。
+- 391 测试。
+
 ## 五、下一轮值得做的三件事
 
 1. **F**：把 37 条方向可疑 hint 改成可从 `details` 派生的形式（或直接给出完整命令）——这是 Agent 可用性的最大单项。
