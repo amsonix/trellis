@@ -81,7 +81,7 @@ The stage is derived, not stored as an independent field:
 | `G2` Architecture | architecture | architect, human | `ARCHITECTURE` | missing/empty sections; no containers table with `Container`, `Responsibility`, `Interface` |
 | `G3` Plan | plan | human | `ROADMAP`, `TASKS`, `VERIFICATION` | missing milestone exit criteria; no task table; missing verification sections |
 | `G4` Ready | ready | coordinator, human | — | empty task table; invalid role/status/scope/acceptance/verification; unknown dependency; cycle; concurrent tasks sharing a write domain |
-| `G5` Task review | executing | reviewer | — | task not `pending`/`done`; no passing evidence; failing evidence; inconclusive evidence is not a pass |
+| `G5` Task review | executing | reviewer | — | task not `done`; no passing evidence; failing evidence; inconclusive evidence is not a pass |
 | `G6` Integration | integrating | verifier, human | `VERIFICATION` | any task not `done`; any task without passing evidence |
 | `G7` Release | releasing | human, operator | `OPERATIONS` (when the profile requires it) | missing/empty deploy/rollback/monitoring/runbook sections |
 
@@ -187,11 +187,8 @@ Rules:
 3. `Role` is one of `human`, `coordinator`, `architect`, `executor`, `reviewer`,
    `verifier`, `operator`.
 4. `Status` is one of `todo`, `ready`, `in_progress`, `done`, `canceled`.
-   `pending`, `review` and `blocked` are legacy: old rows are readable but cannot
-   be re-entered (`TASK_STATE_LEGACY`).
-   `review` and `blocked` are **legacy**: they remain readable for old boards
-   and may only move out (to `pending`/`done`/`in_progress`); new transitions
-   into them are `TASK_STATE_LEGACY`.
+   `pending`, `review` and `blocked` are **legacy**: old rows stay readable, but
+   no transition may enter them (`TASK_STATE_LEGACY`). They may only move out.
 5. `Scope` is a comma-separated list of path prefixes. Backticks around an entry
    are stripped (the board is Markdown), so `` `bench/b.md` `` is the path
    `bench/b.md` and authorises it. An entry that is not a path — it contains
@@ -217,7 +214,7 @@ Rules:
     the oldest), then by id, and returns `ageDays`. `TRELLIS_STALE_DAYS`
     (default 14) drives `TASK_BACKLOG_STALE`.
 12. `TRELLIS_MAX_OPEN` (default 0 = unlimited) caps open tasks
-    (`todo/ready/in_progress/pending`). At the cap, `task add` refuses
+    (`todo/ready/in_progress`). At the cap, `task add` refuses
     with `TASK_BACKLOG_FULL`; only a human may pass `--force`.
 13. `Parent` is an optional containment link, distinct from `dependsOn`. A
     child must be inside its parent's scope, may not be parented to a
@@ -246,11 +243,10 @@ Rules:
     make G3/G4 stale — their digests are refreshed and the change is audited as
     `task.followUp` — so a runtime can keep the loop running inside the approved
     plan. Anything else is a normal `task add` and stales the plan gates.
-15. A **question** (`task ask`) moves the task to `pending` and records the
-    question with the status it had before. Only a human may answer
-    (`task answer`); the answer is recorded and the task returns to its previous
-    status. An open question appears in `next` as `needsUser: true` and in
-    `report` as `pendingQuestions`; a pending task cannot be claimed.
+15. A **decision** (`task ask`) records a `decision` record and leaves the task
+    status unchanged. Only a human may answer it (`task answer R-NNN
+    --follow-up required|none`); the answer is stored on the record. Open
+    decisions surface in `status`, `report` and `G6`, and never block a claim.
 16. **Records** are the persistent place for gaps and decisions that must not
     be forgotten after a task completes. They live in `.trellis/records.jsonl`
     as an append-only log of `add`/`resolve` events. `task finish` refuses

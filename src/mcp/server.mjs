@@ -331,7 +331,7 @@ const writeTools = [
   {
     name: 'trellis_task_ask',
     description:
-      'Ask one blocking question about a task. The task becomes blocked, the question is recorded on the ledger, and next/report surface it as needing a human answer.',
+      'Record a decision a task needs from a human. It does not change the task status and does not block a claim; status, report and G6 surface the open record. Only a human may answer it.',
     inputSchema: object(
       {
         dir: dirProp,
@@ -345,11 +345,11 @@ const writeTools = [
   },
   {
     name: 'trellis_task_answer',
-    description: 'Answer an open question as a human; the task returns to its previous status.',
+    description: 'Resolve a decision record as a human. required means a follow-up task must carry RECORD#R-NNN in Source; none closes it. The task status does not change.',
     inputSchema: object(
       {
         dir: dirProp,
-        question: text('Question id, e.g. Q-001.'),
+        question: text('Decision record id, e.g. R-001.'),
         decision: text('The answer.'),
         followUp: text('required or none.'),
         by: text('Actor as human:<name>.')

@@ -303,6 +303,10 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
                               --verdict <pass|fail|inconclusive> --by <role>:<name> [--dir <dir>]
   trellis evidence retract <EV-id> --by <role>:<name> --reason <text> [--dir <dir>]
   trellis evidence list [--task <T-NNN>] [--dir <dir>] [--json]
+  trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--from <T-NNN>] [--limit <n>] [--full]
+  trellis record show <R-NNN> [dir] [--json]
+  trellis record add --kind gap|decision --text <text> [--from <T-NNN>] --by <role>:<name>
+  trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>
   trellis verify <T-NNN> [--dir <dir>] [--json]
   trellis lease status [--dir <dir>] [--json]
   trellis lease release <T-NNN> --by <role>:<name>
@@ -350,13 +354,14 @@ const HELP = {
   next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
   brief: ['The gate brief: read set, write set, prohibitions, next commands.', 'trellis brief [dir] [--role <role>] [--json]'],
   report: ['Progress and gaps: gates, tasks, stale gates, questions, leases.', 'trellis report [dir] [--json]'],
-  gate: ['Approve or waive a gate.', 'trellis gate <G0..G7> (--approve|--waive) --by <role>:<name> [--task T-NNN] [--note <t>]'],
+  gate: ['Approve or waive a gate.', 'trellis gate <G0..G7> (--approve|--waive) --by <role>:<name> [--task T-NNN] [--note <t>] [--reason <why>]'],
   doc: ['Inspect and scaffold the project documents.', 'trellis doc <list|show|check|scaffold> ...'],
   'doc:list': ['List the document artifacts, their paths and existence.', 'trellis doc list [dir] [--json]'],
   'doc:show': ['Print one document (or its path/metadata with --json).', 'trellis doc show <ID> [dir] [--json]'],
   'doc:check': ['Run the structural checks for one document.', 'trellis doc check <ID> [dir] [--json]'],
   'doc:scaffold': ['Create a missing document from its template (never overwrites).', 'trellis doc scaffold <ID> --by <role>:<name> [dir] [--json]'],
   plan: ['Plan coverage and derivations.', 'trellis plan <coverage> ...'],
+  search: ['Find related records and tasks by text.', 'trellis search <query> [--limit <n>] [--dir <dir>] [--json]'],
   board: ['Inspect or trim the task board.', 'trellis board <stats|strip> [dir] [--column <name>] [--dry-run] [--json]'],
   skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force]'],
   record: ['Persist gaps and decisions so they are not forgotten.', 'trellis record <' + subcommandsOf('record') + '> ...'],
@@ -388,7 +393,7 @@ const HELP = {
   'task:reports': ['List archived task reports.', 'trellis task reports [<T-NNN>] [dir] [--all] [--json]'],
   'task:report-show': ['Read an archived report.', 'trellis task report-show <RP-NNN> [dir] [--json]'],
   'task:report-save': ['Archive a narrative task report.', 'trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>'],
-  'task:reports': ['all'],
+  'task:reports': ['List archived task reports.', 'trellis task reports [<T-NNN>] [dir] [--all] [--json]'],
   'task:report': ['Report a task state; done requires passing evidence.', 'trellis task report <T-NNN> --state <status> [--note <text>] [--by <role>:<name>] [--dry-run]'],
   'task:recover': ['Return an in_progress task with no lease to ready or todo.', 'trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]'],
   'task:cancel': ['Cancel work that is no longer needed; canceled tasks do not satisfy dependencies.', 'trellis task cancel <T-NNN> --by human:<name> --reason <text> [--cascade]'],

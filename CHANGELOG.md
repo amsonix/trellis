@@ -4,6 +4,22 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Documentation no longer contradicts the code: SPEC rule 15 said `task ask`
+  moves a task to `pending` two rules after saying the status is unchanged;
+  `pending` is gone from the live-status lists; the MCP `task_ask` description
+  said the task "becomes blocked" (a retired status) and `task_answer` called
+  the id `Q-001`; HELP had a duplicate `task:reports` key printing `undefined`,
+  omitted the whole `record` family and `search`, and `help gate` omitted
+  `--reason`.
+- README lists all 40 MCP tools (it listed 23).
+- `test/docs-consistency.test.mjs` asserts that set equality and that every
+  family's help page renders, so the drift cannot silently return.
+- 359 `node:test` cases.
+
 ## [0.9.69] - 2026-12-14
 
 ### Changed
