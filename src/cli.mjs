@@ -541,7 +541,7 @@ function printStatus(data) {
     const stale = gate.stale ? ' [STALE]' : '';
     console.log(`  ${gate.id} ${gate.title.padEnd(14)} ${gateSymbol(gate.status)}${who}${stale}`);
   }
-  console.log(`Tasks:   ${data.tasks.total} total | todo ${data.tasks.todo} | in_progress ${data.tasks.in_progress} | done ${data.tasks.done} | records ${data.records?.open ?? 0} open`);
+  console.log(`Tasks:   ${data.tasks.total} total | todo ${data.tasks.todo} | in_progress ${data.tasks.in_progress} | done ${data.tasks.done} | records ${data.health?.records?.open ?? 0} open`);
   if (data.attention.length > 0) {
     console.log('Attention:');
     for (const item of data.attention.slice(0, 12)) console.log(`  - [${item.code}] ${item.message}`);

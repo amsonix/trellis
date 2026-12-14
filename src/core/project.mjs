@@ -542,6 +542,13 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
     const active = tasks.filter((task) => task.status === 'in_progress' && (!role || task.role === role));
     if (active.length > 0) {
       const activeShown = active.slice(0, limit ?? NEXT_TASK_CAP);
+      // Claiming a task must not make its open records disappear: an agent
+      // that has just claimed the work needs the decisions about it.
+      const activeLedger = await listRecords(root);
+      const activeRefs = new Map();
+      for (const task of activeShown) {
+        activeRefs.set(task.id, await recordRefsForTask(root, task.id, { records: activeLedger }));
+      }
       return {
         kind: 'tasks',
         tasksTotal: active.length,
@@ -555,6 +562,7 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
           priority: task.priority,
           createdAt: task.createdAt,
           ageDays: ageDays(task),
+          records: activeRefs.get(task.id) ?? { open: [], conclusions: [], openTotal: 0 },
           parent: task.parent ?? null,
           source: task.source ?? null,
           openChildren: tasks.filter(
@@ -1515,7 +1523,7 @@ export async function taskShow(root, taskId, { context = false } = {}) {
   });
   const base = {
     task: { ...task, ageDays: ageDays(task) },
-    records: await listRecords(root, { fromTask: taskId }),
+    records: await listRecords(root, { related: taskId }),
     reports: await taskReportSummary(root, taskId),
     effectiveSource: sourceMap(tasks).get(taskId) ?? null,
     parent: parent ? summary(parent) : null,

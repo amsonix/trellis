@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Claiming a task no longer loses its records: the `in_progress` branch of
+  `next` now carries `records`, as the `ready` branch already did.
+- `task show` reads records through the wide channel (`related`: fromTask or
+  named in the text) instead of only `fromTask`, which missed 85.8% of them in
+  a real project.
+- `status` prints the real open-record count from `health.records`; it read a
+  field that does not exist and always said `0 open`.
+- 374 `node:test` cases.
+
 ## [0.9.74] - 2026-12-14
 
 ### Fixed
