@@ -12,29 +12,29 @@ export const HINTS = {
   // Tasks
   TASK_UNKNOWN: 'run `trellis task list` to see the ids on this board',
   TASK_TRANSITION: 'run `trellis task show <T-NNN>` to see the current state',
-  TASK_STATE_LEGACY: 'use `trellis task report --state todo` and record the reason with `trellis record add`',
+  TASK_STATE_LEGACY: 'set it with `trellis task report <T-NNN> --state todo --by <role>:<name>` and record why with `trellis record add --kind gap --text <why> --from <T-NNN> --by <role>:<name>`',
   TASK_NOT_CLAIMABLE: 'run `trellis task show <T-NNN>` to see its state',
   TASK_ROLE: 'claim with the role the row names: `trellis task claim <T-NNN> --by executor:<name>`',
   TASK_LEASE_HELD: 'release it with `trellis lease release <T-NNN> --by <actor>`',
   TASK_FINISH_STATE: 'claim the task first: `trellis task claim <T-NNN> --by <actor>`',
-  TASK_FINISH_FAILED: 'read the log path in the error, then `trellis task finish` again',
+  TASK_FINISH_FAILED: 'read the log path in the error, then `trellis task finish <T-NNN> --run <cmd> --disposition clear --by <role>:<name>`',
   TASK_DISPOSITION_REQUIRED: 'finish with a disposition: `trellis task finish <T-NNN> --run <cmd> --disposition clear --by <role>:<name>`',
   TASK_OPEN_CHILDREN: 'finish or cancel the children first: `trellis task list --children-of <T-NNN>`',
-  TASK_BLOCKED_BY_DEPENDENCY: 'finish the task it depends on, or `trellis task edit <T-NNN> --depends-on -`',
+  TASK_BLOCKED_BY_DEPENDENCY: 'finish the task it depends on: `trellis task edit <T-NNN> --depends-on - --by <role>:<name>`',
   TASK_PARENT_UNKNOWN: 'run `trellis task list` to pick an existing parent',
   TASK_PARENT_CLOSED: 'pick a parent that is still open: `trellis task edit <T-NNN> --parent <T-NNN> --by <role>:<name>`',
   TASK_PARENT_DEPTH: 'attach it to a top-level task: `trellis task edit <T-NNN> --parent <T-NNN> --by <role>:<name>`',
   TASK_PARENT_SELF: 'pick another parent: `trellis task edit <T-NNN> --parent <T-NNN> --by <role>:<name>`',
-  TASK_PARENT_SCOPE: 'widen the parent scope with `trellis task edit <T-NNN> --scope <paths>`',
+  TASK_PARENT_SCOPE: 'widen the parent scope: `trellis task edit <T-NNN> --scope <paths> --by <role>:<name>`',
   TASK_ID_DUPLICATE: 'pick another id, or `trellis task show <T-NNN>` to inspect the existing one',
   TASK_REOPEN_ROLE: 'reopen with `trellis task report <T-NNN> --state todo --by human:<name>`',
   TASK_BACKLOG_FULL: 'cancel one: `trellis task cancel <T-NNN> --by human:<name> --reason <why>`',
   TASK_STALE_TAKEOVER_REFUSED: 'release the stale claim first: `trellis task recover <T-NNN> --by human:<name> --reason "<why>"`',
 
   // Evidence
-  EVIDENCE_REQUIRED: 'add passing evidence: `trellis evidence add --task <T-NNN> --kind test --uri <file> --verdict pass`',
+  EVIDENCE_REQUIRED: 'add passing evidence: `trellis evidence add --task <T-NNN> --kind test --uri <file> --verdict pass --by <role>:<name>`',
   EVIDENCE_UNKNOWN: 'run `trellis evidence list --task <T-NNN>` to see the ids',
-  EVIDENCE_ALREADY_RETRACTED: 'add a new record instead: `trellis evidence add --verdict pass`',
+  EVIDENCE_ALREADY_RETRACTED: 'add a new record: `trellis evidence add --task <T-NNN> --kind test --uri <file> --verdict pass --by <role>:<name>`',
 
   // Records
   RECORD_UNKNOWN: 'run `trellis record list` to see the ids',
@@ -44,7 +44,7 @@ export const HINTS = {
   // Leases
   LEASE_NOT_HELD: '`trellis lease status` lists held leases',
   LEASE_CONFLICT: 'release the competing lease, or `trellis lease status` to see its holder',
-  LEASE_OUT_OF_SCOPE: 'claim with `--paths` inside the task scope, or widen the scope with `trellis task edit`',
+  LEASE_OUT_OF_SCOPE: 'claim with `--paths` inside the task scope, or widen it: `trellis task edit <T-NNN> --scope <paths> --by <role>:<name>`',
   LEASE_LIMIT: 'release one with `trellis lease release <T-NNN> --by <actor>`',
 
   // Gates and checks
@@ -64,7 +64,7 @@ export const HINTS = {
   FOLLOWUP_PARENT_STATE: 'finish or claim the parent first: `trellis task show <T-NNN>`',
   FOLLOWUP_DEPTH: 'derive it under a top-level task: `trellis task derive <T-NNN> --kind child --title <t> --scope <s> --acceptance <a> --verification <v> --by <role>:<name>`',
   FOLLOWUP_FANOUT: 'there are already three: `trellis task list --children-of <T-NNN>`',
-  FOLLOWUP_SCOPE: 'keep it inside the parent: `trellis task edit <T-NNN> --scope <paths>`',
+  FOLLOWUP_SCOPE: 'keep it inside the parent: `trellis task edit <T-NNN> --scope <paths> --by <role>:<name>`',
   PARENT_HAS_OPEN_CHILDREN: 'finish or cancel them: `trellis task list --children-of <T-NNN>`',
   PARENT_LEASE_HELD: 'release the parent lease: `trellis lease release <T-NNN> --by <actor>`',
   // The refusal carries the gate it needs in `details`; a static hint here
@@ -73,9 +73,9 @@ export const HINTS = {
     `approve ${details?.gate ?? 'the plan gate'} first: \`trellis gate ${details?.gate ?? 'G2'} --approve --by <role>:<name>\``,
   TASK_BACKLOG_FORCE_ROLE: 'cancel one instead: `trellis task cancel <T-NNN> --by human:<name> --reason <why>`',
   TASK_LEASE_HELD_BY_OTHER: 'release it: `trellis lease release <T-NNN> --by <actor>`',
-  TASK_SCOPE_INVALID: 'use a relative path without `..` or `*`: `trellis task edit <T-NNN> --scope <paths>`',
+  TASK_SCOPE_INVALID: 'use a relative path without `..` or `*`: `trellis task edit <T-NNN> --scope <paths> --by <role>:<name>`',
   TASK_SCOPE_PROSE: 'edit the scope cell in `.trellis/docs/TASKS.md`, then `trellis check`',
-  TASK_STATUS_INVALID: 'fix the row, or set it with `trellis task report --state todo`',
+  TASK_STATUS_INVALID: 'fix the row, or set it with `trellis task report <T-NNN> --state todo --by <role>:<name>`',
   TASK_CANCEL_ROLE: 'cancel with `trellis task cancel <T-NNN> --by human:<name> --reason <why>`',
   TASK_CANCEL_STATE: 'run `trellis task show <T-NNN>` to see its state',
   TASK_RECOVER_ROLE: 'recover with `trellis task recover <T-NNN> --by human:<name> --reason <why>`',
@@ -109,8 +109,8 @@ export const HINTS = {
 
   // ADRs, backups, milestones
   ADR_TERMINAL: 'start a new decision: `trellis adr new --title <decision> --by <role>:<name>`',
-  ADR_TRANSITION: 'set it with `trellis adr set-status <number> <proposed|accepted|rejected|superseded> --by <role>:<name>`',
-  ADR_STATUS_MISSING: 'add a "## Status" section to the ADR file, or start over with `trellis adr new --title <decision> --by architect:<name>`',
+  ADR_TRANSITION: 'set it with `trellis adr set-status <number> accepted --by <role>:<name>` (or proposed, rejected, superseded)',
+  ADR_STATUS_MISSING: 'add a "## Status" section to the ADR file, then `trellis adr set-status <number> accepted --by human:<name>`',
   BACKUP_EXISTS: 'choose another destination: `trellis backup <dir> --out <path>`',
   RESTORE_EXISTS: 'restore over it: `trellis restore --from <backup> --force`',
   MILESTONE_UNKNOWN: 'run `trellis milestone list` to see milestone ids',

@@ -79,3 +79,54 @@ test('every hint names a trellis command and a known family', async () => {
     assert.ok(families.has(command[2]), `${code} hint names unknown family '${command[2]}': ${text}`);
   }
 });
+
+test('no hint command is a usage error', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const execFileAsync = promisify(execFile);
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const bin = path.join(root, 'bin/trellis.mjs');
+  // A hint whose command cannot even be parsed is not guidance. Run each one
+  // against an empty project with placeholders filled; exit 2 (USAGE) means a
+  // required argument is missing — the exact failure the round-4 audit found in
+  // ten hints.
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-hints-'));
+  try {
+    await execFileAsync(process.execPath, [bin, 'init', dir, '--name', 'hints']);
+    const failures = [];
+    for (const [code, hint] of Object.entries(HINTS)) {
+      const text = typeof hint === 'function' ? hint({ gate: 'G2' }) : hint;
+      for (const match of text.matchAll(/`(trellis [^`]+)`/g)) {
+        const argv = match[1]
+          .split(/\s+/)
+          .slice(1)
+          .map((token) =>
+            token.replace(/<([^>]+)>/g, (_, name) => {
+              const key = name.toLowerCase();
+              if (key.includes('actor')) return 'human:alice';
+              if (key.includes('role')) return 'human';
+              if (key.includes('t-nnn') || key === 'parent' || key === 't') return 'T-001';
+              if (key === 'gx') return 'G0';
+              if (key === 'number') return '0001';
+              if (key === 'id') return 'GLOSSARY';
+              if (key === 'm0') return 'M0';
+              if (key === 'hours') return '1';
+              if (key === 'kind') return 'test';
+              if (key === 'file') return 'x.txt';
+              if (key === 'paths' || key === 'scope') return 'src';
+              return 'x';
+            })
+          );
+        const result = await execFileAsync(process.execPath, [bin, ...argv, '--dir', dir], { cwd: dir })
+          .then(() => ({ code: 0, stderr: '' }))
+          .catch((error) => ({ code: error.code ?? 1, stderr: error.stderr ?? '' }));
+        if (result.code === 2) failures.push(`${code}: ${match[1]} -> ${result.stderr.trim().split('\n')[0]}`);
+      }
+    }
+    assert.deepEqual(failures, [], `hint commands that are usage errors:\n${failures.join('\n')}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

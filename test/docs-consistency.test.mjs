@@ -66,3 +66,16 @@ test('no usage string still teaches the retired Q-NNN form', async () => {
   const source = await readFile(path.join(root, 'src/cli.mjs'), 'utf8');
   assert.ok(!source.includes('<Q-NNN>'), 'usage still mentions <Q-NNN>');
 });
+
+test('the documents state the behaviours the code implements', async () => {
+  const spec = await readFile(path.join(root, 'SPEC.md'), 'utf8');
+  const readme = await readFile(path.join(root, 'README.md'), 'utf8');
+  // next is bounded and says so.
+  assert.match(spec, /tasksTotal/);
+  assert.match(spec, /truncated/);
+  // ask does not move the task.
+  assert.match(spec, /leaves the task status unchanged/);
+  // no document teaches the retired pending status as a live target.
+  assert.ok(!readme.includes('move a decision request to `pending`'));
+  assert.ok(!spec.includes('moves the task to `pending`'));
+});

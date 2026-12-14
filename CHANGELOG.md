@@ -4,12 +4,29 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The ten hints that were complete commands but missed a required flag now name
+  it (`--by`, task id, `--run`, `--task`), and `ADR_STATUS_MISSING` names the
+  command that actually applies after the manual `## Status` fix. A behavioural
+  test runs every hint's command with placeholders filled and fails on exit 2
+  (USAGE), so a hint that cannot be executed is now a test failure.
+- Corrected two CHANGELOG statements: the dead-export delta is nine test
+  contracts, and 0.9.81 did not make all 84 hints runnable (73 did).
+- `test/docs-consistency.test.mjs` now asserts the semantic claims the code
+  implements: `next` documents its cap and `truncated`, `task ask` leaves the
+  task status unchanged, README does not teach `pending`.
+- 393 `node:test` cases.
+
 ## [0.9.81] - 2026-12-15
 
 ### Fixed
 
-- Hints: all 84 now contain a runnable `trellis ...` command (27 were only a
-  flag or a path); the `ADR_STATUS_MISSING` hint now names the real fix.
+- Hints: all 84 now name a `trellis ...` command (27 were only a flag or a
+  path); 73 of them execute as written, the other ten still needed flags (fixed
+  in 0.9.82); the `ADR_STATUS_MISSING` hint now names the real fix.
   A test requires each hint to name a known command family.
 - The ten remaining blocking checks have severity-asserting fixtures, including
   `LOCK_UNREADABLE` (a symlink loop makes `stat` fail with ELOOP) and the five
@@ -46,7 +63,7 @@ All notable changes to this project are recorded here. The format follows
 - `npm run health` ratchets by identity, not by count: the baseline now names
   the 15 modules that import `node:fs` and the 11 that import `store`, so
   moving one out and adding another fails. Dead exports are counted with
-  `test/` and `scripts/` as users (44 fell to 33: ten were test contracts, and
+  `test/` and `scripts/` as users (44 fell to 33: nine were test contracts, and
   `page.mjs#scopeOf` — added by the previous remediation with a comment claiming
   callers that did not exist — is deleted).
 - 378 `node:test` cases.
