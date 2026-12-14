@@ -15,6 +15,10 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
+// Baselines are written with forward slashes; Windows would otherwise report
+// every existing entry as new.
+const rel = (base, file) => path.relative(base, file).split(path.sep).join('/');
+
 async function mjsFiles(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -56,7 +60,7 @@ export async function analyze(base = root) {
     state.set(node, 'visiting');
     for (const next of edges.get(node) ?? []) {
       if (state.get(next) === 'visiting') {
-        cycles.push([...stack.slice(stack.indexOf(next)), next].map((file) => path.relative(base, file)));
+        cycles.push([...stack.slice(stack.indexOf(next)), next].map((file) => rel(base, file)));
       } else if (!state.has(next)) visit(next, [...stack, next]);
     }
     state.set(node, 'done');
@@ -66,30 +70,30 @@ export async function analyze(base = root) {
   // Layering: core must not depend on the adapters
   const layering = [];
   for (const [file, targets] of edges) {
-    const rel = path.relative(base, file).split(path.sep).join('/');
-    if (!rel.startsWith('src/core/')) continue;
+    const from = rel(base, file);
+    if (!from.startsWith('src/core/')) continue;
     for (const target of targets) {
-      const targetRel = path.relative(base, target).split(path.sep).join('/');
+      const targetRel = rel(base, target);
       if (targetRel.startsWith('src/mcp/') || targetRel.startsWith('src/a2a/') || targetRel === 'src/cli.mjs') {
-        layering.push(`${rel} -> ${targetRel}`);
+        layering.push(`${from} -> ${targetRel}`);
       }
     }
   }
 
   // Boundary counts (ratcheted, not enforced as zero: the assessment measured
   // the current shape and the point is that it cannot grow unnoticed).
-  const coreFiles = [...contents.keys()].filter((file) => file.includes(`${path.sep}core${path.sep}`));
+  const coreFiles = [...contents.keys()].filter((file) => rel(base, file).startsWith('src/core/'));
   const fsImporters = coreFiles
     .filter((file) => /from 'node:fs/.test(contents.get(file)))
-    .map((file) => path.relative(base, file));
+    .map((file) => rel(base, file));
   const storeImporters = coreFiles
     .filter((file) => /from '\.\/store\.mjs'/.test(contents.get(file)))
-    .map((file) => path.relative(base, file));
+    .map((file) => rel(base, file));
 
   // Exports nothing outside the defining file mentions
   const deadExports = [];
   for (const [file, text] of contents) {
-    const rel = path.relative(base, file);
+    const where = rel(base, file);
     for (const name of exportedNames(text)) {
       const pattern = new RegExp(`\\b${name}\\b`);
       let used = false;
@@ -97,7 +101,7 @@ export async function analyze(base = root) {
         if (other === file) continue;
         if (pattern.test(otherText)) { used = true; break; }
       }
-      if (!used) deadExports.push(`${rel}#${name}`);
+      if (!used) deadExports.push(`${where}#${name}`);
     }
   }
 
