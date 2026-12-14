@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `test/cli-surfaces.test.mjs`: one pass over every CLI surface (reads included),
+  each asserted through the CLI in its human form. It exists because the quality
+  assessment found 19 of 62 surfaces had never been invoked that way, and every
+  recent P0 lived on one of them. Verified by injecting a fault: `board stats`
+  throwing turns the suite red.
+- 326 `node:test` cases; line coverage 92.3%.
+
 ## [0.9.64] - 2026-12-14
 
 ### Fixed
