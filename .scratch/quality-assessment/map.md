@@ -14,7 +14,13 @@
 
 ## Decisions so far
 
-<!-- 一条已关闭票据一行：名字 + 一句结论 + 链接 -->
+- [代码健康的可测证据](issues/01-code-health.md): 3/5。骨架干净（0 环、1.4% 重复），但 `project.mjs`+`cli.mjs` 占 41%，AGENTS.md 三条断言被证伪，且 0 个测试检查分层。
+- [测试有效性的证据](issues/02-test-effectiveness.md): 2/5。58 个阻塞检查中 31 个无有效负控；6/6 近期缺陷可被捕获但出厂时 0 控制；覆盖率最低的正是 `cli.mjs`。
+- [契约一致性](issues/03-contract-consistency.md): 3/5（词汇层 5、语义层 2）。三次历史漂移已修；仍开 SPEC §7 自相矛盾、MCP 描述失实、README 只登记 23/40 工具。
+- [性能与规模的实测](issues/04-performance-scaling.md): 3/5。斜率 7–21 ms/MB；`next`/`status` 执行态载荷无上界（0.9–1.4 MB）；`report` 曾 4.2 s（已修）。
+- [Agent 可用性](issues/05-agent-usability.md): 2/5。skill 的主循环命令会让 Agent 停机；状态类错误仅 18% 给下一步。
+- [发布与流程卫生](issues/06-release-hygiene.md): 不打分。15 次发布落在 4 个日历日、最短 6 分钟；CHANGELOG↔tag 精确但发布侧无强制。
+- [最近改动引入的债务](issues/07-recent-debt.md): 四条候选两确证一证否一修正；`next` 的 N+1 与 `report` 的 git-per-task 已修；分页三处语义分叉仍在。
 
 ## Not yet specified
 
