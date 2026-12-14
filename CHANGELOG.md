@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `npm run health` ratchets by identity, not by count: the baseline now names
+  the 15 modules that import `node:fs` and the 11 that import `store`, so
+  moving one out and adding another fails. Dead exports are counted with
+  `test/` and `scripts/` as users (44 fell to 33: ten were test contracts, and
+  `page.mjs#scopeOf` — added by the previous remediation with a comment claiming
+  callers that did not exist — is deleted).
+- 378 `node:test` cases.
+
 ## [0.9.77] - 2026-12-15
 
 ### Fixed

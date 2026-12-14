@@ -42,6 +42,16 @@ export async function analyze(base = root) {
   const contents = new Map();
   for (const file of files) contents.set(file, await readFile(file, 'utf8'));
 
+  // Tests and maintenance scripts count as users of an export: a function the
+  // suite calls is not dead.
+  const outside = [];
+  for (const dir of ['test', 'scripts']) {
+    for (const file of await mjsFiles(path.join(base, dir)).catch(() => [])) {
+      outside.push(await readFile(file, 'utf8'));
+    }
+  }
+  const outsideText = outside.join('\n');
+
   // Graph of local imports
   const edges = new Map();
   for (const [file, text] of contents) {
@@ -101,6 +111,7 @@ export async function analyze(base = root) {
         if (other === file) continue;
         if (pattern.test(otherText)) { used = true; break; }
       }
+      if (!used && pattern.test(outsideText)) used = true;
       if (!used) deadExports.push(`${where}#${name}`);
     }
   }
@@ -116,15 +127,14 @@ async function main() {
   for (const cycle of report.cycles) failures.push(`import cycle: ${cycle.join(' -> ')}`);
   for (const edge of report.layering) failures.push(`core must not import an adapter: ${edge}`);
 
-  if (report.fsImporters.length > baseline.coreFsImporters) {
-    failures.push(
-      `core modules importing node:fs grew from ${baseline.coreFsImporters} to ${report.fsImporters.length}`
-    );
+  // Identity, not count: moving a file out and adding another must not pass.
+  const allowedFs = new Set(baseline.fsImporters);
+  const allowedStore = new Set(baseline.storeImporters);
+  for (const file of report.fsImporters) {
+    if (!allowedFs.has(file)) failures.push(`new core module importing node:fs: ${file}`);
   }
-  if (report.storeImporters.length > baseline.coreStoreImporters) {
-    failures.push(
-      `core modules importing store grew from ${baseline.coreStoreImporters} to ${report.storeImporters.length}`
-    );
+  for (const file of report.storeImporters) {
+    if (!allowedStore.has(file)) failures.push(`new core module importing store: ${file}`);
   }
   const known = new Set(baseline.deadExports);
   const fresh = report.deadExports.filter((entry) => !known.has(entry));
@@ -137,8 +147,8 @@ async function main() {
       `health: ${report.files} modules, ${report.cycles.length} cycle(s), ${report.layering.length} layering violation(s)`
     );
     console.log(
-      `health: core imports node:fs in ${report.fsImporters.length}/${baseline.coreFsImporters} allowed, ` +
-        `store in ${report.storeImporters.length}/${baseline.coreStoreImporters} allowed, ` +
+      `health: core imports node:fs in ${report.fsImporters.length} file(s), ` +
+        `store in ${report.storeImporters.length} file(s), ` +
         `dead exports ${report.deadExports.length} (${fresh.length} new)`
     );
   }

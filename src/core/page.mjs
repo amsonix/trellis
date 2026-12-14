@@ -1,4 +1,3 @@
-import { parseScope } from './util.mjs';
 import { UsageError } from './errors.mjs';
 
 // Pagination and card shapes were written three times (task list CLI, task list
@@ -69,11 +68,7 @@ export function parseLimit(value, { fallback = PAGE_LIMIT } = {}) {
   return limit;
 }
 
-/** Scope helpers used by the task card callers. */
+/** Children of one task, as the card's `children`/`openChildren` fields need. */
 export function childrenOf(tasks, id) {
   return tasks.filter((task) => task.parent === id);
-}
-
-export function scopeOf(task) {
-  return parseScope(task.scope);
 }

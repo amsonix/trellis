@@ -20,14 +20,12 @@ test('the module graph has no cycles and core does not depend on adapters', asyn
 test('boundary counts and dead exports stay at or below the recorded baseline', async () => {
   const baseline = JSON.parse(await readFile(path.join(root, 'scripts/health-baseline.json'), 'utf8'));
   const report = await analyze();
-  assert.ok(
-    report.fsImporters.length <= baseline.coreFsImporters,
-    `core node:fs importers grew to ${report.fsImporters.length}`
-  );
-  assert.ok(
-    report.storeImporters.length <= baseline.coreStoreImporters,
-    `core store importers grew to ${report.storeImporters.length}`
-  );
+  const allowedFs = new Set(baseline.fsImporters);
+  const allowedStore = new Set(baseline.storeImporters);
+  const newFs = report.fsImporters.filter((file) => !allowedFs.has(file));
+  const newStore = report.storeImporters.filter((file) => !allowedStore.has(file));
+  assert.deepEqual(newFs, [], `new core modules importing node:fs: ${newFs.join(', ')}`);
+  assert.deepEqual(newStore, [], `new core modules importing store: ${newStore.join(', ')}`);
   const known = new Set(baseline.deadExports);
   assert.deepEqual(
     report.deadExports.filter((entry) => !known.has(entry)),
