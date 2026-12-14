@@ -30,7 +30,7 @@ Scope: 只读分析，未修改仓库任何受版本控制的文件。
 
 | 历史缺陷 | 现状 | 证据 |
 |---|---|---|
-| SPEC/README 教 `task decide` | 已无 | `grep -rn "task decide" SPEC.md README.md skills/` → 空；仅 `CHANGELOG.md:167` 作为历史记载保留 |
+| SPEC/README 教 `task decide` | 已无 | `grep -rn "task decide" SPEC.md README.md skills/` → 空；仅 `CHANGELOG.md:178`（及 264/286/295 的历史版本说明）作为历史记载保留 |
 | HELP 只列 3/15 个 task 子命令 | 已修，且同源 | `src/cli.mjs:166-177` 单表，`HELP` 与"unknown subcommand"错误都从 `subcommandsOf()` 取：`task bogus` 报 `(list|show|derive|add|edit|claim|finish|ask|answer|report|report-save|report-show|reports|recover|cancel)` = 15 个 |
 | MCP 描述引用不存在的 `trellis_record_show` | 已存在 | `src/mcp/server.mjs:259` 定义；40 个工具、描述内互引 10 处，**0 处悬空** |
 | `task list` 人类输出崩溃（0.9.60 引入） | **v0.9.62 已修** | 0.9.61 上 `task list` → `error INTERNAL: Cannot read properties of undefined (reading 'join')`，exit 1（`src/cli.mjs:628` 的 printer 仍按 full row 取 `task.scope.join`）；`e51aee3` 加了 shape 守卫 |
@@ -130,7 +130,7 @@ $ node bin/trellis.mjs task list --dir "$D"
 T-002  todo         executor   side effect
 ```
 
-`CHANGELOG.md` 0.9.48 记着同一类 bug：「`trellis evidence show` 和 `trellis evidence derive` 跑的是 **task** 处理器……`evidence derive` 会顺手创建一个任务」。当时只修了 `evidence`，`src/cli.mjs:806` 和 `src/cli.mjs:853` 这两段是**同一 bug 的未修副本**（`853` 是第二份完全相同的 `task derive` 拷贝，同样不可达）。
+`CHANGELOG.md:173-176`（0.9.48）记着同一类 bug：「`trellis evidence show` 和 `trellis evidence derive` 跑的是 **task** 处理器……`evidence derive` 会顺手创建一个任务」。当时只修了 `evidence`，`src/cli.mjs:806` 和 `src/cli.mjs:853` 这两段是**同一 bug 的未修副本**（`853` 是第二份完全相同的 `task derive` 拷贝，同样不可达）。
 
 这也解释了为什么 `c3d6242`（"fix: P0 — remove self-contradictions between docs, CLI and MCP"）的 commit message 说"已移除"，实际只删了其中一份。
 
@@ -228,11 +228,32 @@ error RECORD_UNKNOWN: no record 'Q-001' in ...records.jsonl
 
 **MCP 的 schema 直接教 Agent 传 `Q-001`，传了必失败**——这是 03 号票据最典型的"描述指向不存在的形状"。
 
-同一命令的旗标必需性也互相矛盾：
+**`--follow-up` 的必需性在 HELP 内部自相矛盾**（注意方向：实现是「必需」，写错的是 `record resolve` 那一行）：
 
-- `src/cli.mjs:386`：`--follow-up required|none`（无方括号 ⇒ 读作必需）
-- `src/cli.mjs:364`（`record resolve`，同一个底层）：`[--follow-up required|none]`（有方括号 ⇒ 可选）
-- 代码：可选（`options['follow-up'] || null`），实测省略 `--follow-up` 只报 `RECORD_UNKNOWN`（参数校验已过）
+- 实现：`resolveRecord` 对 **decision** 记录强制要求 `--follow-up required|none`
+
+  ```text
+  $ node bin/trellis.mjs task answer R-001 --decision sqlite --by human:me --dir "$D"
+  error USAGE: resolving a decision needs --follow-up required|none
+  $ node bin/trellis.mjs record answer R-001 --resolution sqlite --by human:me --dir "$D"
+  error USAGE: resolving a decision needs --follow-up required|none
+  ```
+
+  对 **gap** 记录不要求，所以它是「按记录类型条件必需」。
+- `src/cli.mjs:386`（`task answer`）：`--follow-up required|none`（无方括号）= 必需，与实现一致。
+- `src/cli.mjs:364`（`record resolve`）：`[--follow-up required|none]`（有方括号）= 可选，**错**；而同一条 HELP 的描述文字又写着「decisions require a human and `--follow-up`」——同一行 HELP 自相打架，且与实现相反。
+
+### C7b（P2）`task answer` 成功时打印 `undefined`
+
+- `src/cli.mjs:1279`：`print: () => console.log(\`answered ${data.question.id}; ${data.task.id} is ${data.task.status}\`)`
+- 但 `src/core/project.mjs:1698` 返回的是 `task: { id: record.fromTask }`——**没有 `status`**
+
+```text
+$ node bin/trellis.mjs task answer R-001 --decision sqlite --follow-up none --by human:me --dir "$D"
+answered R-001; T-001 is undefined
+```
+
+与 0.9.61 的 `task list` 崩溃同一类：打印器假设了返回值没有的字段，只是这次 `undefined` 恰好能打印出来，所以既没崩、也没被测出来。
 
 ### C8（P2）退出码 `1` 存在但四处文档都没有
 
@@ -408,18 +429,23 @@ SPEC 是规范性文档，Agent 被教"see rule 20"这类引用（`SPEC.md:261`�
 
 **= 3 / 5**（词汇层满分把总分托住了；语义层与自洽层各扣到底）。
 
-### 扣分点（按可修复成本排序）
+### 扣分点（权重合计 2.00；5 − 2.00 = **3.0**）
 
-1. **−0.6** C1 `doc show` 不可达：删掉 `src/cli.mjs:806-846` 的两份 `task` 拷贝即可，但这是"文档教、代码错"的最坏形态。
-2. **−0.5** C2 `doc derive` 影子命令写盘：同类 bug 第二次复发，说明 0.9.48 的修复没有覆盖 `doc` 分支，且没有负向测试。
-3. **−0.4** C13/C14 SPEC §7 状态模型自相矛盾（`pending` 残留）：规范性文本不能自证。
-4. **−0.3** C9/C10 MCP 描述把 `blocked` 和"返回原状态"写成契约：Agent 会照着做，然后拿到 `TASK_STATE_LEGACY`。
-5. **−0.3** C11 README 漏 17/40 个 MCP 工具（含 `task_finish`）。
-6. **−0.2** C7 `task answer` ID 形状 `Q` vs `R` 三处不一致。
-7. **−0.15** C4/C5 `--help` 漏 `record` 整族与 10 个子命令；`record show/answer` 隐形。
-8. **−0.1** C3 `help task reports` 打印 `undefined`。
-9. **−0.1** C6 `help gate` 漏 `--reason`。
-10. **−0.05** C8 退出码 1 未文档化；C12 规则编号；C15 交引；skill 未提 `TRELLIS_MCP_WRITE`。
+| # | 权重 | 条目 | 一句理由 |
+|---|---|---|---|
+| 1 | −0.40 | **C1** `doc show` 不可达 | README/`--help`/`help doc show` 三处都教，三处都错，退出码 3 伪装成业务结论 |
+| 2 | −0.35 | **C2** `doc derive` 影子命令写盘 | 同类 bug 第二次复发，0.9.48 只修了 `evidence`，说明缺负向测试 |
+| 3 | −0.30 | **C13/C14** SPEC §7 状态模型自相矛盾 | 规范性文本不能自证；`pending` 5 处残留 |
+| 4 | −0.25 | **C9/C10** MCP 描述把 `blocked` / "返回原状态"写成契约 | Agent 照做会拿到 `TASK_STATE_LEGACY` |
+| 5 | −0.20 | **C11** README 漏 17/40 个 MCP 工具 | 含唯一收尾动作 `trellis_task_finish` |
+| 6 | −0.15 | **C7** `task answer` 的 ID 形状 `Q` vs `R` | 同文件互斥；MCP schema 教错必失败 |
+| 7 | −0.15 | **C4/C5** `--help` 漏 `record` 整族与 10 个子命令 | `record show/answer` 只活在 skill 里 |
+| 8 | −0.08 | **C3** `help task reports` 打印 `all` / `undefined` | 唯一被用来问"怎么用"的入口出错 |
+| 9 | −0.07 | **C6** `help gate` 漏必需旗标 `--reason` | 四面临 3 对 1 错，错的恰是查询入口 |
+| 10 | −0.03 | **C7b** `task answer` 打印 `undefined` | 与 `task list` 崩溃同源，只是没崩 |
+| 11 | −0.02 | **C8/C12/C15** 退出码 1 未文档化、规则编号、`see rule 20` 指错；skill 未提 `TRELLIS_MCP_WRITE` | 单条都轻，合起来是可检索性问题 |
+
+（权重是相对严重度的编辑判断，不是测量值；合计刻意取整到 2.00，以对上 3/5。）
 
 ### 为什么不是 2 分
 
@@ -469,6 +495,9 @@ node $H help gate | sed -n '3,4p'                  # 无 --reason
 node $H task ask T-001 --question "which db?" --by executor:e --dir "$D"   # asked R-001
 node $H task answer Q-001 --decision x --by human:me --dir "$D"            # RECORD_UNKNOWN
 grep -n "task answer <Q-NNN>\|task answer <R-NNN>" src/cli.mjs             # 282 与 386
+
+# C7b task answer 打印 undefined
+node $H task answer R-001 --decision sqlite --follow-up none --by human:me --dir "$D"
 
 # C11 MCP 清单
 node -e '

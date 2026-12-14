@@ -1,6 +1,7 @@
 # 05 — Agent 可用性
 
-Type: research · Status: done · 评估对象 `trellis 0.9.61/0.9.62` @ `2d3a1c0`
+Type: research · Status: done · 评估对象：HEAD `eb0d6d8`（release 0.9.62）+ 工作区
+改动（`src/cli.mjs` 有未提交修改，见文末「并发改动」）
 方法：只读分析 + 临时目录实测。下文每条结论后标 `[证据]`，可直接复跑。
 
 > **方法说明**：`research` skill 要求「起一个后台 agent 做调研」。本次是子 agent
@@ -132,7 +133,7 @@ next --role nonsense                       -> kind: waiting | reason: GATE_PENDI
 从没定义 `--role` 该传什么格式。Agent 顺着 L54 + L301 写 `executor:lane-1`
 （skill L192 恰好建议 `--by executor:lane-<id>`），必中。
 
-同一选项在另一个命令上却是宽松的：`src/cli.mjs:1160`
+同一选项在另一个命令上却是宽松的：`src/cli.mjs:1110`
 `task list --role EXECUTOR` 会 `toLowerCase()` 后匹配，返回 6 条。
 **同一个 `--role`，两个命令两套归一化。** `[证据]` 实测两命令。
 
@@ -174,7 +175,7 @@ $ trellis gate G5 --task T-001 --approve --by reviewer:r1
 `[证据]` 上述 5 条命令。重跑一次即复现：每次 `task add` 都需要**两次人工
 重批**（G3 的 approver 只有 `human`：`src/core/constants.mjs:49`）。
 skill 在 L250-252 有「stale gate 要重新审批」的通则，但**从未把它和「加任务」
-连起来**；`task add` 的成功输出（`added T-006: …`，`src/cli.mjs:1107`）
+连起来**；`task add` 的成功输出（`added T-006: …`，`src/cli.mjs:1064`）
 也不提一句。
 
 ### 2.4 严重：`doc check` 在 init 自己写的空模板上判 PASS
@@ -268,7 +269,7 @@ Agent 会误以为 G3 必被拒（或反之）。
 | `init --empty-tasks` | L24 用 | 无 | 有效 |
 | `help search` | — | — | `no help for 'search'; run trellis --help`，**exit 2** |
 
-`[证据]` 逐条实测；`src/cli.mjs:1272` 称 "question id"、
+`[证据]` 逐条实测；`src/cli.mjs:1222` 称 "question id"、
 `src/core/project.mjs:1691` 称 "record id"、help 称 `Q-NNN`、实际产出 `R-NNN`：
 **同一个 id 四个名字。**
 
@@ -279,7 +280,7 @@ $ trellis task answer R-001 --decision postgres --follow-up none --by human:alic
 answered R-001; T-001 is undefined          ← exit 0
 ```
 
-`[证据]` `src/cli.mjs:1279` 打印 `${data.task.status}`，而
+`[证据]` `src/cli.mjs:1229` 打印 `${data.task.status}`，而
 `answerTask`（`src/core/project.mjs:1698`）返回的 `task` 只有 `{ id: record.fromTask }`，
 **没有 `status`**。
 
@@ -302,9 +303,9 @@ answered R-001; T-001 is undefined          ← exit 0
 
 | 返回面 | 信号 | 位置 |
 |---|---|---|
-| CLI `task list` | `data.total` + `data.truncated` | **`data` 内**（`src/cli.mjs:1188-1195`） |
-| CLI `record list` | `meta.total` + `meta.truncated` + 人读 `(N of M; …)` | **`meta` 内**（`src/cli.mjs:959,963`） |
-| CLI `search` | **无** | 裸数组；默认 `--limit 10`（`src/cli.mjs:760`） |
+| CLI `task list` | `data.total` + `data.truncated` | **`data` 内**（`src/cli.mjs:1145-1154`） |
+| CLI `record list` | `meta.total` + `meta.truncated` + 人读 `(N of M; …)` | **`meta` 内**（`src/cli.mjs:916,920`） |
+| CLI `search` | **无** | 裸数组；默认 `--limit 10`（`src/cli.mjs:767`） |
 | CLI `next --limit` | **无** | `src/core/project.mjs:439-441` 直接 `slice` |
 | CLI `status` → `gaps` | **无** | 硬截 20（`src/core/project.mjs:898`） |
 | CLI `ALREADY_INITIALIZED` 的 `entries` | **无** | 硬截 10（`src/core/project.mjs:103`） |
@@ -323,7 +324,7 @@ answered R-001; T-001 is undefined          ← exit 0
 3. **`status` 的 `gaps` 截 20 且不标记** —— 而 skill L53 把 `status` 列为
    开工前必读。人读模式无影响（`trellis report` 有全量），但机器读会被骗。
 4. CLI 与 MCP 各写一遍的判据在源码里都能看到
-   （`src/cli.mjs:1161-1162` 与 `src/mcp/server.mjs:139-147` 是同一段逻辑的
+   （`src/cli.mjs:1146-1154` 与 `src/mcp/server.mjs:139-147` 是同一段逻辑的
    两份实现，注释都写了「不要让人把一页当全量」）。
 
 ---
@@ -341,7 +342,7 @@ CLI 四级退出码实测：
 | 状态不允许 `task finish` 无 disposition | **3** | `TASK_DISPOSITION_REQUIRED` |
 | 非 git 目录 `guard commit --staged` | **4** | `UNAVAILABLE` |
 
-`[证据]` 四条命令；`src/cli.mjs:1697,1733`；`src/core/errors.mjs:11-30`
+`[证据]` 四条命令；`src/cli.mjs:1654,1690`；`src/core/errors.mjs:11-30`
 （`UsageError`→2、`RefusedError`→3、`UnavailableError`→4）。
 skill L295-296 的退出码表与实测**完全一致** —— 这是全篇最扎实的一处。
 
@@ -364,7 +365,7 @@ return ok(id, { content: [{ type: 'text', text: message }], isError: true });
 `[证据]` `/tmp/qa05/mcp-probe.mjs`（21 个工具，stdio JSON-RPC 实测）。
 顺带确认 skill L105-107 的说法成立：MCP 没有 gate 审批工具，符合设计。
 
-`[证据]` 另有 `src/cli.mjs:1734-1736`：人读模式下，只有 `details.checks`
+`[证据]` 另有 `src/cli.mjs:1691-1693`：人读模式下，只有 `details.checks`
 会被打印；其余 `details` 一律不显示。所以随便在 `details` 里塞 `fix:` 字段
 是**不会**被看到的 —— 想加下一步指引，必须改 `errors.mjs` 的渲染。
 
@@ -376,16 +377,16 @@ return ok(id, { content: [{ type: 'text', text: message }], isError: true });
 |---|---|---|---|
 | 1 | **`next --role <任意带冒号/大小写/拼错的值>` 静默返回 `waiting`，skill 因此叫停 Agent** | `src/core/tasks.mjs:443`；实测 5 条命令 | **S**：`--role` 走 `parseActor` 或白名单校验，非法值抛 `USAGE`；顺手 `toLowerCase` 对齐 `task list` |
 | 2 | **`next --context` 被 CLI 丢弃** | `src/cli.mjs:741` 少传 `context` | **XS**：加 `context: Boolean(options.context)` |
-| 3 | **`task add` 静默把 G3/G4 置 stale，每次加任务要两次人工重批** | 实测闭环；`task add` 输出 `src/cli.mjs:1107` | **S**：`task add` 成功后若 stale，输出一行 `warn: G3/G4 are now stale; re-approve before review` |
+| 3 | **`task add` 静默把 G3/G4 置 stale，每次加任务要两次人工重批** | 实测闭环；`task add` 输出 `src/cli.mjs:1064` | **S**：`task add` 成功后若 stale，输出一行 `warn: G3/G4 are now stale; re-approve before review` |
 | 4 | **`doc check` 对 8/9 个空模板判 PASS，而 skill 把它当验收信号** | 实测 9 条；`src/core/artifacts.mjs:289-331` | **M**：加「模板占位符未替换」检测；或 skill L30 改成「人读」，别给 Agent 假信号 |
 | 5 | **82% 的状态类错误不给下一步；可照抄的仅 6 条** | 338 处全量统计（§1） | **M**：`errors.mjs` 加 `hint` 字段 + 渲染；先补 `TASK_UNKNOWN`/`EVIDENCE_REQUIRED`/`GATE_APPROVER`/`ALREADY_INITIALIZED` 四条 |
-| 6 | **`task finish --run` 失败后，executor 永久无法 finish 且不知原因** | 实测全序列；文案在 `src/core/evidence.mjs:394` | **S**：`EVIDENCE_REQUIRED` 文案补 `trellis evidence retract <id> --by reviewer:<name> --reason …` |
-| 7 | **`search` 默认截 10 且无 `total`** | `src/cli.mjs:760`；实测 `{"data":[]}` | **XS**：`data` 改 `{hits,total,truncated}`（会破坏兼容，需 changelog） |
-| 8 | **分页信号两套位置（`data` vs `meta`）** | `src/cli.mjs:959` vs `1188-1195` | **XS**：统一到 `meta` |
+| 6 | **`task finish --run` 失败后，executor 永久无法 finish 且不知原因** | 实测全序列；文案在 `src/core/evidence.mjs:395` | **S**：`EVIDENCE_REQUIRED` 文案补 `trellis evidence retract <id> --by reviewer:<name> --reason …` |
+| 7 | **`search` 默认截 10 且无 `total`** | `src/cli.mjs:767`；实测 `{"data":[]}` | **XS**：`data` 改 `{hits,total,truncated}`（会破坏兼容，需 changelog） |
+| 8 | **分页信号两套位置（`data` vs `meta`）** | `src/cli.mjs:916` vs `1145-1154` | **XS**：统一到 `meta` |
 | 9 | **`status.gaps` 静默截 20** | `src/core/project.mjs:898` | **XS**：加 `gapsTotal` |
-| 10 | **`task answer` 成功输出打印 `undefined`** | `src/cli.mjs:1279` + `src/core/project.mjs:1698` | **XS**：返回补 `status` 或改打印 |
+| 10 | **`task answer` 成功输出打印 `undefined`** | `src/cli.mjs:1229` + `src/core/project.mjs:1698` | **XS**：返回补 `status` 或改打印 |
 | 11 | **MCP 丢掉 `code` 结构与 `details`，退出码三分消失** | `src/mcp/server.mjs:684-687` | **S**：`content` 里同时回结构化 `{code,details}`；保留 `isError` |
-| 12 | **同一个 id 四种叫法（`Q-NNN`/`R-NNN`/question id/record id）** | help 实测 vs `src/cli.mjs:1272` vs `src/core/project.mjs:1691` | **XS**：统一 `R-NNN` |
+| 12 | **同一个 id 四种叫法（`Q-NNN`/`R-NNN`/question id/record id）** | help 实测 vs `src/cli.mjs:1222` vs `src/core/project.mjs:1691` | **XS**：统一 `R-NNN` |
 | 13 | **`plan coverage --strict` 与 G3 判定口径不一致** | 实测 exit 3 后 G3 通过；`src/core/gates.mjs:252-266` | **S**：`--strict` 按 gate 同一口径输出，或注明「strict 比 gate 严」 |
 | 14 | **`help search` 不存在（exit 2）** | 实测；`src/cli.mjs` HELP 表缺 `search` | **XS**：补一行 |
 
@@ -423,7 +424,56 @@ return ok(id, { content: [{ type: 'text', text: message }], isError: true });
 
 ---
 
-## 附录：错误码全表
+## 附录 A：最小复现（全部实测于 `/tmp`，不改仓库）
+
+```bash
+T="node /Users/micoshowtime/Documents/trellis/bin/trellis.mjs"
+rm -rf /tmp/v && $T init /tmp/v --name v --empty-tasks && cd /tmp/v
+
+# §2.4 doc check 对空模板判 PASS（8/9）
+for id in PROJECT RESEARCH ARCHITECTURE ROADMAP TASKS VERIFICATION \
+          OPERATIONS GLOSSARY INVARIANTS; do $T doc check $id; done
+
+# §2.1 / §2.2 role 格式与 --context（注意：必须在下面的 stale 测试之前跑，
+# 否则 stale 会先一步把 kind 变成 "gate" 而掩盖本现象）
+$T gate G0 --approve --by human:a
+$T gate G1 --waive   --by human:a --reason x
+$T gate G2 --approve --by architect:a
+$T task add --title t1 --scope src/a --acceptance a --verification v --by coordinator:a
+$T gate G3 --approve --by human:a
+$T gate G4 --approve --by coordinator:a
+$T next --batch 2 --role executor --context --json | grep '"read"'   # 无输出：字段不存在
+$T next --role executor    --json | grep -o '"kind": "[a-z]*"' | head -1   # "tasks"
+$T next --role executor:me --json | grep -o '"kind": "[a-z]*"' | head -1   # "waiting"，无报错
+$T next --role nonsense    --json | grep -o '"kind": "[a-z]*"' | head -1   # "waiting"，无报错
+
+# §2.3 再各加一条任务 → 两个 gate 变 stale（每次加都复现）
+$T check --json | grep -c GATE_STALE         # 0
+$T task add --title t2 --scope src/b --acceptance a --verification v --by coordinator:a
+$T check --json | grep -c GATE_STALE         # 2
+$T gate G5 --task T-001 --approve --by reviewer:r1   # 被 stale 拦住
+```
+
+## 附录 B：错误码全表
 
 `/tmp/qa05/code-table.tsv`（86 行，列 `T2 / T1 / 出现次数 / code / 首条消息`）。
 生成：`node /tmp/qa05/extract.mjs && node /tmp/qa05/classify2.mjs`。
+
+## 附录 C：并发改动（重要）
+
+评估期间仓库被**并发修改**：HEAD 从 `0.9.61` 变为 `eb0d6d8 chore: release
+0.9.62`（10:30），随后 `src/cli.mjs` 在 10:41 被继续编辑
+（`git status` 显示 `M src/cli.mjs`，-56/+6 行，删除了重复的
+`task derive` 代码块）。
+
+因此：
+
+- 本报告的**行号已于 10:45 重新对齐到当前工作区**（上一版行号整体偏大
+  43–50 行，已全部更正）。
+- §2.1 / §2.2 / §2.3 / §2.4 / §3 / §5 的**行为结论已在当前工作区重跑确认**
+  （复现见附录 A），不是旧版本结论。
+- 任何后续对 `cli.mjs` 的编辑都会让行号再漂。**引用时请以 code + 消息文本
+  为准，行号只作定位辅助。**
+
+这不是本票据的评价对象，但会直接影响其他票据：若两份评估基于不同 commit，
+结论会不可比。建议 `map.md` 里固定一个 `baseline commit` 字段。
