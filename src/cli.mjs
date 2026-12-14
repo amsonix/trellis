@@ -280,7 +280,7 @@ Usage:
 trellis task show <T-NNN> [dir] [--context] [--json]
 trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis task ask <T-NNN> --question <text> --by <role>:<name> [--dir <dir>]
-  trellis task answer <Q-NNN> --decision <text> --by human:<name>
+  trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>
   trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
   trellis task cancel <T-NNN> --by human:<name> --reason <text>
   trellis task finish <T-NNN> --run <command> [--report <text> | --report-file <path>] (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>

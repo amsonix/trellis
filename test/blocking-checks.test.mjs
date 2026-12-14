@@ -253,12 +253,12 @@ test('TASK_NOT_READY_FOR_REVIEW and TASK_NOT_DONE fire at the task gates', async
     await assert.rejects(
       () => approveGate(dir, 'G5', { taskId: 'T-001', by: 'reviewer:rita' }),
       (error) => error.code === 'GATE_BLOCKED'
-        && error.details.checks.some((check) => check.code === 'TASK_NOT_READY_FOR_REVIEW')
+        && error.details.checks.some((check) => check.code === 'TASK_NOT_READY_FOR_REVIEW' && check.severity === 'fail')
     );
     await assert.rejects(
       () => approveGate(dir, 'G6', { by: 'verifier:vic' }),
       (error) => error.code === 'GATE_BLOCKED'
-        && error.details.checks.some((check) => check.code === 'TASK_NOT_DONE')
+        && error.details.checks.some((check) => check.code === 'TASK_NOT_DONE' && check.severity === 'fail')
     );
   } finally {
     await cleanup(dir);
@@ -539,6 +539,140 @@ test('a child scope outside its parent is refused', async () => {
       }),
       (error) => error.code === 'TASK_PARENT_SCOPE'
     );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+// Pinning round 2: the ten checks still GREEN after the D round.
+const PARENT = (row) => {
+  const cells = row.split('|').map((cell) => cell.trim());
+  return cells.length - 3;
+};
+const lastIndex = (row) => row.split('|').length - 2;
+
+function withCells(row, changes) {
+  const cells = row.split('|').map((cell) => cell.trim());
+  for (const [index, value] of Object.entries(changes)) cells[Number(index)] = value;
+  return cells.join(' | ');
+}
+
+test('parent-chain check codes block', async () => {
+  // self
+  let dir = await makeProject('generic');
+  try {
+    await withBoardEdit(dir, (text) => {
+      const row = text.split('\n').find((line) => line.startsWith('| T-001'));
+      return text.replace(row, withCells(row, { [PARENT(row)]: 'T-001' }));
+    });
+    assertPinned(await checksFor(dir), 'TASK_PARENT_SELF');
+  } finally {
+    await cleanup(dir);
+  }
+
+  // unknown
+  dir = await makeProject('generic');
+  try {
+    await withBoardEdit(dir, (text) => {
+      const row = text.split('\n').find((line) => line.startsWith('| T-001'));
+      return text.replace(row, withCells(row, { [PARENT(row)]: 'T-999' }));
+    });
+    assertPinned(await checksFor(dir), 'TASK_PARENT_UNKNOWN');
+  } finally {
+    await cleanup(dir);
+  }
+
+  // closed parent: T-002 is done and T-001 points at it
+  dir = await makeProject('generic');
+  try {
+    await withBoardEdit(dir, (text) => {
+      const row = text.split('\n').find((line) => line.startsWith('| T-001'));
+      const cells = row.split('|').map((cell) => cell.trim());
+      const done = [...cells];
+      done[1] = 'T-002';
+      done[cells.length - 6] = 'done';
+      done[PARENT(row)] = '-';
+      const child = withCells(row, { [PARENT(row)]: 'T-002' });
+      return text.replace(row, `${child}\n${done.join(' | ')}`);
+    });
+    assertPinned(await checksFor(dir), 'TASK_PARENT_CLOSED');
+  } finally {
+    await cleanup(dir);
+  }
+
+  // scope outside the parent
+  dir = await makeProject('generic');
+  try {
+    await withBoardEdit(dir, (text) => {
+      const row = text.split('\n').find((line) => line.startsWith('| T-001'));
+      const child = withCells(row, { 1: 'T-002', 5: 'scripts/outside', [PARENT(row)]: 'T-001' });
+      const cells = row.split('|').map((cell) => cell.trim());
+      cells[1] = 'T-002';
+      return text.replace(row, `${row}\n${child}`);
+    });
+    assertPinned(await checksFor(dir), 'TASK_PARENT_SCOPE');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('a parent chain deeper than two blocks, and an unknown task at G5 blocks', async () => {
+  let dir = await makeProject('generic');
+  try {
+    await withBoardEdit(dir, (text) => {
+      const row = text.split('\n').find((line) => line.startsWith('| T-001'));
+      const cells = row.split('|').map((cell) => cell.trim());
+      const parent = PARENT(row);
+      const rows = [row];
+      for (const [id, chainParent] of [['T-002', 'T-001'], ['T-003', 'T-002'], ['T-004', 'T-003']]) {
+        const next = [...cells];
+        next[1] = id;
+        next[parent] = chainParent;
+        rows.push(next.join(' | '));
+      }
+      return text.replace(row, rows.join('\n'));
+    });
+    assertPinned(await checksFor(dir), 'TASK_PARENT_DEPTH');
+  } finally {
+    await cleanup(dir);
+  }
+
+  dir = await makeProject('generic');
+  try {
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann'],
+      ['G3', 'human:alice'], ['G4', 'coordinator:kim']
+    ]) await approveGate(dir, gate, { by });
+    const { gateChecks } = await import('../src/core/gates.mjs');
+    const { loadState } = await import('../src/core/store.mjs');
+    const { parseTasks } = await import('../src/core/tasks.mjs');
+    const { getProfile } = await import('../src/core/profiles.mjs');
+    const state = await loadState(dir);
+    const checks = await gateChecks(dir, 'G5', {
+      profile: getProfile('generic'), state, tasks: (await parseTasks(dir)).tasks, taskId: 'T-999'
+    });
+    assertPinned(checks, 'TASK_UNKNOWN');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('ARTIFACT_UNKNOWN blocks and a stat error on the lock blocks', async () => {
+  let dir = await makeProject('generic');
+  try {
+    const checks = await checkArtifact(dir, 'NOPE', getProfile('generic'));
+    assertPinned(checks, 'ARTIFACT_UNKNOWN');
+  } finally {
+    await cleanup(dir);
+  }
+
+  dir = await makeProject('generic');
+  try {
+    const { symlink } = await import('node:fs/promises');
+    const { doctor } = await import('../src/core/doctor.mjs');
+    await symlink('.lock', path.join(dir, '.trellis/.lock')).catch(() => {});
+    const result = await doctor(dir);
+    assertPinned(result.checks, 'LOCK_UNREADABLE');
   } finally {
     await cleanup(dir);
   }

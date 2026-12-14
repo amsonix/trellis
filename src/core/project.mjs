@@ -1718,7 +1718,15 @@ export async function answerTask(root, questionId, { decision, by, followUp = nu
   if (!by) throw new UsageError('task answer needs --by human:<name>');
   const { resolveRecord } = await import('./records.mjs');
   const record = await resolveRecord(root, questionId, { resolution: decision, by, followUp });
-  return { question: { ...record, question: record.text, answer: record.resolution }, record, task: { id: record.fromTask } };
+  // The human output prints the task status; it read a field this return did
+  // not carry, so the line said 'T-001 is undefined'.
+  const { tasks } = await parseTasks(root);
+  const task = tasks.find((item) => item.id === record.fromTask);
+  return {
+    question: { ...record, question: record.text, answer: record.resolution },
+    record,
+    task: { id: record.fromTask, status: task?.status ?? null }
+  };
 }
 
 export async function reportTask(root, taskId, { state: newStatus, note = null, reason = null, by, dryRun = false } = {}) {

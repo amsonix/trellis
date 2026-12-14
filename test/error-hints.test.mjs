@@ -67,3 +67,15 @@ test('every refusal code in src has a hint', async () => {
   const missing = [...codes].filter((code) => !HINTS[code]);
   assert.deepEqual(missing, [], `refusal codes without a hint: ${missing.join(', ')}`);
 });
+
+test('every hint names a trellis command and a known family', async () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const source = await readFile(path.join(root, 'src/cli.mjs'), 'utf8');
+  const families = new Set([...source.matchAll(/^\s{2}'?([a-z]+)(?::[a-z-]+)?'?:\s*\[/gm)].map((m) => m[1]));
+  for (const [code, hint] of Object.entries(HINTS)) {
+    const text = typeof hint === 'function' ? hint({ gate: 'G2' }) : hint;
+    const command = [...text.matchAll(/`(trellis ([a-z]+)[^`]*)`/g)][0];
+    assert.ok(command, `${code} hint names no trellis command: ${text}`);
+    assert.ok(families.has(command[2]), `${code} hint names unknown family '${command[2]}': ${text}`);
+  }
+});

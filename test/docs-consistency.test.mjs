@@ -61,3 +61,8 @@ test('the HELP table has no duplicate keys', async () => {
   const duplicates = keys.filter((key) => (seen.has(key) ? true : (seen.add(key), false)));
   assert.deepEqual(duplicates, [], `duplicate HELP keys: ${duplicates.join(', ')}`);
 });
+
+test('no usage string still teaches the retired Q-NNN form', async () => {
+  const source = await readFile(path.join(root, 'src/cli.mjs'), 'utf8');
+  assert.ok(!source.includes('<Q-NNN>'), 'usage still mentions <Q-NNN>');
+});

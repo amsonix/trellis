@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Hints: all 84 now contain a runnable `trellis ...` command (27 were only a
+  flag or a path); the `ADR_STATUS_MISSING` hint now names the real fix.
+  A test requires each hint to name a known command family.
+- The ten remaining blocking checks have severity-asserting fixtures, including
+  `LOCK_UNREADABLE` (a symlink loop makes `stat` fail with ELOOP) and the five
+  parent-chain codes. `LOCK_UNREADABLE` and `TASK_PARENT_SELF` now mutate RED.
+- `task answer` printed `T-001 is undefined` (the return lacked `task.status`);
+  the CLI usage for `task answer` still said `<Q-NNN>`.
+- 391 `node:test` cases.
+
 ## [0.9.80] - 2026-12-15
 
 ### Changed

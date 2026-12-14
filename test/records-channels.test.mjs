@@ -60,3 +60,17 @@ test('task show uses the wide channel and status prints the real open count', as
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('task answer prints the task status, not undefined', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-chan-'));
+  try {
+    await ready(dir);
+    await claimTask(dir, 'T-001', { by: 'executor:w1' });
+    await cli(dir, ['task', 'ask', 'T-001', '--question', 'which way?', '--by', 'executor:w1']);
+    const out = await cli(dir, ['task', 'answer', 'R-001', '--decision', 'this way', '--follow-up', 'none', '--by', 'human:alice']);
+    assert.match(out, /answered R-001; T-001 is in_progress/);
+    assert.ok(!out.includes('undefined'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
