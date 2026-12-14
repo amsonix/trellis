@@ -317,8 +317,10 @@ export async function retractEvidence(root, evidenceId, { by, reason }) {
   });
 }
 
-export async function verifyTaskEvidence(root, taskId) {
-  const head = await headCommit(root);
+export async function verifyTaskEvidence(root, taskId, { head: headOverride = null } = {}) {
+  // `report` verifies every done task; without an override each one spawned a
+  // `git rev-parse` (1,038 calls on a real board, 4.2 s).
+  const head = headOverride ?? (await headCommit(root));
   const all = (await listEvidence(root, taskId)).filter((item) => !item.retracted);
   // Evidence made against another commit describes a tree that no longer
   // exists. It stays in the ledger, but it neither proves nor blocks the

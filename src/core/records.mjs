@@ -174,17 +174,20 @@ export async function recordSummary(root) {
   };
 }
 
-export async function recordRefsForTask(root, taskId, { limit = 3 } = {}) {
-  const records = (await listRecords(root)).filter((record) => namesTask(record, taskId));
-  const open = records
+export async function recordRefsForTask(root, taskId, { limit = 3, records = null } = {}) {
+  // Callers that need refs for many tasks pass the ledger in once: reading
+  // records.jsonl per ready task made `next` O(ready × records).
+  const all = records ?? (await listRecords(root));
+  const matched = all.filter((record) => namesTask(record, taskId));
+  const open = matched
     .filter((record) => record.status === 'open')
     .slice(0, limit)
     .map((record) => ({ id: record.id, kind: record.kind, text: record.text, status: record.status }));
-  const conclusions = records
+  const conclusions = matched
     .filter((record) => record.status === 'resolved')
     .slice(0, limit)
     .map((record) => ({ id: record.id, text: record.text, resolution: record.resolution }));
-  return { open, conclusions, openTotal: records.filter((record) => record.status === 'open').length };
+  return { open, conclusions, openTotal: matched.filter((record) => record.status === 'open').length };
 }
 
 export async function getRecord(root, id) {

@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `next --context` was parsed and never forwarded, so the documented read set
+  (`read`, `stage`, `gate`) was always undefined. The skill's batch contract
+  depended on it.
+- `next --role executor:name` selected nothing: the flag was compared literally
+  against `task.role`. The role half is now used, which is the form agents type.
+- `next` read `records.jsonl` once per ready task; it now reads once per call.
+  On a 1,400-task board in execution that was 154 MB of reads per call.
+- `report` ran one `git rev-parse` per done task (1,038 calls, 4.2 s on a real
+  board). The head commit is resolved once and passed down.
+- 325 `node:test` cases.
+
 ## [0.9.63] - 2026-12-14
 
 ### Fixed

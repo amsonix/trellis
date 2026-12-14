@@ -23,6 +23,7 @@ import {
 } from './gates.mjs';
 import { addEvidence, verifyTaskEvidence, requirePassingEvidence, listEvidence } from './evidence.mjs';
 import { acquireLease, releaseLease, leaseStatus, leaseConflicts } from './lease.mjs';
+import { headCommit } from './git.mjs';
 import { milestoneProgress as computeMilestoneProgress } from './milestones.mjs';
 import { coverageFor, sourceMap } from './coverage.mjs';
 import { addRecord, listRecords, recordSummary, resolveRecord, recordRefsForTask } from './records.mjs';
@@ -509,8 +510,9 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
     if (ready.length > 0) {
       // A task's own conclusions travel with it: the agent should not need a
       // second call to learn what was already decided about this work.
+      const ledger = await listRecords(root);
       const recordRefs = new Map();
-      for (const task of ready) recordRefs.set(task.id, await recordRefsForTask(root, task.id));
+      for (const task of ready) recordRefs.set(task.id, await recordRefsForTask(root, task.id, { records: ledger }));
       return {
         kind: 'tasks',
         source: 'ready',
@@ -855,8 +857,9 @@ export async function projectReport(root) {
       action: `trellis record resolve ${record.id} --resolution "..." --by human:<name>`
     });
   }
+  const reportHead = await headCommit(root);
   for (const task of tasks.filter((item) => item.status === 'done')) {
-    const checks = await verifyTaskEvidence(root, task.id);
+    const checks = await verifyTaskEvidence(root, task.id, { head: reportHead });
     const failing = checks.filter((check) => check.severity === 'fail');
     if (failing.length > 0) {
       gaps.push({

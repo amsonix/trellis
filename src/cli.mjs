@@ -738,7 +738,13 @@ async function dispatch(args) {
     if (!['priority', 'unblock', 'oldest'].includes(strategy)) {
       throw new UsageError('--strategy must be priority, unblock or oldest');
     }
-    const data = await nextAction(dirOf(args), options.role || null, { limit, batch, strategy });
+    // `--role` accepts the actor form agents already type (`executor:name`);
+    // only the role half selects tasks. `--context` was parsed and never
+    // forwarded, so the documented read set was always undefined.
+    const role = options.role ? String(options.role).split(':')[0] : null;
+    const data = await nextAction(dirOf(args), role, {
+      limit, batch, strategy, context: Boolean(options.context)
+    });
     return { data, exitCode: 0, print: () => printNext(data) };
   }
 

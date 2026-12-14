@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { claimTask } from '../src/core/mutations.mjs';
 import { addRecord } from '../src/core/records.mjs';
 import { saveTaskReport } from '../src/core/reports.mjs';
+import { approveGate } from '../src/core/gates.mjs';
 import { finishTask } from '../src/core/mutations.mjs';
 import { cleanup, makeProject } from './helpers.mjs';
 
@@ -99,6 +100,35 @@ test('task finish --report archives the report in the same call', async () => {
     assert.match(done.stdout, /report RP-001/);
     const shown = await run(dir, ['task', 'show', 'T-001', '--json', '--dir', dir]);
     assert.equal(JSON.parse(shown.stdout).data.reports.count, 1);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('next --context returns the read set and --role accepts an actor form', async () => {
+  const dir = await makeProject('generic');
+  try {
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann'],
+      ['G3', 'human:alice'], ['G4', 'coordinator:kim']
+    ]) await approveGate(dir, gate, { by });
+
+    // The CLI parsed --context but never forwarded it, so the documented read
+    // set was always undefined.
+    const withContext = JSON.parse(
+      (await execFileAsync(process.execPath, [bin, 'next', '--context', '--json', '--dir', dir])).stdout
+    ).data;
+    assert.ok(Array.isArray(withContext.read), JSON.stringify(Object.keys(withContext)));
+    assert.ok(withContext.read.some((item) => item.endsWith('TASKS.md')));
+
+    // Agents write --role executor:name; only the role half may select tasks.
+    for (const role of ['executor', 'executor:someone']) {
+      const picked = JSON.parse(
+        (await execFileAsync(process.execPath, [bin, 'next', '--role', role, '--json', '--dir', dir])).stdout
+      ).data;
+      assert.equal(picked.kind, 'tasks', role);
+      assert.ok(picked.tasks.length > 0, role);
+    }
   } finally {
     await cleanup(dir);
   }
