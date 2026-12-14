@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `scripts/coverage-gate.mjs` enforces per-module floors, not just one
+  all-files number: named floors for `cli.mjs`, `project.mjs`, `text.mjs`,
+  `docs.mjs`, `records.mjs`, and a default floor for every other module. The
+  audit found `cli.mjs` at 36-44% branches while every recent P0 lived in it;
+  the all-files figure hid that.
+- `mcp/server.mjs` and `a2a/server.mjs` are exempt with a stated reason: their
+  work happens in a spawned process, so V8 measures only the import. They are
+  covered by the stdio tests.
+- 354 `node:test` cases; the gate itself has tests.
+
 ## [0.9.66] - 2026-12-14
 
 ### Added
