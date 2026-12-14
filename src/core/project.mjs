@@ -428,7 +428,7 @@ function stopReason(result) {
 }
 
 async function nextFrom(root, state, tasks, checks, role = null, { limit = null, batch = null, strategy = 'priority', context = false, changes = null } = {}) {
-  const result = await computeNext(root, state, tasks, checks, role, changes);
+  const result = await computeNext(root, state, tasks, checks, role, changes, limit);
   if (result.kind === 'tasks' && result.source === 'ready' && Number.isInteger(batch) && batch > 0) {
     const skip = new Set((result.excluded ?? []).map((item) => item.id));
     result.tasks = selectTaskBatch(tasks, role, { batch, strategy, excludeIds: skip });
@@ -467,7 +467,7 @@ async function nextFrom(root, state, tasks, checks, role = null, { limit = null,
   return { ...result, needsUser, reason: needsUser ? stopReason(result) : null };
 }
 
-async function computeNext(root, state, tasks, checks, role = null, changes = null) {
+async function computeNext(root, state, tasks, checks, role = null, changes = null, limit = null) {
   const invalid = tasks.filter((task) => task.statusValid === false || task.priorityValid === false);
   if (invalid.length > 0) {
     return {
@@ -510,13 +510,16 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
     if (ready.length > 0) {
       // A task's own conclusions travel with it: the agent should not need a
       // second call to learn what was already decided about this work.
+      const shown = ready.slice(0, limit ?? NEXT_TASK_CAP);
       const ledger = await listRecords(root);
       const recordRefs = new Map();
-      for (const task of ready) recordRefs.set(task.id, await recordRefsForTask(root, task.id, { records: ledger }));
+      for (const task of shown) recordRefs.set(task.id, await recordRefsForTask(root, task.id, { records: ledger }));
       return {
         kind: 'tasks',
         source: 'ready',
-        tasks: ready.map((task) => ({
+        tasksTotal: ready.length,
+        truncated: shown.length < ready.length,
+        tasks: shown.map((task) => ({
           id: task.id,
           title: task.title,
           role: task.role,
@@ -538,9 +541,12 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
     }
     const active = tasks.filter((task) => task.status === 'in_progress' && (!role || task.role === role));
     if (active.length > 0) {
+      const activeShown = active.slice(0, limit ?? NEXT_TASK_CAP);
       return {
         kind: 'tasks',
-        tasks: active.map((task) => ({
+        tasksTotal: active.length,
+        truncated: activeShown.length < active.length,
+        tasks: activeShown.map((task) => ({
           id: task.id,
           title: task.title,
           role: task.role,
@@ -685,8 +691,9 @@ export async function projectStatus(root) {
     taskGates: taskGateCounts(state.taskGates),
     tasks: taskCounts(tasks),
     checks: { summary: checksResult.summary, blocking: checksResult.checks.filter((check) => hasBlocking([check])) },
-    attention,
+    attention: attention.slice(0, ATTENTION_CAP),
     attentionTotal: attention.length,
+    attentionTruncated: attention.length > ATTENTION_CAP,
     health,
     leases,
     next
@@ -702,6 +709,10 @@ export async function nextAction(root, role = null, { limit = null, batch = null
 }
 
 const STRATEGIES = ['priority', 'unblock', 'oldest'];
+
+// Every read command answers within a budget: a caller that needs more asks.
+const NEXT_TASK_CAP = 10;
+const ATTENTION_CAP = 50;
 
 function unblockCounts(tasks) {
   const counts = new Map();

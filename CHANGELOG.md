@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Read commands now answer inside a payload budget. `next` returns at most 10
+  tasks (`tasksTotal` / `truncated` say what was cut; `--limit` raises it) and
+  `status` returns at most 50 attention items (`attentionTotal`,
+  `attentionTruncated`). On a 1,400-task board with 200 open records, `status
+  --json` was 1.39 MB and `next` 905 KB; both are now under 100 KB and 60 KB.
+- A test builds that board and asserts the budget, so the numbers cannot creep
+  back unnoticed.
+- 356 `node:test` cases.
+
 ## [0.9.68] - 2026-12-14
 
 ### Changed
