@@ -65,6 +65,22 @@
 
 **没有回归**：无 `fail→warn` 降级，无错误码删除（两版均 84 个），5 个读命令的 JSON 逐字段一致。
 
+## 四之二、整改执行结果（0.9.74–0.9.80，全部完成）
+
+| # | 项 | 结果 | 版本 |
+|---|---|---|---|
+| A | 修 `check:negatives --run` | 副本内运行时降级、不碰仓库、识别全部 58 码与三元站点 | 0.9.74 |
+| B | `next` in_progress 记录通道 / `task show` 宽通道 / `status` 读 health.records | 认领后结论不再消失 | 0.9.75 |
+| C | 载荷预算（真实尺寸） | status 122,723→**31,976 B**，next 35,597→12,162 B；fixture 改 3,213 B 行宽 | 0.9.76 |
+| D | 38 个"只命名"→"钉住" | 37/38 断言严重级；`SECTION_EMPTY`、`TASK_ACCEPTANCE_EMPTY` 突变由 GREEN 变 RED | 0.9.80 |
+| E | `--limit` 非法值回 USAGE；hint 读 details | `TASK_BEFORE_PLAN` 现从 `details.gate` 取 G2 | 0.9.77 |
+| F | hint 补 8 缺、删 8 死、修 ALREADY_INITIALIZED | 84 条 hint 对应 84 个拒绝码；测试强制每个拒绝码有 hint | 0.9.77 |
+| G | SPEC/README/HELP 语义同步 | 补 `next` 上限/`tasksTotal`/`truncated`；删 pending 教学；重复 HELP 键由测试卡住 | 0.9.77 |
+| H | health 棘轮钉身份 | 基线改文件集合；测试/scripts 计为导出使用者；删 `page.mjs#scopeOf` | 0.9.78 |
+| I | `evidence list` 分页 | 200 默认 + `--limit`/`--limit 0` + `total`/`truncated` | 0.9.79 |
+
+整轮后：385 测试、行覆盖 91.6%、健康 = 0 环 0 分层违规。唯一残留 `LOCK_UNREADABLE`（需要文件系统故障，已在测试注明）。
+
 ## 五、整改清单 v2（按收益/代价）
 
 | # | 改动 | 修哪条 | 代价 | 验收 |
