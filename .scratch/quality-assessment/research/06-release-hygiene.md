@@ -5,9 +5,10 @@ Status: answered
 Scope: 只读 git 历史，无评分，无结论性评级。
 
 - 仓库：`/Users/micoshowtime/Documents/trellis`
-- 采样时刻：2026-12-14T10:16+08:00
-- HEAD：`63ac4c1` `chore: release 0.9.61`，2026-12-14T00:43:37+08:00，分支 `main`
-- 规模：217 个提交、78 个 tag、0 个 merge、单一作者 `amsonix <axen1314@gmail.com>`（217/217）
+- 采样时刻：2026-12-14T10:05+08:00（统计快照固定于此后就不再移动）
+- **统计快照 = tag `v0.9.61` / 提交 `63ac4c1`**，2026-12-14T00:43:37+08:00，分支 `main`
+- 规模（快照处）：217 个提交、78 个 tag、0 个 merge、单一作者 `amsonix <axen1314@gmail.com>`（217/217）
+- 仓库在分析过程中前进了 1 个提交（`e51aee3`，10:25:31），它不属于本快照，单独记于第 9 节
 
 ## 统计口径
 
@@ -267,12 +268,45 @@ git log --oneline --since=2026-11-18 --until=2026-11-26 | head -30
 6. **能红的检查覆盖范围没有随版本增长。** `release-notes.test.mjs` 里硬编码的版本清单停在 `0.9.8`；`release-tarball.mjs` 对 tag/版本不匹配只 warn；因此"发布标签错了"这件事在当前仓库里没有任何检查会失败。历史上确实发生过 4 类标签/编号错误（第 7 节），当前不再发生，但阻止它复发的是习惯而不是检查。
 7. **CHANGELOG 里写死的测试计数没有校验。** 最近 12 个版本逐版递增（300→320），0.9.61 声称 `320 node:test cases`，而 HEAD 上 `test/*.mjs` 中 `test(` 静态出现 325 次。两者口径可能不同（参数化/循环），但该数字是散文断言，没有任何检查会因它漂移而失败。
 
-## 9. 局限
+## 9. 分析期间新增的提交（不属于上述快照，但直接命中本票据问题）
+
+统计快照固定在 `63ac4c1`（v0.9.61）。**10:25:31 仓库在分析过程中前进了 1 个提交**：
+
+```bash
+git log -1 --format='%H %ad %s' --date=iso HEAD
+# e51aee3 2026-12-14 10:25:31 +0800 fix: task list human output crashed on the card projection
+git tag --points-at e51aee3      # 空：HEAD 未被任何 tag 指向
+git describe --tags --exact-match HEAD   # 报错 -> development build
+```
+
+事实：
+
+- 该提交同时包含 **46 行产品改动**（`CHANGELOG.md` +11、`src/cli.mjs` +13/−6、`test/task-list-shape.test.mjs` +27）与 **3210 个 `.scratch/` 文件**（+408448 行，是本次质量评估自身的 `_repro/tags/*` 抽取树）。作者与提交者仍是 `amsonix <axen1314@gmail.com>`。
+  ```bash
+  git show --numstat --format='' e51aee3 -- CHANGELOG.md src/ test/
+  git show --name-only --format='' e51aee3 | grep -c '^\.scratch/'
+  ```
+- 它修的正是票据关心的"回修前一版本引入的问题"：被改代码中 1 行由 `b575265`（`perf: task list returns cards and pages`，v0.9.60）引入。
+  ```bash
+  git blame -l -L 628,628 e51aee3^ -- src/cli.mjs     # -> b575265
+  ```
+- 该缺陷是**带病发布在 v0.9.61 里的**：`63ac4c1:src/cli.mjs` 的 `printTaskList` 投影已带此问题；修复合入时间比 v0.9.61 打 tag 晚约 **9 小时 42 分**（00:43 → 10:25）。
+- 提交信息自述了逃逸原因：`Only --json was covered by tests, so CI stayed green.` 即 0.9.60 的改动覆盖了 `--json` 路径，人类可读输出路径无测试，CI 因此保持绿色。
+
+对第 5 节结论需要同时记录两面：
+
+1. 在固定快照（v0.9.61）内，回修紧邻前一版本的比例是 **0/3**；
+2. 若把分析期间这个提交计入，则变为 **1/4**，且它是唯一一个真正的"紧邻前一版本回归"——引入于 0.9.60、在 0.9.61 中发布、9.7 小时后修复，**且未伴随新发布**（HEAD 因此处于未打 tag 状态，`scripts/release-tarball.mjs` 会把它当 development build 并警告）。
+
+该提交同时把 3210 个评估用 scratch 文件扫进了仓库，是"提交混合"的一个极端实例；但它由本次评估会话产生，不代表项目自身的开发历史，因此未计入第 1–8 节的任何统计。
+
+## 10. 局限
 
 - **无法验证 GitHub Release 是否真的产生。** `release.yml` 在 `v*` tag 上运行并调用 `gh release create`，但 Actions 是否成功需要网络/API，本次只读分析未取。文中"发布次数"严格指 **tag 数**。
 - **未在任一 tag 上运行测试。** 任务限定为只读 git 历史分析，因此不掌握"发布时测试是否绿"。第 8 节第 7 点的计数是静态 grep，不是测试运行结果。
 - **"缺陷引入提交"是行级 blame 代理，不是因果归因。** 重写/搬移的行会被算作"引入"，实际可能只是位移；`c3d6242` 4922 行的改动里含大量文档重排，这类噪声无法从 git 层面剔除。
 - **样本很小。** 窗口内只有 3 个 fix 提交，任何比率都不稳定；14 个间隔里 2 个是 10.0 天和 29 小时的长静默，发布节奏实际是"4 个活跃日 + 11 天静默"。
+- **仓库在分析期间是活的。** 另一个进程在 10:25:31 提交了 `e51aee3`（含产品修复与 3210 个 `.scratch/` 文件），并短暂改写过 `CHANGELOG.md`、`src/cli.mjs`、`test/task-list-shape.test.mjs` 三个工作区文件。因此本文所有数字均已改用 `git show <ref>:<path>` / `git blame <ref>` 从提交对象读取、并在确认 `git status` 无 tracked 改动后复核；第 9 节单独说明该提交，不并入第 1–8 节的统计。
 - 仓库本身是单线历史（0 个 merge、0 个分支合并），因此不存在"发布分支与主干漂移"这类可观测对象。
 
 ## 附录：一键复现

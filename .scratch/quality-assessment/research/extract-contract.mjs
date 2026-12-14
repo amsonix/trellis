@@ -160,10 +160,70 @@ for (const cmd of realCommands) {
 }
 
 say('## duplicate HELP keys (later literal silently wins)');
+let dup = 0;
 for (const [key, ls] of helpKeys) {
-  if (ls.length > 1) say(`  ${key}: defined at ${ls.join(' and ')} — the last one is what runs`);
+  if (ls.length > 1) {
+    say(`  ${key}: defined at ${ls.join(' and ')} — the last one is what runs`);
+    dup += 1;
+  }
 }
+if (!dup) say('  (none)');
 say('');
+
+// The `--help` text is its own surface: usage() lines, separate from the HELP
+// object. Compare every `trellis <cmd> [sub]` line it prints to the dispatch.
+function usageTree(lines) {
+  const start = lines.findIndex((l) => /^function usage\(\)/.test(l));
+  const end = lines.findIndex((l, i) => i > start && /^}`;?$/.test(l.trim()) || l.startsWith('`;'));
+  const found = new Map();
+  for (let i = start; i < (end < 0 ? lines.length : end); i += 1) {
+    const m = lines[i].match(/^\s*trellis ([a-z0-9-]+)(?: ([a-z0-9-]+))?/);
+    if (!m) continue;
+    const key = m[2] && !m[2].startsWith('-') ? `${m[1]} ${m[2]}` : m[1];
+    const list = found.get(key) ?? [];
+    list.push(i + 1);
+    found.set(key, list);
+  }
+  return found;
+}
+const usage = usageTree(cli);
+say('## usage()/--help text vs dispatch');
+const usageBad = [];
+for (const [key, ls] of usage) {
+  const [cmd, sub] = key.split(' ');
+  if (cmd.startsWith('-')) continue; // trellis --version / --help are flags, not commands
+  if (!real.has(cmd)) { usageBad.push([key, ls, 'command']); continue; }
+  if (sub && subcommandTable.get(cmd) && !subcommandTable.get(cmd).includes(sub)) {
+    usageBad.push([key, ls, 'subcommand']);
+  }
+}
+if (!usageBad.length) say('  every command line in --help resolves');
+for (const [key, ls, kind] of usageBad) say(`  ${kind} not implemented: trellis ${key}  (cli.mjs:${ls.join(',')})`);
+say('');
+const usageFlat = new Set([...usage.keys()].map((k) => k.split(' ')[0]));
+const missingFromUsage = sortSet([...real.keys()].filter((c) => !usageFlat.has(c) && c !== 'version'));
+say(`## commands the --help text never mentions (${missingFromUsage.length})`);
+say(`  ${missingFromUsage.join(', ') || '(none)'}`);
+say('');
+say('## declared subcommands with no line in --help');
+let subGap = 0;
+for (const [cmd, subs] of subcommandTable) {
+  const shown = new Set(
+    [...usage.keys()].filter((k) => k.startsWith(`${cmd} `)).map((k) => k.split(' ')[1])
+  );
+  const missing = subs.filter((s) => !shown.has(s));
+  if (!missing.length) continue;
+  say(`  ${cmd}: ${missing.join(', ')}  (in SUBCOMMANDS, no usage() line)`);
+  subGap += 1;
+}
+if (!subGap) say('  (none)');
+say('');
+const usageDup = [...usage].filter(([, ls]) => ls.length > 1);
+if (usageDup.length) {
+  say('## commands listed more than once in --help');
+  for (const [key, ls] of usageDup) say(`  trellis ${key}: cli.mjs:${ls.join(', ')}`);
+  say('');
+}
 
 // -------------------------------------------------------------------- [C] MCP
 const mcpText = mcp.join('\n');
