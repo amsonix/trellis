@@ -85,3 +85,30 @@ test('record list pages and summarises, and record show keeps the full text', as
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the human task list works on the default card payload', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-list-human-'));
+  try {
+    assert.equal((await run(dir, ['init', dir, '--name', 'human'])).code, 0);
+    // The card projection dropped scope/acceptance, and the printer still
+    // called .join on them: every human `task list` crashed after one line.
+    const printed = await run(dir, ['task', 'list']);
+    assert.equal(printed.code, 0, printed.stderr);
+    assert.match(printed.stdout, /T-001/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the human task list says when it is a page', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-list-page-'));
+  try {
+    assert.equal((await run(dir, ['init', dir, '--name', 'page'])).code, 0);
+    await bigBoard(dir, 210);
+    const printed = await run(dir, ['task', 'list']);
+    assert.equal(printed.code, 0, printed.stderr);
+    assert.match(printed.stdout, /\(200 of 210/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

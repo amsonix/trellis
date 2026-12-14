@@ -1,0 +1,563 @@
+# Trellis — Specification
+
+**Status:** draft, version 0.1.0.
+**Scope:** a normative protocol for an agent (or a team of agents and humans) to
+build a project: stages, artifacts, gates, roles, tasks and evidence.
+
+中文参考译本：[`SPEC.zh.md`](SPEC.zh.md)（英文版为唯一权威）。
+
+This document is the contract. The reference implementation is in `src/`; the
+JSON Schemas in `schema/` are the machine-readable subset. Where the code and
+this document disagree, this document is the intent and the code is a bug —
+unless the section **Implementation status** says a rule is not implemented yet.
+
+---
+
+## 1. Purpose
+
+An agent can write code. The hard part is knowing **what to build, in which
+order, with what proof, and when to stop and ask a person**. The protocol makes
+those questions explicit and checkable.
+
+It answers five questions at every moment:
+
+| Question | Answer |
+|---|---|
+| Where am I? | `Project.stage` |
+| What must exist now? | `Profile.requiredArtifacts[stage]` |
+| What does done mean? | `Acceptance` + `Verification` + `Evidence` + `Gate` |
+| What may I write? | `Role` + `Task.scope` + `Mandate` |
+| What next, and who approves? | `project next` + `Gate.approvers` |
+
+## 2. Non-goals
+
+- Replacing code review, CI or a human product decision.
+- Scheduling arbitrary DAGs across machines.
+- Generating architecture content or prose. The protocol checks structure; a
+  model or a person writes the content.
+- Being a security boundary. A local file can be edited by hand; the guards make
+  the default path safe, not impossible to bypass.
+
+## 3. Source of truth
+
+1. **The fixed management directory `<project>/.trellis/` holds the
+   artifacts.** `PROJECT.md`, `docs/*.md` and `docs/adr/*.md` inside it are the
+   source of truth and are committed with the project.
+2. **The same directory holds the ledger.** `state.json`, `evidence/T-*.jsonl`, `leases.json`, `leases.archive.jsonl` and
+   `audit.jsonl` record gates, evidence, active leases, released leases and
+   history. The ledger can be
+   rebuilt with `reindex` when the artifacts are intact.
+3. **A task is a row in `.trellis/docs/TASKS.md`.** A lease is a
+   separate record that names the task, the actor and the write domains.
+4. **A gate is an approval event**, not a file. It is recorded in the state
+   ledger with the approver, time and note.
+5. **`init` may run on an existing project.** It creates `.trellis/` and,
+   when absent, the agent skill `.agents/skills/trellis/SKILL.md`. It never
+   overwrites an existing file — including `README.md`, `TASKS.md` and
+   `docs/` — and refuses a non-empty `.trellis/`.
+
+## 4. Stages
+
+```text
+intake → discovery → architecture → plan → ready → executing → integrating → releasing → maintained
+```
+
+The stage is derived, not stored as an independent field:
+
+- `G7` satisfied → `maintained`
+- `G6` satisfied → `releasing`
+- `G4` satisfied and every task is `done` → `integrating`
+- `G4` satisfied → `executing`
+- otherwise the stage of the first unsatisfied gate in `G0..G4`
+
+`G5` is a per-task gate and does not define a project stage.
+
+## 5. Gates
+
+| Gate | Stage | Approvers | Required artifacts | Blocking conditions |
+|---|---|---|---|---|
+| `G0` Scope | intake | human | `PROJECT` | missing/empty required sections; no acceptance item |
+| `G1` Research | discovery | architect, human | `RESEARCH` | missing/empty required sections |
+| `G2` Architecture | architecture | architect, human | `ARCHITECTURE` | missing/empty sections; no containers table with `Container`, `Responsibility`, `Interface` |
+| `G3` Plan | plan | human | `ROADMAP`, `TASKS`, `VERIFICATION` | missing milestone exit criteria; no task table; missing verification sections |
+| `G4` Ready | ready | coordinator, human | — | empty task table; invalid role/status/scope/acceptance/verification; unknown dependency; cycle; concurrent tasks sharing a write domain |
+| `G5` Task review | executing | reviewer | — | task not `pending`/`done`; no passing evidence; failing evidence; inconclusive evidence is not a pass |
+| `G6` Integration | integrating | verifier, human | `VERIFICATION` | any task not `done`; any task without passing evidence |
+| `G7` Release | releasing | human, operator | `OPERATIONS` (when the profile requires it) | missing/empty deploy/rollback/monitoring/runbook sections |
+
+Rules:
+
+1. A project gate cannot be approved before its predecessor in
+   `G0, G1, G2, G3, G4, G6, G7`. `G5` is per task: it is not part of the
+   project chain, but it requires `G4`.
+2. The approver's role must be in the gate's `approvers`.
+3. A gate with a blocking check is refused; the checks are returned in the
+   error details.
+4. Only a human may **waive** a gate, with a written reason. A waiver is
+   recorded and is visible in `status`.
+5. A gate cannot be approved twice.
+6. An approval records a digest of the artifacts the gate depends on: `PROJECT`
+   for G0, `RESEARCH` for G1, `ARCHITECTURE` and `docs/adr/*.md` for G2,
+   `ROADMAP`, `TASKS` and `VERIFICATION` for G3, `ROADMAP` and `TASKS` for G4,
+   `TASKS` and `VERIFICATION` for G6, `OPERATIONS` for G7.
+7. If those artifacts change after approval, the gate is **stale**: `check`
+   reports `GATE_STALE`, and any later gate is refused until the stale gate is
+   re-approved. Re-approval happens in gate order: an earlier stale gate blocks
+   later ones, never the reverse. Re-approval is the only way to clear it; a waiver does not go
+   stale because it is an explicit human decision. The digest hashes normalized
+   content, so line-ending and trailing-whitespace edits do not stale a gate.
+8. Table rows split on unescaped `|` only; `\|` is cell content (GFM), so
+   acceptance or title text may contain a pipe. A row whose cell count differs
+   from the header is `ROW_MISALIGNED` (fail) rather than a silently shifted
+   status; `todo -> ready` is a valid transition.
+9. The `TASKS` digest covers the task *structure* — id, milestone, title, role,
+   scope, dependencies, acceptance, verification — not the status column.
+   Claiming or finishing a task does not make the plan gates stale; adding or
+   reshaping a task does.
+
+## 6. Artifacts
+
+Every artifact starts with YAML front-matter:
+
+```yaml
+---
+id: ARCHITECTURE
+project: my-project
+stage: architecture
+owners: [architect]
+version: 1
+created: 2026-11-03
+---
+```
+
+Artifacts have no independent `status` field. Whether an artifact is approved is
+projected from its gate: `doc list` reports the gate id, its state and whether its
+digest is stale. A hand-written `status:` is ignored.
+
+A milestone's declared state is a line inside its ROADMAP section:
+
+```markdown
+## M2 Conversion
+
+**Status:** planned | active | done (date, actor) — note
+```
+
+`report` computes `computed` (empty/todo/in_progress/done from tasks) and reads
+`declared`; they are never merged. `MILESTONE_READY` (computed done, not declared)
+and `MILESTONE_MISMATCH` (declared done, tasks open) are attention items.
+`milestone close` requires all tasks closed, writes the declared line and audits
+`milestone.closed`; only a human or coordinator may do it.
+
+Then a Markdown body with level-2 sections. The required sections are:
+
+| Artifact | Path | Required sections |
+|---|---|---|
+| `PROJECT` | `.trellis/PROJECT.md` | Problem, Users, Scope, Non-goals, Constraints, Acceptance |
+| `RESEARCH` | `.trellis/docs/RESEARCH.md` | Questions, Prior art, Unknowns, Risks |
+| `ARCHITECTURE` | `.trellis/docs/ARCHITECTURE.md` | Context, Containers, Components, Data model, Interfaces, Failure modes, Security, Deployment, Observability, Open questions |
+| `ROADMAP` | `.trellis/docs/ROADMAP.md` | at least one `## M...` milestone, each with `Exit criteria` |
+| `TASKS` | `.trellis/docs/TASKS.md` | a task table (see §7) |
+| `VERIFICATION` | `.trellis/docs/VERIFICATION.md` | Strategy, Oracle, Fixtures, Evidence |
+| `OPERATIONS` | `.trellis/docs/OPERATIONS.md` | Deploy, Rollback, Monitoring, Runbook |
+| `GLOSSARY` | `.trellis/docs/GLOSSARY.md` | Terms |
+| `INVARIANTS` | `.trellis/docs/INVARIANTS.md` | Invariants |
+
+Special checks:
+
+- `PROJECT.Acceptance` contains at least one list item.
+- `ARCHITECTURE.Context` contains at least one Mermaid block (warning if not).
+- `ARCHITECTURE.Containers` contains a Markdown table with `Container`,
+  `Responsibility` and `Interface` columns.
+- `.trellis/docs/adr/` contains at least one ADR (warning if not).
+- A rendered diagram or a link that does not resolve is a warning, not a
+  failure, until a renderer/link checker is wired in.
+
+## 7. Tasks
+
+`.trellis/docs/TASKS.md` contains exactly one task table with this header:
+
+```text
+| ID | Milestone | Title | Role | Scope | Depends on | Acceptance | Verification | Status | Priority |
+```
+
+Rules:
+
+1. `ID` is unique and should look like `T-001`.
+2. `Milestone` must match a `## M...` section in `ROADMAP.md`.
+3. `Role` is one of `human`, `coordinator`, `architect`, `executor`, `reviewer`,
+   `verifier`, `operator`.
+4. `Status` is one of `todo`, `ready`, `in_progress`, `done`, `canceled`.
+   `pending`, `review` and `blocked` are legacy: old rows are readable but cannot
+   be re-entered (`TASK_STATE_LEGACY`).
+   `review` and `blocked` are **legacy**: they remain readable for old boards
+   and may only move out (to `pending`/`done`/`in_progress`); new transitions
+   into them are `TASK_STATE_LEGACY`.
+5. `Scope` is a comma-separated list of path prefixes. Backticks around an entry
+   are stripped (the board is Markdown), so `` `bench/b.md` `` is the path
+   `bench/b.md` and authorises it. An entry that is not a path — it contains
+   whitespace or a `#` comment — is reported as `TASK_SCOPE_PROSE` (warn): it
+   authorises no file. Rewriting a Scope cell that contains such text is
+   refused (`TASK_SCOPE_PROSE`) unless `--force` is given, so `task edit
+   --scope` cannot silently delete it. A path is in scope when
+   it equals a prefix or starts with `prefix/`. `-` is not allowed. A prefix
+   must be relative: `..`, `*`, a leading `/` and backslashes are rejected.
+6. `Depends on` is a comma-separated list of task IDs, or `-`.
+7. `Acceptance` says what must be true. `Verification` says how it is checked.
+8. The dependency graph must be acyclic.
+9. Two tasks that may run concurrently (`todo`, `ready` or `in_progress`) must
+   not share a write domain unless one depends on the other. Add a dependency
+   or narrow the scope. Scope is the only concurrency primitive: there is no
+   parallel declaration, and a dependency is only for real ordering, never for
+   serializing directory overlap.
+10. `Priority` is `high`, `medium` or `low`; a missing column or cell means
+    `medium`. An unknown value is `TASK_PRIORITY_INVALID`: `next` refuses to
+    rank the board instead of silently treating it as `medium`.
+11. `Created` is an optional date column (`YYYY-MM-DD`). `next` sorts ready
+    tasks by priority, then by age (older first; a missing date is treated as
+    the oldest), then by id, and returns `ageDays`. `TRELLIS_STALE_DAYS`
+    (default 14) drives `TASK_BACKLOG_STALE`.
+12. `TRELLIS_MAX_OPEN` (default 0 = unlimited) caps open tasks
+    (`todo/ready/in_progress/pending`). At the cap, `task add` refuses
+    with `TASK_BACKLOG_FULL`; only a human may pass `--force`.
+13. `Parent` is an optional containment link, distinct from `dependsOn`. A
+    child must be inside its parent's scope, may not be parented to a
+    `done`/`canceled` task, may not create a cycle, and the chain is at most 2
+    deep. A parent holding a lease must release it before spawning a child
+    (`PARENT_LEASE_HELD`). A parent cannot be marked `done` while an open child
+    exists (`TASK_OPEN_CHILDREN`); canceled children are a warning
+    (`CHILD_CANCELED`). Parent-child scope overlap is exempt from the G4 check.
+    `task cancel --cascade` cancels open children first.
+14. `done` requires at least one `pass` evidence item for the task and no
+    `fail` evidence. `inconclusive` is not a pass. Reporting `done` on a row
+    that is already `done` re-runs the same evidence gate and writes a
+    `task.done` audit event (`idempotent: true`); it never returns silently, so
+    a hand-edited row cannot acquire a `done` with no proof and no trace. This
+    is also the supported way to backfill the audit trail for an old row that
+    already has passing evidence.
+15. New work — a requirement, a bug report, test feedback — is added with
+    `task add`, which validates rules 1–9 before appending the row and records
+    `task.added` with the actor. Overlapping scope without a dependency is
+    refused, so the caller must declare the dependency rather than widen the
+    domain.
+14. A **follow-up** (`task add --follow-up-of T-NNN`) is execution-time work
+    discovered while doing a task: it inherits the parent's milestone, its scope
+    must be covered by the parent's scope, it depends on the parent, and it is
+    limited to three children per task and two levels deep. A follow-up does not
+    make G3/G4 stale — their digests are refreshed and the change is audited as
+    `task.followUp` — so a runtime can keep the loop running inside the approved
+    plan. Anything else is a normal `task add` and stales the plan gates.
+15. A **question** (`task ask`) moves the task to `pending` and records the
+    question with the status it had before. Only a human may answer
+    (`task answer`); the answer is recorded and the task returns to its previous
+    status. An open question appears in `next` as `needsUser: true` and in
+    `report` as `pendingQuestions`; a pending task cannot be claimed.
+16. **Records** are the persistent place for gaps and decisions that must not
+    be forgotten after a task completes. They live in `.trellis/records.jsonl`
+    as an append-only log of `add`/`resolve` events. `task finish` refuses
+    without a disposition: `--disposition clear`, or `--gap <text>` /
+    `--decision <text>` (which create records). `task ask` creates a `decision`
+    record and leaves the task status unchanged; `task answer` resolves it.
+    A resolved decision that implies work must create a task whose `Source`
+    includes `RECORD#R-NNN`; see rule 20.
+20. **Task reports** are narrative accounts archived in
+    `.trellis/reports/<T-NNN>/` with an append-only index at
+    `.trellis/reports/index.jsonl`. `task report-save <T> --text ...` creates an
+    `RP-NNN` report linked to the task; `--file <path>` imports an existing
+    Markdown report and records its sha256; `task reports <T>` lists them and
+    `task report-show <RP-NNN>` reads one. `skill sync [--force]` refreshes
+    `.agents/skills/trellis/SKILL.md` in an existing project; a local edit is
+    preserved unless `--force` is given. `--supersedes` replaces a corrected
+    report. Reports are human-facing and never count as evidence.
+21. `Source` is a comma-separated list of provenance refs. `ROADMAP#Mx/exit-N`
+    counts for `plan coverage`; `RECORD#R-NNN` is traceability only and never
+    covers an exit criterion. Other prefixes name artifacts. Malformed refs are
+    `TASK_SOURCE_INVALID`.
+    Only a human may resolve a decision. `status` raises `GAP_OPEN` /
+    `DECISION_OPEN`; `report` lists them as gaps; `G6` fails while a decision is
+    open or a high-severity gap is unresolved.
+16. `scope suggest` reads commits whose message contains the task id as an
+    exact token and proposes file-level paths inside its current scope. It only edits the board with `--apply --by
+    <role>:<name>`, and only to narrow.
+
+Allowed status transitions:
+
+```text
+todo        → in_progress | ready
+ready       → in_progress
+in_progress → done | todo
+done        → in_progress | todo        (audited reopen)
+```
+
+`task report --state pending|review|blocked` is refused with
+`TASK_STATE_LEGACY`. `task finish` is the normal route to `done`.
+
+`task claim` sets `in_progress` and acquires a lease over the task's scope.
+`task finish` runs the verification command, records passing evidence and moves
+the task to `done`. It requires a disposition — `--disposition clear`,
+`--gap <text>` or `--decision <text>` — so a task cannot close silently without
+saying whether it left anything behind. `task report --state done` is refused
+without passing evidence.
+
+`task cancel <T-NNN> --by human|coordinator --reason ...` closes work that is no
+longer needed: it releases the lease, records `task.canceled` and moves the task
+to the terminal `canceled` state. A canceled task does not satisfy dependencies,
+is never claimable again, and G6 lists it as a warning instead of requiring
+evidence.
+
+An `in_progress` task without a lease is reclaimable: `task claim` takes it
+over (`task.taken_over`) without rewriting the status, and
+`task recover --by human|coordinator --reason ...` returns it to `ready` or
+`todo` (`task.recovered`). `TRELLIS_NO_TAKEOVER=1` disables the takeover.
+
+## 8. Evidence
+
+```json
+{
+  "id": "EV-...",
+  "taskId": "T-001",
+  "kind": "test | benchmark | review | approval | log | screenshot | doc",
+  "uri": "relative/path | https://... | commit-sha",
+  "sha256": "optional, computed for an existing local file",
+  "verdict": "pass | fail | inconclusive",
+  "producedBy": "verifier:ci",
+  "producedAt": "2026-11-03T...",
+  "note": "optional"
+}
+```
+
+Rules:
+
+- Evidence is stored in `.trellis/evidence/T-*.jsonl`, one append-only shard per
+  task. The legacy single `evidence.jsonl` is migrated on first read:
+  `add` and `retract` events are folded by evidence id when read. A corrupt
+  line in the middle of the log is an error; only a final line without a
+  trailing newline may be ignored as a torn write. An optional
+  `proves` field names the acceptance clause the evidence is meant to prove.
+  A `uri` that names a local file must stay inside the project; use a URL or a
+  commit for external evidence. An evidence record also carries `commit`,
+  `dirty` and `worktree` when the project is a git repository. Evidence whose
+  recorded commit is not HEAD describes another tree: it is kept and reported
+  (`EVIDENCE_STALE_TREE`) but neither proves nor blocks the current tree;
+  `EVIDENCE_STALE` is raised when no current evidence remains. `verify` warns
+  with `EVIDENCE_TREE_DRIFT` only for a task in `review`/`done`; HEAD moving
+  under an active task is normal in a shared tree.
+- A local file URI gets a sha256 at add time; a changed file needs new evidence.
+- A task cannot be `done` without a `pass` and with any `fail`.
+- A gate cannot be approved on a task whose evidence does not verify.
+- Evidence is not a claim in a report; it is a checkable record.
+- A record can be **retracted** by a human, reviewer or verifier with a written
+  reason. The record stays in the ledger marked `retracted` and no longer counts
+  toward verification; the producing role cannot retract its own failure. This
+  is how a bug goes from a failing reproduction to a passing fix.
+
+## 9. Roles
+
+| Role | May write | May approve | May not |
+|---|---|---|---|
+| Human | constitution, scope, gates | `G0`, `G1`, `G2`, `G3`, `G4`, `G6`, `G7`, waivers | — |
+| Coordinator | project state, task graph | `G4` | product code |
+| Architect | architecture, ADRs, roadmap | `G1`, `G2` | product code |
+| Executor | code/tests inside a task's scope | — | approve its own gate; edit architecture |
+| Reviewer | review comments | `G5` | change the code under review |
+| Verifier | evidence | `G5`, `G6` | change the code under test |
+| Operator | operations, deploy | `G7` | change product code |
+
+The `--by role:name` string is self-declared. `TRELLIS_AGENT` adds process
+attribution to leases, evidence and audit entries; it is not a credential and
+grants no access.
+
+The reference implementation enforces:
+
+- gate approver roles;
+- task claim role;
+- task status transitions;
+- write scope at `task claim` and `guard commit`.
+
+It does **not** yet enforce file-level writes on disk. The guard is a
+commit-time check; a writer can still edit a file by hand. That is a known
+boundary, not a claim of sandboxing.
+
+## 10. Commands and exit codes
+
+The CLI is the reference integration surface. The JSON envelope is:
+
+```json
+{ "ok": true, "command": "status", "data": {} }
+{ "ok": false, "command": "gate", "error": { "code": "...", "message": "...", "details": {} } }
+```
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| `0` | success; checks pass; gate approved |
+| `2` | usage error |
+| `3` | refused; checks fail; gate blocked; evidence missing |
+| `4` | unavailable; state missing, unreadable artifact, git failure |
+
+`status` and `check` never write. `gate`, `task`, `evidence`, `lease` and
+`reindex` write the ledger and append an audit entry.
+
+Every mutating command holds `.trellis/.lock` for the duration of its
+read-modify-write, so concurrent processes serialize instead of losing updates;
+JSON ledgers are written through a temporary file and renamed. A lock older than
+ten seconds is treated as stale.
+
+Audit entries are appended to `.trellis/audit.jsonl`; `state.json` keeps the most
+recent 200 so it does not grow with history. `compact` folds the evidence log into
+one record per id, can archive retracted records older than a cutoff, and
+rotates the audit stream past 5 MB. `TRELLIS_STRICT=1` makes `task claim`
+refuse before `G4` instead of only warning.
+
+`doctor` reports the node version, git availability, state, task table, evidence
+log, lease file, lock and write permission without throwing on a broken project.
+`help <command> [subcommand]` prints per-command usage.
+
+`a2a serve` exposes an HTTP endpoint with an agent card, `tasks/get`,
+`tasks/list` and `tasks/cancel` (the last maps to `task cancel`); `message/send`
+is not supported because work comes from the plan gates.
+
+`export --a2a` is a read-only projection of the task board onto the A2A task
+lifecycle; the Trellis status and fields stay under `metadata.trellis`, and each
+task's evidence is projected as A2A `artifacts`.
+
+`next` is the loop contract: it returns `kind: "tasks"` with `needsUser: false`
+when a batch is ready to run, or `needsUser: true` with a `reason` when a gate,
+a task review, a stale approval, a blocked task or a failing check needs a
+decision. A runtime may run every `tasks` batch unattended and must stop on
+`needsUser: true`.
+
+The `tasks` array is the only candidate set for a runtime. It must not select a
+task by reading the board or by recency: claim only from `next.tasks`, and on a
+claim failure re-run `next` rather than switching to `task list`. `task list`
+is a diagnostic and backlog view, never a selection input. `--batch` is a
+candidate set, not a reservation; `claim` is the lock.
+
+## 11. Checks and severity
+
+Every check returns one of:
+
+- `pass` — the rule holds;
+- `warn` — the rule is useful but not blocking for this gate;
+- `fail` — the gate/command is refused;
+- `unavailable` — the state could not be read; **never** treated as a pass.
+
+A check that cannot fail is not a check. The test suite includes negative
+controls for each blocking rule.
+
+## 12. Leases (execution constraint)
+
+A lease is a held claim over write domains. Active leases are recorded in
+`.trellis/leases.json`; released leases move to `.trellis/leases.archive.jsonl`.
+
+- `task claim` acquires a lease over the task's scope; a conflicting lease
+  refuses the claim. `TRELLIS_MAX_LEASES` caps the number of leases one actor
+  may hold (`LEASE_LIMIT`).
+- `task finish` / `task report --state pending` releases the lease.
+- `lease release <T-NNN> --by <role>:<name>` releases a held lease without
+  completing the task — the recovery path when a task is abandoned or blocked.
+  The record keeps `releasedAt` and `releasedBy`. Releasing a lease nobody
+  holds is a success (`alreadyReleased: true`) because it is the requested end
+  state, and the no-op is audited as `lease.release.noop` so a refused or
+  repeated release stays provable.
+- `guard commit --task <id> --staged` reads `git diff --cached --name-only` and
+  refuses a staged path that is outside the task's scope or covered by another
+  task's held lease.
+- `--observe` reports `WOULD-BLOCK` and exits 0; use it before turning the guard
+  into a real block.
+- The lease is advisory to writers who do not run the guard. It is not a kernel
+  lock and not a security boundary.
+
+The measurement guard (shared `target/`, renderer identity) is **not**
+implemented in this version. It is the next execution-constraint module.
+
+## 13. Profiles
+
+A profile selects required/optional artifacts and the gates that apply.
+
+`--profile` is optional; the default is `generic`.
+
+`init --empty-tasks` writes no sample task and marks the board `gated`: before
+G2 is passed, `task add` is refused with `TASK_BEFORE_PLAN` (a human may override
+with `--force`). This is the top-down bootstrap: projects are written one gate at
+a time, and tasks are created at G3 from the approved ROADMAP.
+
+`RESEARCH` is optional in every profile: not every project needs discovery.
+`gate G1 --approve` still fails when `RESEARCH.md` is missing
+(`RESEARCH_REQUIRED_OR_WAIVE`); a human either writes it or records an explicit
+decision with `gate G1 --waive --reason "..."`. A waiver satisfies G1 for stage
+progression but does not create research content.
+
+| Profile | Required artifacts | Optional |
+|---|---|---|
+| `generic` | `PROJECT`, `ARCHITECTURE`, `ROADMAP`, `TASKS`, `VERIFICATION` | `RESEARCH`, `OPERATIONS`, `GLOSSARY`, `INVARIANTS` |
+| `web-app` | `PROJECT`, `ARCHITECTURE`, `ROADMAP`, `TASKS`, `VERIFICATION`, `OPERATIONS` | `RESEARCH`, `GLOSSARY`, `INVARIANTS` |
+| `library` | `PROJECT`, `ARCHITECTURE`, `ROADMAP`, `TASKS`, `VERIFICATION` | `RESEARCH`, `OPERATIONS`, `GLOSSARY`, `INVARIANTS` |
+| `cli` | same as `library` | `RESEARCH`, `OPERATIONS`, `GLOSSARY`, `INVARIANTS` |
+
+A profile is data, not code. Add a profile by adding an entry in
+`src/core/profiles.mjs`; add a template only when the profile needs a new
+artifact.
+
+## 14. Invariants
+
+1. Files are the source of truth; the ledger is an index.
+2. No task is `done` without passing evidence.
+3. No gate is approved by a role that produced the work.
+4. No two concurrent tasks share a write domain without a dependency.
+5. A gate cannot be approved out of order.
+6. `unavailable` is never a pass.
+7. Every write command appends an audit entry.
+8. `check` and `status` do not mutate the project.
+
+## 15. Implementation status
+
+Implemented through `0.2.x`:
+
+- `init` on a new or existing project; it creates a fixed
+  `<project>/.trellis/`, writes the agent skill once, and never overwrites
+  existing files;
+- `generic` (default), `web-app`, `library` and `cli` profiles;
+- artifact existence, front-matter, required-section and special checks;
+- task table parsing, graph validation, scope-overlap check, status transitions,
+  `task add` with the same validation, controlled follow-ups (same milestone,
+  inside the parent scope, ≤3 children, ≤2 levels), and questions that only a
+  human can answer;
+- a warning (`TASK_BEFORE_PLAN`) when work is already in progress before `G4`;
+- gates `G0`–`G7`, approver roles, order, waivers, per-task `G5`, and digests
+  that make a passed gate stale when its artifacts change;
+- evidence ledger as per-task append-only shards (`evidence/T-*.jsonl`), with
+  passing/failing/inconclusive verification, retraction, and `compact` to fold it;
+- leases on task claim, release, conflict detection, `guard commit --staged`
+  with `--observe`, and released leases archived to `leases.archive.jsonl`;
+- `status`, `check`, `next`, `brief`, `report`, `compact`, `reindex`, `doctor`,
+  `help`, an A2A export, JSON envelope and exit codes;
+- a per-project write lock and atomic JSON writes;
+- `TRELLIS_AGENT` attribution and `TRELLIS_STRICT=1`;
+- an MCP server (`bin/trellis-mcp.mjs`): read tools by default, write tools
+  behind `TRELLIS_MCP_WRITE=1`, and never gate approval. Every tool carries
+  `annotations`, so a client can tell a read from a write instead of assuming
+  the spec default (`destructiveHint: true`). A disabled tool answers as a tool
+  error (`isError: true`) rather than an unknown method, so the model reads the
+  reason instead of retrying another name. `initialize` replies with the version
+  this server speaks, never an echo of the client's.
+- 113 `node:test` cases.
+
+Not yet:
+
+- measurement guard (shared target / renderer identity);
+- file-level write enforcement (only commit-time guard);
+- DSH-specific plugin (the MCP server is the generic tool surface);
+- SQLite store, HTTP server, multi-user/multi-host;
+- policy versioning and revalidation of live leases;
+- diagram rendering and link checking;
+- automatic task generation from a roadmap.
+
+## 16. Versioning
+
+- `PROTOCOL_VERSION` in `src/core/constants.mjs`.
+- `SCHEMA_VERSION` in the state ledger; a newer schema refuses to load.
+- `--json` output is a contract; additive fields are allowed in a minor version,
+  removals/renames need a major version.
+- Templates are versioned with the package; a project keeps its own copies, so
+  upgrading the package does not rewrite a project.

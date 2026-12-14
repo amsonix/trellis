@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `task list` (the human output, no flags) crashed on every project: the card
+  projection of 0.9.60 removed `scope`/`acceptance`/`verification`, and the
+  printer still called `.join` on them. Only `--json` was covered by tests, so
+  CI stayed green. The printer now follows the payload, and the human path has
+  its own tests.
+- 322 `node:test` cases.
+
 ## [0.9.61] - 2026-12-14
 
 ### Changed

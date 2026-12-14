@@ -1,0 +1,1681 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { PROTOCOL_VERSION, TASK_STATUSES } from './core/constants.mjs';
+import { ProtocolError, RefusedError, UsageError, UnavailableError } from './core/errors.mjs';
+import { summarize } from './core/checks.mjs';
+import { listDocs, showDoc, checkDoc, scaffoldDoc, createAdr } from './core/docs.mjs';
+import { closeMilestone, getMilestone, listMilestones, reopenMilestone } from './core/milestones.mjs';
+import { planCoverage, sourceMap } from './core/coverage.mjs';
+import { listAdrs, setAdrStatus } from './core/adr.mjs';
+import { loadState, saveState, appendAudit } from './core/store.mjs';
+import { renderStatusPanel } from './core/text.mjs';
+import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
+import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
+import { searchProject } from './core/search.mjs';
+import { boardStats, stripBoardColumn } from './core/board.mjs';
+import {
+  initProject,
+  syncSkill,
+  projectStatus,
+  runChecks,
+  nextAction,
+  agentBrief,
+  projectReport,
+  verifyTask,
+  evidenceFor,
+  taskShow,
+  listProfiles
+} from './core/project.mjs';
+import {
+  addTask,
+  askTask,
+  answerTask,
+  claimTask,
+  reportTask,
+  addTaskEvidence,
+  reindex,
+  approveGate,
+  waiveGate,
+  retractEvidence,
+  releaseLease,
+  compact
+} from './core/mutations.mjs';
+import { parseTasks } from './core/tasks.mjs';
+import { leaseStatus, guardCommit } from './core/lease.mjs';
+import { exportA2A } from './core/export-a2a.mjs';
+import { selectTaskCommits, suggestScopeForTask } from './core/scope.mjs';
+import { doctor } from './core/doctor.mjs';
+import { startA2A } from './a2a/server.mjs';
+import { backup, restore } from './core/backup.mjs';
+import { applyTaskScope, recoverTask, cancelTask, finishTask, editTask, addTasks, reapLeases } from './core/mutations.mjs';
+
+const execFileAsync = promisify(execFile);
+
+async function readStdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+const VALUE_OPTIONS = new Set([
+  'dir',
+  'profile',
+  'name',
+  'stage',
+  'role',
+  'by',
+  'note',
+  'reason',
+  'disposition',
+  'gap',
+  'decision',
+  'task',
+  'kind',
+  'uri',
+  'verdict',
+  'state',
+  'status',
+  'title',
+  'text',
+  'supersedes',
+  'file',
+  'related',
+  'report-file',
+  'report',
+  'column',
+  'session',
+  'limit',
+  'scope',
+  'milestone',
+  'acceptance',
+  'verification',
+  'depends-on',
+  'follow-up-of',
+  'follow-up',
+  'priority',
+  'paths',
+  'older-than',
+  'proves',
+  'archive-retracted',
+  'question',
+  'decision',
+  'id',
+  'limit',
+  'port',
+  'out',
+  'from',
+  'run',
+  'logs-keep',
+  'supersedes',
+  'file',
+  'related',
+  'report-file',
+  'report',
+  'column',
+  'session',
+  'limit',
+  'children-of',
+  'parent',
+  'source',
+  'to',
+  'batch',
+  'strategy',
+  'text',
+  'severity',
+  'resolution',
+  'owner'
+]);
+
+const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all']);
+
+// A flag is only accepted where it means something. Every other flag is a
+// usage error, so `task add --dry-run` cannot silently write a task.
+const GLOBAL_FLAGS = new Set(['json', 'help', 'version', 'session']);
+const INIT_FLAGS = ['empty-tasks'];
+const FLAG_SCOPES = {
+  status: ['panel'],
+  report: [],
+  compact: ['dry-run'],
+  gate: ['approve', 'waive'],
+  guard: ['observe', 'staged'],
+  scope: ['apply', 'force'],
+  export: ['a2a'],
+  'a2a:serve': ['no-cancel'],
+  'task:add': ['force'],
+  'task:edit': ['force'],
+  'task:report': ['dry-run'],
+  'task:list': ['ready'],
+  'task:cancel': ['cascade'],
+  'task:show': ['context'],
+  next: ['context'],
+  'record:list': ['open'],
+  'record:add': ['severity'],
+  'plan:coverage': ['strict'],
+  restore: ['force'],
+  init: INIT_FLAGS,
+  'skill:sync': ['force'],
+  'board:strip': ['dry-run']
+};
+
+// One list per command, used by both HELP and the "unknown subcommand"
+// errors. Hard-coded copies drifted: `task` listed 3 of 15, `evidence`
+// listed none of its real handlers, and agents were told to run `task decide`
+// long after it was deleted.
+const SUBCOMMANDS = {
+  task: ['list', 'show', 'derive', 'add', 'edit', 'claim', 'finish', 'ask', 'answer', 'report', 'report-save', 'report-show', 'reports', 'recover', 'cancel'],
+  evidence: ['add', 'list', 'retract'],
+  record: ['list', 'add', 'resolve'],
+  lease: ['status', 'release', 'reap'],
+  milestone: ['list', 'status', 'close', 'reopen'],
+  adr: ['new', 'list', 'status', 'accept', 'reject', 'supersede', 'set-status'],
+  doc: ['list', 'show', 'check', 'scaffold'],
+  plan: ['coverage'],
+  skill: ['sync'],
+  board: ['stats', 'strip']
+};
+
+function subcommandsOf(command) {
+  return (SUBCOMMANDS[command] ?? []).join('|');
+}
+
+function validateFlags(command, subcommand, options) {
+  if (!command) return;
+  const key = subcommand ? `${command}:${subcommand}` : command;
+  const allowed = new Set([...GLOBAL_FLAGS, ...(FLAG_SCOPES[key] ?? FLAG_SCOPES[command] ?? [])]);
+  for (const name of Object.keys(options)) {
+    if (!FLAG_OPTIONS.has(name)) continue;
+    if (!allowed.has(name)) {
+      throw new UsageError(`trellis ${command}${subcommand ? ` ${subcommand}` : ''} does not take --${name}`);
+    }
+  }
+}
+
+function parseArgv(argv) {
+  const positionals = [];
+  const options = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--') {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith('--')) {
+      const equals = arg.indexOf('=');
+      if (equals >= 0) {
+        options[arg.slice(2, equals)] = arg.slice(equals + 1);
+        continue;
+      }
+      const key = arg.slice(2);
+      if (VALUE_OPTIONS.has(key)) {
+        const value = argv[i + 1];
+        if (value === undefined) throw new UsageError(`--${key} needs a value`);
+        options[key] = value;
+        i += 1;
+      } else if (FLAG_OPTIONS.has(key)) {
+        options[key] = true;
+      } else {
+        const suggestion = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+        if (VALUE_OPTIONS.has(suggestion) || FLAG_OPTIONS.has(suggestion)) {
+          throw new UsageError(`unknown option --${key}; did you mean --${suggestion}?`);
+        }
+        throw new UsageError(`unknown option --${key}`);
+      }
+    } else {
+      positionals.push(arg);
+    }
+  }
+
+  const command = positionals.shift() ?? null;
+  let subcommand = null;
+  if (['task', 'evidence', 'lease', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'skill', 'board'].includes(command)) {
+    subcommand = positionals.shift() ?? null;
+  }
+  validateFlags(command, subcommand, options);
+  return { command, subcommand, positionals, options };
+}
+
+function dirOf(args, positionalIndex = 0) {
+  if (args.options.dir) return path.resolve(args.options.dir);
+  const candidate = args.positionals[positionalIndex];
+  // An evidence/task/question id is never a project directory. Treating it as
+  // one turns `evidence retract EV-...` into a scan of a non-existent root.
+  // Every id shape the CLI accepts must be listed here, or the id is mistaken
+  // for a directory and the command reports "unknown" instead of "wrong root".
+  const looksLikeId =
+    typeof candidate === 'string' && /^(EV-[A-Za-z0-9-]+|T-\d+|Q-\d+|R-\d+|RP-\d+)$/.test(candidate);
+  return path.resolve(looksLikeId ? process.cwd() : candidate || process.cwd());
+}
+
+function usage() {
+  return `trellis ${PROTOCOL_VERSION}
+
+An agent-facing protocol for building projects: stages, artifacts, gates, roles,
+tasks and evidence. Files are the source of truth; .trellis/ is the index.
+
+Usage:
+  trellis skill sync [dir] [--force]
+  trellis init [project-dir] [--profile <generic|web-app|library|cli>] [--name <name>]
+      (works on an existing project; creates <project>/.trellis/ and, once,
+       the agent skill .agents/skills/trellis/SKILL.md; never overwrites;
+       profile defaults to generic, name defaults to the directory name)
+  trellis status [dir] [--panel] [--json]
+  trellis check [dir] [--stage <stage>] [--json]
+  trellis board stats [dir] [--json]
+  trellis board strip [dir] --column <name> [--dry-run]
+  trellis search <query> [dir] [--limit <n>]
+  trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
+  trellis brief [dir] [--role <role>] [--json]
+  trellis report [dir] [--json]
+  trellis gate <G0|G1|G2|G3|G4|G5|G6|G7> --approve|--waive --by <role>:<name>
+                              [--task <T-NNN>] [--note <text>|--reason <text>] [--dir <dir>]
+  trellis task list [dir] [--json]
+  trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text>
+                   [--role <role>] [--milestone <M0>] [--depends-on <T-NNN>]
+                   [--priority <high|medium|low>] [--follow-up-of <T-NNN>] [--id <T-NNN>]
+                   --by <role>:<name> [--dir <dir>]
+  trellis task derive <T-NNN> --title <t> --scope <paths> --acceptance <a> --verification <v> [--kind child|follow-up] --by <role>:<name>
+trellis task show <T-NNN> [dir] [--context] [--json]
+trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
+  trellis task ask <T-NNN> --question <text> --by <role>:<name> [--dir <dir>]
+  trellis task answer <Q-NNN> --decision <text> --by human:<name>
+  trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
+  trellis task cancel <T-NNN> --by human:<name> --reason <text>
+  trellis task finish <T-NNN> --run <command> [--report <text> | --report-file <path>] (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>
+  trellis task edit <T-NNN> [--force] [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--priority <p>] --by <role>:<name>
+  trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>] [--dir <dir>]
+  trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>
+  trellis task reports [<T-NNN>] [--all]
+  trellis task report-show <RP-NNN>
+  trellis task report <T-NNN> --state <status> [--note <text>] [--by <role>:<name>] [--dir <dir>]
+  trellis doc list [dir] [--json]
+  trellis doc show <ID> [dir] [--json]
+  trellis doc check <ID> [dir] [--json]
+  trellis doc scaffold <ID> --by <role>:<name> [dir]
+  trellis adr new --title <decision> [--status proposed|accepted|superseded] --by <role>:<name> [dir] [--json]
+  trellis adr list [dir] [--json]
+  trellis milestone list [dir] [--json]
+  trellis milestone close <M0> --by <role>:<name> [--note <text>] [dir]
+  trellis plan coverage [dir] [--strict] [--json]
+  trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit>
+                              --verdict <pass|fail|inconclusive> --by <role>:<name> [--dir <dir>]
+  trellis evidence retract <EV-id> --by <role>:<name> --reason <text> [--dir <dir>]
+  trellis evidence list [--task <T-NNN>] [--dir <dir>] [--json]
+  trellis verify <T-NNN> [--dir <dir>] [--json]
+  trellis lease status [--dir <dir>] [--json]
+  trellis lease release <T-NNN> --by <role>:<name>
+  trellis lease reap --older-than <hours> --by human:<name> [--dir <dir>]
+  trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
+  trellis reindex [dir] [--json]
+  trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--json]
+  trellis export --a2a [dir] [--json]
+  trellis a2a serve [dir] [--port <n>] [--no-cancel]
+  trellis backup [dir] --out <directory>
+  trellis restore [dir] --from <directory> [--force]
+  trellis scope suggest --task <T-NNN> [dir] [--json]
+  trellis profile list [--json]
+  trellis doctor [dir] [--json]
+  trellis help [command] [subcommand]
+  trellis --version
+  trellis --help
+
+Global flags:
+  --json          print the machine envelope; wins over --panel
+  --session <id>  stamp audit and evidence entries with the agent session, so
+                  a ledger can answer "did this session redo the last one"
+
+Exit codes:
+  0 success / checks pass
+  2 usage error
+  3 refused / checks fail
+  4 unavailable (missing state, unreadable artifact, git failure)
+`;
+}
+
+
+const HELP_DETAILS = {
+  status: [
+    '--panel    render one boxed panel instead of the plain listing',
+    '--json     print the machine envelope; wins over --panel',
+    '--dir      project directory (default: cwd)'
+  ]
+};
+
+const HELP = {
+  init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks]'],
+  status: ['Where the project is: stage, gates, task counts, attention.', 'trellis status [dir] [--panel] [--json]'],
+  check: ['Run the structural checks, optionally for one stage.', 'trellis check [dir] [--stage <stage>] [--json]'],
+  next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
+  brief: ['The gate brief: read set, write set, prohibitions, next commands.', 'trellis brief [dir] [--role <role>] [--json]'],
+  report: ['Progress and gaps: gates, tasks, stale gates, questions, leases.', 'trellis report [dir] [--json]'],
+  gate: ['Approve or waive a gate.', 'trellis gate <G0..G7> (--approve|--waive) --by <role>:<name> [--task T-NNN] [--note <t>]'],
+  doc: ['Inspect and scaffold the project documents.', 'trellis doc <list|show|check|scaffold> ...'],
+  'doc:list': ['List the document artifacts, their paths and existence.', 'trellis doc list [dir] [--json]'],
+  'doc:show': ['Print one document (or its path/metadata with --json).', 'trellis doc show <ID> [dir] [--json]'],
+  'doc:check': ['Run the structural checks for one document.', 'trellis doc check <ID> [dir] [--json]'],
+  'doc:scaffold': ['Create a missing document from its template (never overwrites).', 'trellis doc scaffold <ID> --by <role>:<name> [dir] [--json]'],
+  plan: ['Plan coverage and derivations.', 'trellis plan <coverage> ...'],
+  board: ['Inspect or trim the task board.', 'trellis board <stats|strip> [dir] [--column <name>] [--dry-run] [--json]'],
+  skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force]'],
+  record: ['Persist gaps and decisions so they are not forgotten.', 'trellis record <' + subcommandsOf('record') + '> ...'],
+  'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--related <T-NNN>] [--json]'],
+  'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN>] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
+  'record:resolve': ['Resolve a record; decisions require a human and --follow-up.', 'trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>'],
+  'plan:coverage': ['Map ROADMAP exit criteria to tasks through Source.', 'trellis plan coverage [dir] [--strict] [--json]'],
+  milestone: ['Milestone declared status (computed vs declared).', 'trellis milestone <list|status|close|reopen> ...'],
+  'milestone:list': ['List milestones with computed and declared status.', 'trellis milestone list [dir] [--json]'],
+  'milestone:status': ['Show one milestone.', 'trellis milestone status <M0> [dir] [--json]'],
+  'milestone:close': ['Declare a milestone done (all tasks closed).', 'trellis milestone close <M0> --by <role>:<name> [--note <text>] [dir]'],
+  'milestone:reopen': ['Reopen a declared milestone.', 'trellis milestone reopen <M0> --by <role>:<name> [--note <text>] [dir]'],
+  adr: ['Architecture decision records.', 'trellis adr <new|list|status|accept|reject|supersede|set-status> ...'],
+  'adr:list': ['List ADRs with their Status section.', 'trellis adr list [dir] [--json]'],
+  'adr:status': ['Show one ADR status.', 'trellis adr status <number|file> [dir] [--json]'],
+  'adr:accept': ['Mark an ADR accepted.', 'trellis adr accept <number|file> --by <role>:<name> [--note <text>] [dir]'],
+  'adr:reject': ['Mark an ADR rejected.', 'trellis adr reject <number|file> --by <role>:<name> [--note <text>] [dir]'],
+  'adr:supersede': ['Mark an ADR superseded.', 'trellis adr supersede <number|file> --by <role>:<name> [--note <text>] [dir]'],
+  'adr:set-status': ['Set an ADR status explicitly.', 'trellis adr set-status <number|file> <proposed|accepted|rejected|superseded> --by <role>:<name> [dir]'],
+  'adr:new': ['Create the next ADR from the template and audit it.', 'trellis adr new --title <decision> [--status proposed|accepted|superseded] --by <role>:<name> [dir] [--json]'],
+  task: ['Task board operations.', 'trellis task <' + subcommandsOf('task') + '> ...'],
+  'task:derive': ['Create a child or follow-up from an existing task (explicit, audited).', 'trellis task derive <T-NNN> --title <t> --scope <paths> --acceptance <a> --verification <v> [--kind child|follow-up] [--source <ref>] --by <role>:<name>'],
+  'task:show': ['Show one task, optionally with its context (read set, parent, children, evidence).', 'trellis task show <T-NNN> [dir] [--context] [--json]'],
+  'task:list': ['List the task board.', 'trellis task list [dir] [--status <status>] [--role <role>] [--ready] [--children-of <T-NNN>] [--limit <n>] [--json]'],
+  'task:add': ['Validate and append a task row.', 'trellis task add --title <t> --scope <paths> --acceptance <a> --verification <v> --by <role>:<name> [--role <role>] [--milestone <M0>] [--priority high|medium|low] [--depends-on <ids>] [--follow-up-of <T-NNN>] [--parent <T-NNN>] [--source <ref>] [--id <T-NNN>] [--from <json>] [--force]'],
+  'task:claim': ['Claim a task (creates the lease) or take over an orphaned claim.', 'trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dry-run]'],
+  'task:ask': ['Record a decision needed from a human.', 'trellis task ask <T-NNN> --question <text> --by <role>:<name>'],
+  'task:answer': ['Resolve a decision record as a human.', 'trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>'],
+  'task:reports': ['List archived task reports.', 'trellis task reports [<T-NNN>] [dir] [--all] [--json]'],
+  'task:report-show': ['Read an archived report.', 'trellis task report-show <RP-NNN> [dir] [--json]'],
+  'task:report-save': ['Archive a narrative task report.', 'trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>'],
+  'task:reports': ['all'],
+  'task:report': ['Report a task state; done requires passing evidence.', 'trellis task report <T-NNN> --state <status> [--note <text>] [--by <role>:<name>] [--dry-run]'],
+  'task:recover': ['Return an in_progress task with no lease to ready or todo.', 'trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]'],
+  'task:cancel': ['Cancel work that is no longer needed; canceled tasks do not satisfy dependencies.', 'trellis task cancel <T-NNN> --by human:<name> --reason <text> [--cascade]'],
+  'task:finish': ['Run verification, record evidence and declare disposition.', 'trellis task finish <T-NNN> --run <command> (--disposition clear | --gap <text> | --decision <text>) [--report <text> | --report-file <path>] --by <role>:<name>'],
+  'task:edit': ['Edit a task field through the board validator (adds an audit record).', 'trellis task edit <T-NNN> [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--parent <T-NNN>] [--source <ref>] [--priority <p>] [--force] --by <role>:<name>'],
+  evidence: ['Evidence log operations.', 'trellis evidence <' + subcommandsOf('evidence') + '> ...'],
+  'evidence:add': ['Record evidence for a task.', 'trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text>] [--supersedes <EV,...>] --by <role>:<name>'],
+  'evidence:list': ['List evidence, optionally for one task.', 'trellis evidence list [--task <T-NNN>] [--json]'],
+  'evidence:retract': ['Retract evidence with a reason (human, reviewer, verifier).', 'trellis evidence retract <EV-id> --by <role>:<name> --reason <text>'],
+  verify: ['Check whether a task has enough passing evidence.', 'trellis verify <T-NNN> [--json]'],
+  lease: ['Write leases.', 'trellis lease <' + subcommandsOf('lease') + '> ...'],
+  'lease:status': ['List held leases.', 'trellis lease status [--json]'],
+  'lease:release': ['Release a held lease.', 'trellis lease release <T-NNN> --by <role>:<name>'],
+  'lease:reap': ['Release leases older than a threshold (human only).', 'trellis lease reap --older-than <hours> --by human:<name>'],
+  guard: ['Check a set of paths against the task scope and held leases.', 'trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe]'],
+  reindex: ['Rebuild state.json from the artifacts.', 'trellis reindex [dir] [--json]'],
+  compact: ['Fold the evidence log and rotate audit.jsonl.', 'trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--json]'],
+  scope: ['Write-scope helpers.', 'trellis scope suggest --task <T-NNN> [--apply --by <role>:<name>]'],
+  'scope:suggest': ['Suggest a file-level scope from commits for the task.', 'trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]'],
+  export: ['Read-only projections.', 'trellis export --a2a [dir] [--json]'],
+  a2a: ['A2A HTTP endpoint (read tasks, cancel work).', 'trellis a2a serve [dir] [--port <n>] [--no-cancel]'],
+  'a2a:serve': ['Serve the A2A endpoint.', 'trellis a2a serve [dir] [--port <n>] [--no-cancel]'],
+  backup: ['Copy .trellis/ into a new directory with a manifest.', 'trellis backup [dir] --out <directory>'],
+  restore: ['Restore .trellis/ from a backup directory.', 'trellis restore [dir] --from <directory> [--force]'],
+  profile: ['Profiles.', 'trellis profile list [--json]'],
+  'profile:list': ['List the available profiles.', 'trellis profile list [--json]'],
+  doctor: ['Check the environment and the project ledgers.', 'trellis doctor [dir] [--json]'],
+  help: ['Per-command help.', 'trellis help <command> [subcommand]']
+};
+
+function helpFor(subject = null, sub = null) {
+  if (!subject) return usage();
+  const key = sub ? `${subject}:${sub}` : subject;
+  const entry = HELP[key] ?? HELP[subject];
+  if (!entry) return `no help for '${key}'; run trellis --help`;
+  const subs = Object.keys(HELP)
+    .filter((name) => name.startsWith(`${subject}:`))
+    .map((name) => name.split(':')[1]);
+  const extra = subs.length
+    ? `\n\nSubcommands: ${subs.join(', ')}\n  try: trellis help ${subject} ${subs[0]}`
+    : '';
+  const details = HELP_DETAILS[key] ?? HELP_DETAILS[subject];
+  const options = details ? `\n\nOptions:\n  ${details.join('\n  ')}` : '';
+  return `${entry[0]}\n\nUsage:\n  ${entry[1]}${options}${extra}`;
+}
+
+function printInit(data) {
+  console.log(`initialised ${data.name} (${data.profile}) in ${data.dir}`);
+  console.log(`  management: ${data.managementDir}`);
+  console.log(`  created ${data.created.length} files`);
+  console.log('  next:');
+  for (const line of data.next) console.log(`    ${line}`);
+}
+
+function gateSymbol(status) {
+  if (status === 'passed') return 'PASS';
+  if (status === 'waived') return 'WAIVED';
+  return 'PENDING';
+}
+
+function printBrief(data) {
+  console.log(`Role:    ${data.role}`);
+  console.log(`Project: ${data.project.name} (${data.project.profile})`);
+  console.log(`Stage:   ${data.stage}`);
+  if (data.gate) console.log(`Gate:    ${data.gate.id} ${data.gate.title} (${data.gate.status})`);
+  if (data.task) {
+    console.log(`Task:    ${data.task.id} ${data.task.title} (${data.task.status})`);
+    console.log(`  scope: ${data.task.scope.join(', ')}`);
+  }
+  console.log('');
+  console.log('Read:');
+  for (const item of data.read) console.log(`  ${item}`);
+  if (data.write.length > 0) {
+    console.log('');
+    console.log('Write:');
+    for (const item of data.write) console.log(`  ${item}`);
+  }
+  if (data.mustNot.length > 0) {
+    console.log('');
+    console.log('Do not:');
+    for (const item of data.mustNot) console.log(`  - ${item}`);
+  }
+  const { pass, warn, fail, unavailable } = data.checks.summary;
+  console.log('');
+  console.log(`Checks: ${pass} pass, ${warn} warn, ${fail} fail, ${unavailable} unavailable`);
+  for (const check of data.checks.blocking.slice(0, 5)) {
+    console.log(`  ${check.severity.toUpperCase()} ${check.code}: ${check.message}`);
+  }
+  console.log('');
+  console.log('Next:');
+  console.log(`  ${data.commands.check}`);
+  if (data.commands.approve) console.log(`  ${data.commands.approve}`);
+  if (data.commands.request) console.log(`  ${data.commands.request}`);
+  if (data.commands.blocked) console.log(`  ${data.commands.blocked}`);
+}
+
+function printReport(data) {
+  console.log(`Trellis report — ${data.project.name} (${data.project.profile})`);
+  console.log(`Stage:  ${data.stage}`);
+  console.log(`Gates:  ${data.progress.gates.passed}/${data.progress.gates.total} passed`);
+  console.log(`Tasks:  ${data.progress.tasks.done}/${data.progress.tasks.total} done`);
+  if (data.milestones.length > 0) {
+    console.log('');
+    console.log('Milestones:');
+    for (const milestone of data.milestones) {
+      console.log(
+        `  ${milestone.title.padEnd(28)} ${milestone.computed.padEnd(12)} declared:${String(milestone.declared).padEnd(8)} ${milestone.tasks.done}/${milestone.tasks.total} tasks`
+      );
+    }
+  }
+  console.log('');
+  if (data.gaps.length === 0) {
+    console.log('Gaps: none');
+  } else {
+    console.log(`Gaps (${data.gaps.length})`);
+    for (const gap of data.gaps) {
+      console.log(`  ${gap.severity.toUpperCase().padEnd(6)} ${gap.code}  ${gap.message}`);
+      if (gap.action) console.log(`         → ${gap.action}`);
+    }
+  }
+  if (data.next.command) {
+    console.log('');
+    console.log(`Next: ${data.next.command}`);
+  }
+}
+
+function printCompact(data) {
+  const { before, after } = data.evidence;
+  const suffix = data.evidence.dryRun ? ' (dry run)' : '';
+  console.log(`evidence: ${before.lines} events / ${before.bytes} B -> ${after.lines} records / ${after.bytes} B${suffix}`);
+  if (data.evidence.archived > 0) {
+    console.log(`archived: ${data.evidence.archived} retracted record(s) -> ${data.evidence.archive}${suffix}`);
+  }
+  if (data.audit) {
+    console.log(`audit: rotated ${data.audit.from} (${data.audit.bytes} B) -> ${data.audit.to}${suffix}`);
+  }
+}
+
+function printStatus(data) {
+  console.log(`Project: ${data.project.name} (${data.project.profile})`);
+  console.log(`Stage:   ${data.stage}`);
+  console.log('Gates:');
+  for (const gate of Object.values(data.gates)) {
+    const who = gate.approvedBy ? ` ${gate.approvedBy}` : '';
+    const stale = gate.stale ? ' [STALE]' : '';
+    console.log(`  ${gate.id} ${gate.title.padEnd(14)} ${gateSymbol(gate.status)}${who}${stale}`);
+  }
+  console.log(`Tasks:   ${data.tasks.total} total | todo ${data.tasks.todo} | in_progress ${data.tasks.in_progress} | done ${data.tasks.done} | records ${data.records?.open ?? 0} open`);
+  if (data.attention.length > 0) {
+    console.log('Attention:');
+    for (const item of data.attention.slice(0, 12)) console.log(`  - [${item.code}] ${item.message}`);
+    if (data.attention.length > 12) console.log(`  ... ${data.attention.length - 12} more`);
+  }
+  console.log('Next:');
+  if (data.next.kind === 'gate') {
+    console.log(`  approve ${data.next.gate.id} (${data.next.gate.title})`);
+    console.log(`  ${data.next.command}`);
+  } else if (data.next.kind === 'tasks') {
+    for (const task of data.next.tasks) console.log(`  ${task.id} ${task.title} (${task.role})`);
+  } else {
+    console.log('  waiting: no gate or task is actionable');
+  }
+}
+
+function printChecks(data) {
+  const mark = { pass: 'PASS', warn: 'WARN', fail: 'FAIL', unavailable: 'UNAVAIL' };
+  for (const check of data.checks) {
+    const where = check.artifact ? `${check.artifact}: ` : check.task ? `${check.task}: ` : '';
+    console.log(`${mark[check.severity] ?? check.severity} ${where}${check.message}`);
+  }
+  const summary = data.summary;
+  console.log(`summary: ${summary.pass} pass, ${summary.warn} warn, ${summary.fail} fail, ${summary.unavailable} unavailable`);
+}
+
+function printNext(data) {
+  if (data.kind === 'gate') {
+    console.log(`next gate: ${data.gate.id} ${data.gate.title}`);
+    console.log(data.command);
+    if (data.candidate) {
+      console.log(`candidate: ${data.candidate.id} ${data.candidate.title} (${data.candidate.priority}) — blocked by ${data.candidate.blockedBy}`);
+    }
+    if (data.checks.length > 0) printChecks({ checks: data.checks, summary: summarize(data.checks) });
+  } else if (data.kind === 'tasks') {
+    console.log('next tasks:');
+    for (const task of data.tasks) {
+      console.log(`  ${task.id} ${task.title} (${task.role})`);
+      for (const record of task.records?.open ?? []) {
+        console.log(`      open ${record.id} [${record.kind}] ${record.text}`);
+      }
+      for (const record of task.records?.conclusions ?? []) {
+        console.log(`      settled ${record.id}: ${record.resolution ?? record.text}`);
+      }
+    }
+  } else {
+    console.log('waiting: no gate or task is actionable');
+    for (const item of data.attention ?? []) console.log(`  - [${item.code}] ${item.message}`);
+  }
+}
+
+function printTaskShow(data) {
+  const task = data.task;
+  console.log(`${task.id}  ${task.status}  ${task.role}  ${task.title}`);
+  console.log(`      scope: ${task.scope.join(', ')} | depends: ${task.dependsOn.join(', ') || '-'} | parent: ${task.parent ?? '-'} | source: ${task.source ?? '-'}`);
+  console.log(`      acceptance: ${task.acceptance}`);
+  console.log(`      verification: ${task.verification}`);
+  if (task.note) console.log(`      note: ${task.note}`);
+  if (data.parent) console.log(`      parent task: ${data.parent.id} (${data.parent.status}) ${data.parent.title}`);
+  if (data.children.length > 0) {
+    console.log(`      children: ${data.children.map((child) => `${child.id}:${child.status}`).join(', ')}`);
+  }
+  if (data.read) {
+    console.log('      read:');
+    for (const file of data.read) console.log(`        - ${file}`);
+  }
+  if (data.evidence) {
+    console.log(`      evidence: ${data.evidence.active} active, ${data.evidence.failing.length} failing`);
+  }
+  if (data.leases?.length) {
+    console.log(`      leases: ${data.leases.map((lease) => `${lease.actor} [${lease.domains.join(', ')}]`).join('; ')}`);
+  }
+  if (data.records?.length) {
+    // The skill tells agents to run `task show --context` to read a task's
+    // conclusions. Printing nothing here made that instruction a lie: the
+    // records existed only in --json, which is not what the skill said.
+    console.log('      records:');
+    for (const record of data.records) {
+      const mark = record.status === 'resolved' ? 'resolved' : 'open';
+      console.log(`        - ${record.id} [${record.kind}/${mark}] ${record.text}`);
+      if (record.resolution) console.log(`          → ${record.resolution}`);
+    }
+  }
+  if (data.reports?.count) {
+    console.log(`      reports: ${data.reports.count} archived (latest ${data.reports.latest.id})`);
+  }
+  if (data.claimCommand) console.log(`      claim: ${data.claimCommand}`);
+}
+
+function printTaskList(tasks) {
+  if (tasks.length === 0) {
+    console.log('no tasks');
+    return;
+  }
+  for (const task of tasks) {
+    console.log(`${task.id}  ${task.status.padEnd(12)} ${task.role.padEnd(10)} ${task.title}`);
+    console.log(`      scope: ${task.scope.join(', ')} | depends: ${task.dependsOn.join(', ') || '-'} | source: ${task.source ?? '-'}`);
+    if (task.parent) console.log(`      parent: ${task.parent}`);
+    if (task.children?.length) console.log(`      children: ${task.children.join(', ')} (open ${task.openChildren})`);
+    console.log(`      acceptance: ${task.acceptance}`);
+    console.log(`      verification: ${task.verification}`);
+  }
+}
+
+function printEvidence(items) {
+  if (items.length === 0) {
+    console.log('no evidence');
+    return;
+  }
+  for (const item of items) {
+    const mark = item.retracted ? ' [retracted]' : '';
+    console.log(`${item.id}  ${item.taskId}  ${item.kind.padEnd(10)} ${item.verdict.padEnd(12)} ${item.uri}${mark}`);
+    if (item.sha256) console.log(`      sha256: ${item.sha256}`);
+    if (item.note) console.log(`      note: ${item.note}`);
+    if (item.retracted) console.log(`      retracted by ${item.retracted.by}: ${item.retracted.reason}`);
+  }
+}
+
+async function gitStagedPaths(dir) {
+  try {
+    const { stdout } = await execFileAsync('git', ['diff', '--cached', '--name-only', '-z'], {
+      cwd: dir,
+      maxBuffer: 16 * 1024 * 1024
+    });
+    return stdout.split('\0').filter(Boolean);
+  } catch (error) {
+    throw new UnavailableError(`cannot read staged paths with git: ${error.message}`, { dir });
+  }
+}
+
+async function dispatch(args) {
+  const { command, subcommand, options } = args;
+
+  if (options.version || command === 'version') {
+    return { data: { version: PROTOCOL_VERSION }, exitCode: 0, print: () => console.log(PROTOCOL_VERSION) };
+  }
+  if (command === 'help') {
+    const text = helpFor(args.positionals[0] ?? null, args.positionals[1] ?? null);
+    const known = !args.positionals[0] || Boolean(HELP[args.positionals[0]] ?? HELP[`${args.positionals[0]}:${args.positionals[1]}`]);
+    return {
+      data: { usage: text },
+      exitCode: known ? 0 : 2,
+      print: () => console.log(text)
+    };
+  }
+  if (options.help) {
+    const text = command ? helpFor(command, subcommand) : usage();
+    return { data: { usage: text }, exitCode: 0, print: () => console.log(text) };
+  }
+  if (!command) {
+    return { data: { usage: usage() }, exitCode: 0, print: () => console.log(usage()) };
+  }
+
+  if (command === 'skill') {
+    if (subcommand === 'sync') {
+      const data = await syncSkill(dirOf(args), { force: Boolean(options.force) });
+      return {
+        data,
+        exitCode: 0,
+        print: () => console.log(data.changed ? `synced ${data.path}` : `${data.path} already current`)
+      };
+    }
+    throw new UsageError(`unknown skill subcommand '${subcommand}' (${subcommandsOf('skill')})`);
+  }
+
+  if (command === 'init') {
+    const dir = path.resolve(args.positionals[0] || options.dir || process.cwd());
+    const data = await initProject({ dir, name: options.name, profile: options.profile || 'generic', emptyTasks: Boolean(options['empty-tasks']) });
+    return { data, exitCode: 0, print: () => printInit(data) };
+  }
+
+  if (command === 'status') {
+    const data = await projectStatus(dirOf(args));
+    return { data, exitCode: 0, print: () => (options.panel ? console.log(renderStatusPanel(data)) : printStatus(data)) };
+  }
+
+  if (command === 'check') {
+    const data = await runChecks(dirOf(args), options.stage || null);
+    return { data, exitCode: data.exitCode, print: () => printChecks(data) };
+  }
+
+  if (command === 'next') {
+    const limit = options.limit === undefined ? null : Number.parseInt(options.limit, 10);
+    if (limit !== null && (!Number.isInteger(limit) || limit < 1)) {
+      throw new UsageError('--limit must be a positive integer');
+    }
+    let batch = null;
+    if (options.batch !== undefined) {
+      batch = Number.parseInt(options.batch, 10);
+      if (!Number.isInteger(batch) || batch < 1) throw new UsageError('--batch must be a positive integer');
+    }
+    const strategy = options.strategy ?? 'priority';
+    if (!['priority', 'unblock', 'oldest'].includes(strategy)) {
+      throw new UsageError('--strategy must be priority, unblock or oldest');
+    }
+    const data = await nextAction(dirOf(args), options.role || null, { limit, batch, strategy });
+    return { data, exitCode: 0, print: () => printNext(data) };
+  }
+
+  if (command === 'board') {
+    if (subcommand === 'stats') {
+      const data = await boardStats(dirOf(args));
+      return { data, exitCode: 0, print: () => {
+        console.log(`${data.path}: ${data.bytes} B, ${data.rows} rows, largest row ${data.maxRow.bytes} B (line ${data.maxRow.line})`);
+        for (const column of data.columns.slice(0, 6)) console.log(`  ${column.name.padEnd(16)} ${column.bytes} B  ${column.percent}%`);
+        for (const warning of data.warnings) console.log(`  ${warning.level}: ${warning.code} (${warning.bytes} B)`);
+      } };
+    }
+    if (subcommand === 'strip') {
+      const data = await stripBoardColumn(dirOf(args), options.column, { dryRun: Boolean(options['dry-run']) });
+      return { data, exitCode: 0, print: () => {
+        console.log(`${data.dryRun ? 'would remove' : 'removed'} column '${data.column}' from ${data.rows} rows`);
+        console.log(`  ${data.bytesBefore} B -> ${data.bytesAfter} B (saved ${data.bytesSaved} B)`);
+      } };
+    }
+    throw new UsageError(`unknown board subcommand '${subcommand}' (${subcommandsOf('board')})`);
+  }
+
+  if (command === 'search') {
+    const query = args.positionals.join(' ').trim();
+    if (!query) throw new UsageError('search needs a query');
+    const limit = options.limit === undefined ? 10 : Number.parseInt(options.limit, 10);
+    if (!Number.isInteger(limit) || limit < 1) throw new UsageError('--limit must be a positive integer');
+    const data = await searchProject(dirOf(args), query, { limit });
+    return { data, exitCode: 0, print: () => {
+      if (data.length === 0) {
+        console.log('no matches; try a shorter phrase or a different term');
+        return;
+      }
+      for (const hit of data) console.log(`${hit.id} [${hit.type}] ${hit.title}${hit.resolution ? ` → ${hit.resolution}` : ''}`);
+    } };
+  }
+
+  if (command === 'brief') {
+    const data = await agentBrief(dirOf(args), { role: options.role || null });
+    return { data, exitCode: 0, print: () => printBrief(data) };
+  }
+
+  if (command === 'report') {
+    const data = await projectReport(dirOf(args));
+    return { data, exitCode: 0, print: () => printReport(data) };
+  }
+
+  if (command === 'gate') {
+    const gateId = args.positionals[0];
+    if (!gateId) throw new UsageError('gate needs a gate id (G0..G7)');
+    const dir = path.resolve(options.dir || args.positionals[1] || process.cwd());
+    if (!options.approve && !options.waive) throw new UsageError('gate needs --approve or --waive');
+    if (!options.by) throw new UsageError('gate needs --by <role>:<name>');
+    let data;
+    if (options.waive) {
+      if (!options.reason) throw new UsageError('gate --waive needs --reason "<why>"');
+      data = await waiveGate(dir, gateId, { by: options.by, reason: options.reason, taskId: options.task || null });
+    } else {
+      data = await approveGate(dir, gateId, { by: options.by, note: options.note || null, taskId: options.task || null });
+    }
+    return { data, exitCode: 0, print: () => console.log(`${data.gate}${data.taskId ? ` ${data.taskId}` : ''}: ${data.status} by ${data.approvedBy}`) };
+  }
+
+  if (command === 'doc') {
+    if (subcommand === 'derive') {
+      const from = args.positionals[0];
+      if (!from) throw new UsageError('task derive needs a source task id');
+      if (!options.title || !options.scope || !options.acceptance || !options.verification || !options.by) {
+        throw new UsageError('task derive needs --title, --scope, --acceptance, --verification and --by');
+      }
+      const kind = options.kind ?? 'child';
+      if (!['child', 'follow-up'].includes(kind)) throw new UsageError('--kind must be child or follow-up');
+      const data = await addTask(dirOf(args, 1), {
+        title: options.title,
+        scope: options.scope,
+        acceptance: options.acceptance,
+        verification: options.verification,
+        priority: options.priority || 'medium',
+        source: options.source || null,
+        ...(kind === 'child' ? { parent: from } : { followUpOf: from }),
+        by: options.by
+      });
+      return {
+        data,
+        exitCode: 0,
+        print: () => console.log(`derived ${data.task.id} from ${from} (${kind})`)
+      };
+    }
+    if (subcommand === 'show') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task show needs a task id');
+      const data = await taskShow(dirOf(args, 1), taskId, { context: Boolean(options.context) });
+      return { data, exitCode: 0, print: () => printTaskShow(data) };
+    }
+    if (subcommand === 'list') {
+      const data = await listDocs(dirOf(args));
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          for (const item of data.items) {
+            const state = !item.exists
+              ? 'missing'
+              : item.gates?.length
+                ? item.gates.map((gate) => `${gate.id}:${gate.status}${gate.stale ? ' (stale)' : ''}`).join(' ')
+                : 'present';
+            console.log(`${item.id.padEnd(14)} ${state.padEnd(16)} ${item.path}`);
+          }
+        }
+      };
+    }
+    if (subcommand === 'derive') {
+      const from = args.positionals[0];
+      if (!from) throw new UsageError('task derive needs a source task id');
+      if (!options.title || !options.scope || !options.acceptance || !options.verification || !options.by) {
+        throw new UsageError('task derive needs --title, --scope, --acceptance, --verification and --by');
+      }
+      const kind = options.kind ?? 'child';
+      if (!['child', 'follow-up'].includes(kind)) throw new UsageError('--kind must be child or follow-up');
+      const data = await addTask(dirOf(args, 1), {
+        title: options.title,
+        scope: options.scope,
+        acceptance: options.acceptance,
+        verification: options.verification,
+        priority: options.priority || 'medium',
+        source: options.source || null,
+        ...(kind === 'child' ? { parent: from } : { followUpOf: from }),
+        by: options.by
+      });
+      return {
+        data,
+        exitCode: 0,
+        print: () => console.log(`derived ${data.task.id} from ${from} (${kind})`)
+      };
+    }
+    if (subcommand === 'show') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError('doc show needs a document id');
+      const data = await showDoc(dirOf(args, 1), id);
+      return { data, exitCode: 0, print: () => console.log(data.text ?? `${data.path} is missing`) };
+    }
+    if (subcommand === 'check') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError('doc check needs a document id');
+      const checks = await checkDoc(dirOf(args, 1), id);
+      const summary = summarize(checks);
+      const failed = checks.some((check) => check.severity === 'fail' || check.severity === 'unavailable');
+      return {
+        data: { checks, summary },
+        exitCode: failed ? 3 : 0,
+        print: () => printChecks({ checks, summary })
+      };
+    }
+    if (subcommand === 'scaffold') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError('doc scaffold needs a document id');
+      const data = await scaffoldDoc(dirOf(args, 1), id, { by: options.by });
+      return { data, exitCode: 0, print: () => console.log(`created ${data.path}`) };
+    }
+    throw new UsageError(`unknown doc subcommand '${subcommand}' (${subcommandsOf('doc')})`);
+  }
+
+  if (command === 'plan') {
+    if (subcommand === 'coverage') {
+      const data = await planCoverage(dirOf(args));
+      const failed = data.totals.uncovered > 0 || data.totals.orphanTasks > 0;
+      return {
+        data,
+        exitCode: options.strict && failed ? 3 : 0,
+        print: () => {
+          for (const report of data.milestones) {
+            console.log(`${report.id}  ${report.covered ?? report.criteria.filter((criterion) => criterion.covered).length}/${report.criteria.length} criteria covered`);
+            for (const criterion of report.criteria) {
+              const mark = criterion.covered ? '✓' : '✗';
+              const who = criterion.tasks.length > 0 ? ` → ${criterion.tasks.join(', ')}` : '';
+              console.log(`  ${mark} exit-${criterion.index} ${criterion.text}${who}`);
+            }
+            if (report.orphans.length > 0) console.log(`  orphans: ${report.orphans.join(', ')}`);
+          }
+          if (data.totals.orphanTasks > 0) console.log(`tasks without Source: ${data.totals.orphanTasks}`);
+        }
+      };
+    }
+    throw new UsageError(`unknown plan subcommand '${subcommand}' (${subcommandsOf('plan')})`);
+  }
+
+  if (command === 'record') {
+    if (subcommand === 'list') {
+      const data = await listRecords(dirOf(args), {
+        openOnly: Boolean(options.open),
+        kind: options.kind || null,
+        fromTask: options.from || null,
+        status: options.status || null,
+        severity: options.severity || null,
+        related: options.related || null
+      });
+      return { data, exitCode: 0, print: () => {
+        for (const record of data) console.log(`${record.id} [${record.kind}/${record.status}] ${record.text}${record.fromTask ? ` (${record.fromTask})` : ''}`);
+      } };
+    }
+    if (subcommand === 'show') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError('record show needs a record id');
+      const data = await getRecord(dirOf(args), id);
+      return { data, exitCode: 0, print: () => {
+        console.log(`${data.id} [${data.kind}/${data.status}] ${data.text}`);
+        console.log(`  from: ${data.fromTask ?? '-'} | severity: ${data.severity} | by: ${data.by}`);
+        if (data.resolution) console.log(`  resolution: ${data.resolution} (${data.resolvedBy})`);
+      } };
+    }
+    if (subcommand === 'add') {
+      const data = await addRecord(dirOf(args), {
+        kind: options.kind, text: options.text, fromTask: options.from || null,
+        severity: options.severity || 'medium', owner: options.owner || null, by: options.by
+      });
+      return { data, exitCode: 0, print: () => console.log(`added ${data.id}: ${data.text}`) };
+    }
+    if (subcommand === 'resolve' || subcommand === 'answer') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError('record resolve needs an id');
+      const data = await resolveRecord(dirOf(args), id, { resolution: options.resolution || options.decision, by: options.by, followUp: options['follow-up'] || null });
+      return { data, exitCode: 0, print: () => console.log(`resolved ${data.id}: ${data.resolution}`) };
+    }
+    throw new UsageError(`unknown record subcommand '${subcommand}' (${subcommandsOf('record')})`);
+  }
+
+  if (command === 'milestone') {
+    if (subcommand === 'list') {
+      const data = { items: await listMilestones(dirOf(args)) };
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          for (const item of data.items) {
+            console.log(`${item.id.padEnd(4)} computed:${item.computed.padEnd(12)} declared:${item.declared.padEnd(8)} ${item.tasks.done}/${item.tasks.total}`);
+          }
+        }
+      };
+    }
+    if (subcommand === 'status') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError('milestone status needs a milestone id');
+      const data = await getMilestone(dirOf(args, 1), id);
+      return { data, exitCode: 0, print: () => console.log(`${data.id}: computed ${data.computed}, declared ${data.declared}`) };
+    }
+    if (subcommand === 'close' || subcommand === 'reopen') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError(`milestone ${subcommand} needs a milestone id`);
+      if (!options.by) throw new UsageError(`milestone ${subcommand} needs --by <role>:<name>`);
+      const data = subcommand === 'close'
+        ? await closeMilestone(dirOf(args, 1), id, { by: options.by, note: options.note ?? null })
+        : await reopenMilestone(dirOf(args, 1), id, { by: options.by, note: options.note ?? null });
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          console.log(`${id}: declared ${data.milestone.declared}`);
+          for (const warning of data.warnings ?? []) console.log(`  warning ${warning.code}: ${warning.message}`);
+        }
+      };
+    }
+    throw new UsageError(`unknown milestone subcommand '${subcommand}' (${subcommandsOf('milestone')})`);
+  }
+
+  if (command === 'adr') {
+    if (subcommand === 'new') {
+      const data = await createAdr(dirOf(args), {
+        title: options.title,
+        status: options.status || 'proposed',
+        by: options.by
+      });
+      return { data, exitCode: 0, print: () => console.log(`created ${data.path}: ${data.title} (${data.status})`) };
+    }
+    if (subcommand === 'list') {
+      const data = await listAdrs(dirOf(args));
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          for (const item of data.items) console.log(`${item.file.padEnd(48)} ${item.status}`);
+        }
+      };
+    }
+    if (subcommand === 'status') {
+      const target = args.positionals[0];
+      if (!target) throw new UsageError('adr status needs a number or file');
+      const data = await listAdrs(dirOf(args, 1));
+      const item = data.items.find((entry) => entry.file.startsWith(`${target}-`) || entry.file === target);
+      if (!item) throw new RefusedError('ADR_UNKNOWN', `no ADR '${target}'`, { adr: target });
+      return { data: item, exitCode: 0, print: () => console.log(`${item.file}: ${item.status}`) };
+    }
+    const fixed = { accept: 'accepted', reject: 'rejected', supersede: 'superseded' }[subcommand];
+    if (subcommand === 'accept' || subcommand === 'reject' || subcommand === 'supersede' || subcommand === 'set-status') {
+      const target = args.positionals[0];
+      if (!target) throw new UsageError(`adr ${subcommand} needs a number or file`);
+      const status = fixed ?? args.positionals[1];
+      if (!status) throw new UsageError('adr set-status needs a status');
+      if (!options.by) throw new UsageError(`adr ${subcommand} needs --by <role>:<name>`);
+      const data = await setAdrStatus(dirOf(args, subcommand === 'set-status' ? 2 : 1), target, status, { by: options.by, note: options.note ?? null });
+      return { data, exitCode: 0, print: () => console.log(`${data.file}: ${data.status}`) };
+    }
+    throw new UsageError(`unknown adr subcommand '${subcommand}' (${subcommandsOf('adr')})`);
+  }
+
+  if (command === 'task') {
+    const dir = path.resolve(options.dir || (subcommand === 'list' ? args.positionals[0] : args.positionals[1]) || process.cwd());
+    if (subcommand === 'add') {
+      if (options.from) {
+        if (!options.by) throw new UsageError('task add --from needs --by <role>:<name>');
+        let items;
+        try {
+          const raw = options.from === '-' ? await readStdin() : await readFile(options.from, 'utf8');
+          items = JSON.parse(raw);
+        } catch (error) {
+          throw new UsageError(`cannot read task JSON from ${options.from}: ${error.message}`);
+        }
+        const data = await addTasks(dir, items, { by: options.by, force: Boolean(options.force) });
+        return { data, exitCode: 0, print: () => console.log(`imported ${data.count} task(s)`) };
+      }
+      if (!options.title) throw new UsageError('task add needs --title');
+      if (!options.scope) throw new UsageError('task add needs --scope');
+      if (!options.acceptance) throw new UsageError('task add needs --acceptance');
+      if (!options.verification) throw new UsageError('task add needs --verification');
+      if (!options.by) throw new UsageError('task add needs --by <role>:<name>');
+      const data = await addTask(dir, {
+        title: options.title,
+        role: options.role || 'executor',
+        scope: options.scope,
+        milestone: options.milestone || null,
+        acceptance: options.acceptance,
+        verification: options.verification,
+        priority: options.priority || 'medium',
+        dependsOn: options['depends-on'] || [],
+        followUpOf: options['follow-up-of'] || null,
+        parent: options.parent || null,
+        source: options.source || null,
+        id: options.id || null,
+        force: Boolean(options.force),
+        by: options.by
+      });
+      return { data, exitCode: 0, print: () => console.log(`added ${data.task.id}: ${data.task.title}`) };
+    }
+    if (subcommand === 'derive') {
+      const from = args.positionals[0];
+      if (!from) throw new UsageError('task derive needs a source task id');
+      if (!options.title || !options.scope || !options.acceptance || !options.verification || !options.by) {
+        throw new UsageError('task derive needs --title, --scope, --acceptance, --verification and --by');
+      }
+      const kind = options.kind ?? 'child';
+      if (!['child', 'follow-up'].includes(kind)) throw new UsageError('--kind must be child or follow-up');
+      const data = await addTask(dirOf(args, 1), {
+        title: options.title,
+        scope: options.scope,
+        acceptance: options.acceptance,
+        verification: options.verification,
+        priority: options.priority || 'medium',
+        source: options.source || null,
+        ...(kind === 'child' ? { parent: from } : { followUpOf: from }),
+        by: options.by
+      });
+      return {
+        data,
+        exitCode: 0,
+        print: () => console.log(`derived ${data.task.id} from ${from} (${kind})`)
+      };
+    }
+    if (subcommand === 'show') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task show needs a task id');
+      const data = await taskShow(dirOf(args, 1), taskId, { context: Boolean(options.context) });
+      return { data, exitCode: 0, print: () => printTaskShow(data) };
+    }
+    if (subcommand === 'list') {
+      const { tasks, error } = await parseTasks(dir);
+      if (error) throw new UnavailableError(error.message, error);
+      let filtered = tasks;
+      if (options['children-of'] !== undefined) {
+        filtered = filtered.filter((task) => task.parent === options['children-of']);
+      }
+      if (options.status !== undefined) {
+        const status = String(options.status).toLowerCase();
+        if (!TASK_STATUSES.includes(status)) {
+          throw new UsageError(`--status must be one of: ${TASK_STATUSES.join(', ')}`);
+        }
+        filtered = filtered.filter((task) => task.status === status);
+      }
+      if (options.role) filtered = filtered.filter((task) => task.role === String(options.role).toLowerCase());
+      if (options.ready) {
+        filtered = filtered.filter((task) => {
+          if (task.status !== 'todo' && task.status !== 'ready') return false;
+          return task.dependsOn.every((id) => tasks.find((item) => item.id === id)?.status === 'done');
+        });
+      }
+      const limit = Number.parseInt(options.limit ?? '0', 10);
+      if (Number.isFinite(limit) && limit > 0) filtered = filtered.slice(0, limit);
+      const sources = sourceMap(tasks);
+      const decorated = filtered.map((task) => {
+        const children = tasks.filter((item) => item.parent === task.id);
+        return {
+          ...task,
+          parent: task.parent ?? null,
+          effectiveSource: sources.get(task.id) ?? null,
+          children: children.map((item) => item.id),
+          openChildren: children.filter((item) => !['done', 'canceled'].includes(item.status)).length
+        };
+      });
+      return { data: { tasks: decorated, items: decorated }, exitCode: 0, print: () => printTaskList(decorated) };
+    }
+    if (subcommand === 'edit') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task edit needs a task id');
+      const data = await editTask(dir, taskId, {
+        title: options.title,
+        acceptance: options.acceptance,
+        verification: options.verification,
+        dependsOn: options['depends-on'],
+        priority: options.priority,
+        scope: options.scope,
+        force: Boolean(options.force),
+        parent: options.parent,
+        source: options.source,
+        by: options.by
+      });
+      return { data, exitCode: 0, print: () => console.log(`edited ${taskId}: ${data.changed.join(', ')}`) };
+    }
+    if (subcommand === 'claim') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task claim needs a task id');
+      if (!options.by) throw new UsageError('task claim needs --by <role>:<name>');
+      const data = await claimTask(dir, taskId, { by: options.by, paths: options.paths, dryRun: Boolean(options['dry-run']) });
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          if (data.dryRun) {
+            console.log(`would claim ${taskId} for ${data.lease.domains.join(', ')}`);
+            return;
+          }
+          if (data.takenOver) {
+            console.log(
+              `claimed ${taskId} by taking over a claim with no lease; lease ${data.lease.id} on ${data.lease.domains.join(', ')}`
+            );
+            console.log('  (audit: task.taken_over -- the previous claim was never released)');
+          } else {
+            console.log(`claimed ${taskId}; lease ${data.lease.id} on ${data.lease.domains.join(', ')}`);
+          }
+          if (data.work) {
+            console.log(`  acceptance: ${data.work.acceptance}`);
+            console.log(`  verification: ${data.work.verification}`);
+            for (const record of data.work.records?.open ?? []) {
+              console.log(`  open ${record.id} [${record.kind}] ${record.text}`);
+            }
+            for (const record of data.work.records?.conclusions ?? []) {
+              console.log(`  settled ${record.id}: ${record.resolution ?? record.text}`);
+            }
+            if (data.work.reports?.count) {
+              console.log(`  reports: ${data.work.reports.count} archived (latest ${data.work.reports.latest.id})`);
+            }
+            console.log(`  finish: ${data.work.finish}`);
+          }
+        }
+      };
+    }
+    if (subcommand === 'ask') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task ask needs a task id');
+      if (!options.question) throw new UsageError('task ask needs --question "<one question>"');
+      if (!options.by) throw new UsageError('task ask needs --by <role>:<name>');
+      const data = await askTask(dir, taskId, { question: options.question, by: options.by });
+      return { data, exitCode: 0, print: () => console.log(`asked ${data.question.id} for ${taskId}`) };
+    }
+    if (subcommand === 'answer') {
+      const questionId = args.positionals[0];
+      if (!questionId) throw new UsageError('task answer needs a question id');
+      if (!options.decision) throw new UsageError('task answer needs --decision "<the answer>"');
+      if (!options.by) throw new UsageError('task answer needs --by human:<name>');
+      const data = await answerTask(dir, questionId, { decision: options.decision, by: options.by, followUp: options['follow-up'] || null });
+      return {
+        data,
+        exitCode: 0,
+        print: () => console.log(`answered ${data.question.id}; ${data.task.id} is ${data.task.status}`)
+      };
+    }
+    if (subcommand === 'finish') {
+      if (!options.run) throw new UsageError('task finish needs --run "<command>"');
+      if (!options.by) throw new UsageError('task finish needs --by <role>:<name>');
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task finish needs a task id');
+      // These three were dropped here for several releases: the library
+      // required a disposition while the CLI never passed one, so every
+      // `task finish` from the command line failed. Library-level tests could
+      // not see it. `--report` closes the last extra round: archive the report
+      // in the same call that finishes the task.
+      const data = await finishTask(dir, taskId, {
+        run: options.run,
+        by: options.by,
+        disposition: options.disposition || null,
+        gap: options.gap || null,
+        decision: options.decision || null,
+        report: options.report || null,
+        reportFile: options['report-file'] || null
+      });
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          console.log(`finished ${taskId} (exit 0); evidence ${data.evidence.id}; log ${data.log}`);
+          for (const record of data.records ?? []) console.log(`  record ${record.id}: ${record.text}`);
+          if (data.report) console.log(`  report ${data.report.id}: ${data.report.path}`);
+          for (const warning of data.warnings ?? []) console.log(`  warning ${warning.code}: ${warning.message}`);
+        }
+      };
+    }
+    if (subcommand === 'cancel') {
+      if (!options.reason) throw new UsageError('task cancel needs --reason "<why>"');
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task cancel needs a task id');
+      const data = await cancelTask(dir, taskId, { by: options.by ?? '', reason: options.reason });
+      return { data, exitCode: 0, print: () => console.log(`canceled ${taskId}`) };
+    }
+    if (subcommand === 'recover') {
+      if (!options.reason) throw new UsageError('task recover needs --reason "<why>"');
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task recover needs a task id');
+      const data = await recoverTask(dir, taskId, {
+        to: options.to || 'ready',
+        by: options.by ?? '',
+        reason: options.reason
+      });
+      return { data, exitCode: 0, print: () => console.log(`recovered ${taskId} to ${data.task.status}`) };
+    }
+    if (subcommand === 'reports') {
+      const taskId = args.positionals[0] ?? null;
+      const data = await listTaskReports(dir, { taskId, includeSuperseded: Boolean(options.all) });
+      return { data, exitCode: 0, print: () => {
+        if (data.length === 0) console.log('no reports');
+        for (const report of data) console.log(`${report.id} ${report.taskId} ${report.at} ${report.by} ${report.title ?? ''}`);
+      } };
+    }
+    if (subcommand === 'report-show') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError('task report-show needs a report id');
+      const data = await readTaskReport(dir, id);
+      return { data, exitCode: 0, print: () => {
+        console.log(`${data.id} ${data.taskId} ${data.at} ${data.by}`);
+        console.log(data.text);
+      } };
+    }
+    if (subcommand === 'report-save') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task report-save needs a task id');
+      const data = await saveTaskReport(dir, {
+        taskId,
+        text: options.text || null,
+        sourcePath: options.file || null,
+        actor: options.by,
+        title: options.title || null,
+        supersedes: options.supersedes || null
+      });
+      return { data, exitCode: 0, print: () => console.log(`saved ${data.id} for ${data.taskId}: ${data.path}`) };
+    }
+    if (subcommand === 'report') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task report needs a task id');
+      if (!options.state) throw new UsageError('task report needs --state <status>');
+      const data = await reportTask(dir, taskId, {
+        state: options.state,
+        note: options.note || null,
+        by: options.by || null,
+        dryRun: Boolean(options['dry-run'])
+      });
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          console.log(data.dryRun ? `would move ${taskId} -> ${data.task.status}` : `${taskId}: ${data.task.status}`);
+          for (const warning of data.warnings ?? []) console.log(`  warning ${warning.code}: ${warning.message}`);
+        }
+      };
+    }
+    throw new UsageError(`unknown task subcommand '${subcommand}' (${subcommandsOf('task')})`);
+  }
+
+  if (command === 'evidence') {
+    const dir = dirOf(args, 1);
+    if (subcommand === 'add') {
+      if (!options.task) throw new UsageError('evidence add needs --task <T-NNN>');
+      if (!options.kind) throw new UsageError('evidence add needs --kind <kind>');
+      if (!options.uri) throw new UsageError('evidence add needs --uri <file|url|commit>');
+      if (!options.verdict) throw new UsageError('evidence add needs --verdict <pass|fail|inconclusive>');
+      if (!options.by) throw new UsageError('evidence add needs --by <role>:<name>');
+      const record = await addTaskEvidence(dir, {
+        taskId: options.task,
+        kind: options.kind,
+        uri: options.uri,
+        verdict: options.verdict,
+        by: options.by,
+        note: options.note || null,
+        proves: options.proves ?? null,
+        supersedes: options.supersedes ?? null
+      });
+      return {
+        data: record,
+        exitCode: 0,
+        print: () => {
+          const extra = record.superseded?.length ? `; superseded ${record.superseded.join(', ')}` : '';
+          console.log(`added ${record.id} for ${record.taskId} (${record.verdict})${extra}`);
+        }
+      };
+    }
+    if (subcommand === 'list') {
+      const items = await evidenceFor(dir, options.task || null);
+      return { data: { items }, exitCode: 0, print: () => printEvidence(items) };
+    }
+    if (subcommand === 'retract') {
+      const evidenceId = args.positionals[0];
+      if (!evidenceId) throw new UsageError('evidence retract needs an evidence id');
+      if (!options.by) throw new UsageError('evidence retract needs --by <role>:<name>');
+      if (!options.reason) throw new UsageError('evidence retract needs --reason "<why>"');
+      const record = await retractEvidence(dir, evidenceId, { by: options.by, reason: options.reason });
+      return {
+        data: record,
+        exitCode: 0,
+        print: () => console.log(`retracted ${record.id} (${record.verdict}) by ${record.retracted.by}`)
+      };
+    }
+    throw new UsageError(`unknown evidence subcommand '${subcommand}' (${subcommandsOf('evidence')})`);
+  }
+
+  if (command === 'verify') {
+    const taskId = args.positionals[0];
+    if (!taskId) throw new UsageError('verify needs a task id');
+    const data = await verifyTask(dirOf(args, 1), taskId);
+    return { data, exitCode: data.exitCode, print: () => printChecks({ checks: data.checks, summary: data.summary }) };
+  }
+
+  if (command === 'lease') {
+    const dir = dirOf(args);
+    const state = await loadState(dir);
+    if (subcommand === 'status') {
+      const items = await leaseStatus(dir);
+      return {
+        data: { items },
+        exitCode: 0,
+        print: () => {
+          if (items.length === 0) { console.log('no held leases'); return; }
+          for (const lease of items) {
+            const age = Math.max(0, Math.round((Date.now() - Date.parse(lease.createdAt)) / 1000));
+            const events = (state.audit ?? []).filter(
+              (event) => event.detail?.task === lease.taskId && Date.parse(event.at) >= Date.parse(lease.createdAt)
+            );
+            const last = events.reduce((max, event) => Math.max(max, Date.parse(event.at)), Date.parse(lease.createdAt));
+            const idle = Math.max(0, Math.round((Date.now() - last) / 1000));
+            const who = lease.agent ? `${lease.actor} (${lease.agent})` : lease.actor;
+            console.log(`${lease.taskId}  ${who}  ${age}s  idle ${idle}s  ${lease.domains.join(', ')}`);
+          }
+        }
+      };
+    }
+    if (subcommand === 'release') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('lease release needs a task id');
+      if (!options.by) throw new UsageError('lease release needs --by <role>:<name>');
+      // Releasing an unheld lease already has the requested end state. Refusing
+      // it turns "someone else released it a second ago" into a lane-wide
+      // blocker, and a refusal with no audit entry cannot be proven afterwards.
+      const released = await releaseLease(dir, taskId, options.by);
+      const state = await loadState(dir);
+      appendAudit(state, released ? 'lease.released' : 'lease.release.noop', options.by, {
+        task: taskId,
+        ...(released ? {} : { reason: 'already not held' })
+      });
+      await saveState(dir, state);
+      return {
+        data: { taskId, released, alreadyReleased: !released },
+        exitCode: 0,
+        print: () => console.log(released ? `released ${taskId}` : `${taskId} was already released`)
+      };
+    }
+    if (subcommand === 'reap') {
+      if (!options.by) throw new UsageError('lease reap needs --by human:<name>');
+      const data = await reapLeases(dir, {
+        by: options.by,
+        olderThanHours: options['older-than'] ?? 24,
+        reason: options.reason ?? null
+      });
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          console.log(`reaped ${data.count} lease(s) older than ${data.olderThanHours}h`);
+          for (const item of data.skipped) console.log(`  skipped ${item.taskId}: ${item.message}`);
+        }
+      };
+    }
+    throw new UsageError(`unknown lease subcommand '${subcommand}' (${subcommandsOf('lease')})`);
+  }
+
+  if (command === 'guard') {
+    if (subcommand !== 'commit') throw new UsageError(`unknown guard subcommand '${subcommand}' (commit)`);
+    const dir = dirOf(args);
+    if (!options.task) throw new UsageError('guard commit needs --task <T-NNN>');
+    if (!options.staged && !options.paths) {
+      throw new UsageError('guard commit needs --staged (git diff --cached) or --paths <a,b>');
+    }
+    const stagedPaths = options.paths
+      ? String(options.paths).split(',').map((value) => value.trim()).filter(Boolean)
+      : await gitStagedPaths(dir);
+    if (stagedPaths.length === 0) throw new UsageError('guard commit: no staged paths');
+    const result = await guardCommit(dir, { taskId: options.task, stagedPaths, observe: Boolean(options.observe) });
+    const exitCode = result.ok ? 0 : 3;
+    return {
+      data: result,
+      exitCode,
+      print: () => {
+        if (result.violations.length === 0) {
+          console.log(`guard commit: ${result.taskId} covers all ${result.stagedPaths.length} staged path(s)`);
+          return;
+        }
+        const prefix = result.observed ? 'WOULD-BLOCK' : 'BLOCK';
+        for (const violation of result.violations) console.log(`${prefix} [${violation.code}] ${violation.message}`);
+        if (result.observed) console.log('observe mode: exit 0, no commit was blocked');
+      }
+    };
+  }
+
+  if (command === 'doctor') {
+    const dir = dirOf(args);
+    const data = await doctor(dir);
+    data.checks.unshift({
+      code: 'NODE_VERSION',
+      severity: Number(process.versions.node.split('.')[0]) >= 20 ? 'pass' : 'fail',
+      message: `node ${process.versions.node}`
+    });
+    try {
+      await execFileAsync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { maxBuffer: 1024 * 1024 });
+      data.checks.push({ code: 'GIT_OK', severity: 'pass', message: 'git repository found' });
+    } catch {
+      data.checks.push({ code: 'GIT_MISSING', severity: 'warn', message: 'not a git repository; scope suggest is unavailable' });
+    }
+    data.summary = {
+      pass: data.checks.filter((check) => check.severity === 'pass').length,
+      warn: data.checks.filter((check) => check.severity === 'warn').length,
+      fail: data.checks.filter((check) => check.severity === 'fail').length,
+      unavailable: data.checks.filter((check) => check.severity === 'unavailable').length,
+      total: data.checks.length
+    };
+    const exitCode = data.summary.fail > 0 ? 3 : 0;
+    return {
+      data,
+      exitCode,
+      print: () => {
+        for (const check of data.checks) {
+          console.log(`${check.severity.toUpperCase().padEnd(11)} ${check.code}  ${check.message}`);
+        }
+        console.log(`summary: ${data.summary.pass} pass, ${data.summary.warn} warn, ${data.summary.fail} fail`);
+      }
+    };
+  }
+
+  if (command === 'reindex') {
+    const data = await reindex(dirOf(args));
+    return { data, exitCode: 0, print: () => console.log(`reindexed ${data.project.name} (${data.project.profile}); stage ${data.stage}`) };
+  }
+
+  if (command === 'scope') {
+    if (subcommand !== 'suggest') throw new UsageError('scope supports: suggest');
+    if (!options.task) throw new UsageError('scope suggest needs --task <T-NNN>');
+    const dir = dirOf(args);
+    const { tasks, error } = await parseTasks(dir);
+    if (error) throw new UnavailableError(error.message, error);
+    const task = tasks.find((item) => item.id === options.task);
+    if (!task) throw new RefusedError('TASK_UNKNOWN', `task ${options.task} is not on the task board`, { task: options.task });
+    let logOut;
+    try {
+      ({ stdout: logOut } = await execFileAsync(
+        'git',
+        ['log', '--all', '--format=%H%x1e%B%x00'],
+        { cwd: dir, maxBuffer: 16 * 1024 * 1024 }
+      ));
+    } catch (error) {
+      throw new UnavailableError(
+        `scope suggest needs a git repository at ${dir} (git log failed: ${error.message.split('\n')[0]})`,
+        { dir }
+      );
+    }
+    const commits = logOut
+      .split('\x00')
+      .map((record) => record.trim())
+      .filter(Boolean)
+      .map((record) => {
+        const [hash, ...body] = record.split('\x1e');
+        return { hash: hash.trim(), body: body.join('\x1e') };
+      });
+    const matched = selectTaskCommits(commits, task.id);
+    let files = [];
+    if (matched.length > 0) {
+      const { stdout } = await execFileAsync(
+        'git',
+        ['show', '--name-only', '--format=', '--no-renames', ...matched.map((commit) => commit.hash)],
+        { cwd: dir, maxBuffer: 16 * 1024 * 1024 }
+      );
+      files = stdout.split('\n').map((line) => line.trim()).filter(Boolean);
+    }
+    const data = suggestScopeForTask(task.id, task.scope, files);
+    data.commits = matched.map((commit) => ({ hash: commit.hash.slice(0, 7), subject: commit.body.split('\n')[0] }));
+    if (options.apply) {
+      if (data.suggested.length === 0) throw new UsageError('scope suggest: nothing to apply');
+      if (!options.by) throw new UsageError('scope suggest --apply needs --by <role>:<name>');
+      const applied = await applyTaskScope(dir, task.id, data.suggested, { by: options.by });
+      data.applied = { from: applied.task.scope, by: options.by };
+    }
+    return {
+      data,
+      exitCode: 0,
+      print: () => {
+        console.log(`current:   ${data.current.join(', ')}`);
+        console.log(`suggested: ${data.suggested.length > 0 ? data.suggested.join(', ') : '(no touched file inside the scope)'}`);
+        if (data.outside.length > 0) console.log(`outside:   ${data.outside.join(', ')}`);
+        console.log(`commits:   ${data.commits.length} matched (exact ${options.task} token)`);
+      }
+    };
+  }
+
+  if (command === 'backup') {
+    const data = await backup(dirOf(args), { out: options.out });
+    return { data, exitCode: 0, print: () => console.log(`backed up ${data.project} (schema ${data.schemaVersion}) to ${data.out}`) };
+  }
+
+  if (command === 'restore') {
+    const data = await restore(dirOf(args), { from: options.from, force: Boolean(options.force) });
+    return { data, exitCode: 0, print: () => console.log(`restored ${data.project} from ${data.restoredFrom}`) };
+  }
+
+  if (command === 'a2a') {
+    if (subcommand !== 'serve') throw new UsageError('a2a supports: serve');
+    const port = options.port === undefined ? 8787 : Number.parseInt(options.port, 10);
+    if (!Number.isInteger(port) || port < 0) throw new UsageError('--port must be a non-negative integer');
+    const started = await startA2A({
+      root: dirOf(args),
+      port,
+      cancel: !options['no-cancel']
+    });
+    return {
+      data: { url: started.url, project: started.project, tasks: started.tasks, cancel: !options['no-cancel'] },
+      exitCode: 0,
+      print: () => {
+        console.log(`A2A endpoint: ${started.url} (${started.tasks} task(s), project ${started.project})`);
+        console.log(`agent card:   ${started.url}/.well-known/agent-card.json`);
+        console.log(`cancel:       ${options['no-cancel'] ? 'disabled' : 'enabled as coordinator:a2a'}`);
+        console.log('press Ctrl-C to stop');
+      }
+    };
+  }
+
+  if (command === 'export') {
+    if (!options.a2a) throw new UsageError('export needs --a2a');
+    const data = await exportA2A(dirOf(args));
+    return { data, exitCode: 0, print: () => console.log(`exported ${data.tasks.length} task(s) as A2A`) };
+  }
+
+  if (command === 'compact') {
+    const archiveRetractedDays = Number.parseInt(options['archive-retracted'] ?? '0', 10);
+    if (!Number.isFinite(archiveRetractedDays) || archiveRetractedDays < 0) {
+      throw new UsageError('--archive-retracted needs a positive number of days');
+    }
+    let logsKeepDays = 0;
+    if (options['logs-keep'] !== undefined) {
+      logsKeepDays = Number.parseInt(options['logs-keep'], 10);
+      if (!Number.isFinite(logsKeepDays) || logsKeepDays < 1) {
+        throw new UsageError('--logs-keep needs a positive number of days');
+      }
+    }
+    const data = await compact(dirOf(args), {
+      dryRun: Boolean(options['dry-run']),
+      archiveRetractedDays,
+      logsKeepDays
+    });
+    return { data, exitCode: 0, print: () => printCompact(data) };
+  }
+
+  if (command === 'profile') {
+    if (subcommand !== 'list') throw new UsageError(`unknown profile subcommand '${subcommand}' (list)`);
+    const data = { profiles: listProfiles() };
+    return {
+      data,
+      exitCode: 0,
+      print: () => {
+        for (const profile of data.profiles) console.log(`${profile.id.padEnd(10)} ${profile.title}: ${profile.description}`);
+      }
+    };
+  }
+
+  throw new UsageError(`unknown command '${command}'`);
+}
+
+export async function main(argv) {
+  let args;
+  try {
+    args = parseArgv(argv);
+  } catch (error) {
+    const usageError = error instanceof ProtocolError ? error : new UsageError(error.message);
+    if (argv.includes('--json')) {
+      console.log(JSON.stringify({ ok: false, error: { code: usageError.code, message: usageError.message } }, null, 2));
+    } else {
+      console.error(`error ${usageError.code}: ${usageError.message}`);
+    }
+    return usageError.exitCode;
+  }
+
+  if (typeof args.options.session === 'string' && args.options.session.trim() !== '') {
+    process.env.TRELLIS_SESSION = args.options.session.trim();
+  }
+
+  try {
+    const result = await dispatch(args);
+    if (args.options.json) {
+      console.log(JSON.stringify({ ok: result.exitCode === 0, command: args.command, data: result.data }, null, 2));
+    } else if (args.command && !args.options.help) {
+      result.print();
+    } else if (args.options.help || !args.command) {
+      result.print();
+    }
+    return result.exitCode;
+  } catch (error) {
+    const protocolError = error instanceof ProtocolError
+      ? error
+      : new ProtocolError('INTERNAL', error.message, {}, 1);
+    if (args.options.json) {
+      console.log(JSON.stringify({
+        ok: false,
+        command: args.command,
+        error: {
+          code: protocolError.code,
+          message: protocolError.message,
+          details: protocolError.details ?? null
+        }
+      }, null, 2));
+    } else {
+      console.error(`error ${protocolError.code}: ${protocolError.message}`);
+      if (protocolError.details?.checks) {
+        printChecks({ checks: protocolError.details.checks, summary: summarize(protocolError.details.checks) });
+      }
+    }
+    return protocolError.exitCode;
+  }
+}

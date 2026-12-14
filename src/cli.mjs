@@ -625,19 +625,26 @@ function printTaskShow(data) {
   if (data.claimCommand) console.log(`      claim: ${data.claimCommand}`);
 }
 
-function printTaskList(tasks) {
+function printTaskList(tasks, { total = tasks.length, truncated = false } = {}) {
   if (tasks.length === 0) {
     console.log('no tasks');
     return;
   }
   for (const task of tasks) {
-    console.log(`${task.id}  ${task.status.padEnd(12)} ${task.role.padEnd(10)} ${task.title}`);
-    console.log(`      scope: ${task.scope.join(', ')} | depends: ${task.dependsOn.join(', ') || '-'} | source: ${task.source ?? '-'}`);
+    console.log(`${task.id}  ${String(task.status ?? '').padEnd(12)} ${String(task.role ?? '').padEnd(10)} ${task.title ?? ''}`);
+    // A card has no prose fields; `--full` and `task show` do. Printing must
+    // follow the payload, not assume the full shape.
+    if (Array.isArray(task.scope)) {
+      console.log(
+        `      scope: ${task.scope.join(', ')} | depends: ${(task.dependsOn ?? []).join(', ') || '-'} | source: ${task.source ?? '-'}`
+      );
+    }
     if (task.parent) console.log(`      parent: ${task.parent}`);
     if (task.children?.length) console.log(`      children: ${task.children.join(', ')} (open ${task.openChildren})`);
-    console.log(`      acceptance: ${task.acceptance}`);
-    console.log(`      verification: ${task.verification}`);
+    if (task.acceptance) console.log(`      acceptance: ${task.acceptance}`);
+    if (task.verification) console.log(`      verification: ${task.verification}`);
   }
+  if (truncated) console.log(`(${tasks.length} of ${total}; --limit 0 for all, --full for detail)`);
 }
 
 function printEvidence(items) {
@@ -1194,7 +1201,7 @@ async function dispatch(args) {
           projected: !options.full
         },
         exitCode: 0,
-        print: () => printTaskList(decorated)
+        print: () => printTaskList(decorated, { total, truncated: decorated.length < total })
       };
     }
     if (subcommand === 'edit') {

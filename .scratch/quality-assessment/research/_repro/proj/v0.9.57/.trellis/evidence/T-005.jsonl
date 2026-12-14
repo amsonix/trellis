@@ -1,0 +1,1 @@
+{"type":"add","id":"EV-mxmn5cwr-6ewy2s","taskId":"T-005","kind":"test","uri":"logs/T-005.log","sha256":null,"verdict":"pass","producedBy":"verifier:fixture","producedAt":"2026-12-14T02:16:04.251Z","agent":null,"note":null,"proves":null,"commit":"63ac4c114919dc788dbaec64de36c348139ab5cc","dirty":true,"worktree":"/Users/micoshowtime/Documents/trellis"}
