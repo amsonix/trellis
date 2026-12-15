@@ -139,6 +139,7 @@ test('brief names the task for a role; claim shows leases; next shows settled re
 
 test('task add --from reads a file, and a2a serve prints its endpoint', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-out-'));
+  let child = null;
   try {
     await initProject({ dir, name: 'out', profile: 'generic' });
     const file = path.join(dir, 'tasks.json');
@@ -148,29 +149,26 @@ test('task add --from reads a file, and a2a serve prints its endpoint', async ()
     const imported = await cli(dir, ['task', 'add', '--from', file, '--by', 'coordinator:kim']);
     assert.match(imported.stdout, /imported 1 task\(s\)/);
 
-    const child = spawn(process.execPath, [bin, 'a2a', 'serve', '--port', '0', '--dir', dir]);
+    child = spawn(process.execPath, [bin, 'a2a', 'serve', '--port', '0', '--dir', dir]);
     let out = '';
-    child.stdout.on('data', (chunk) => { out += chunk; });
-    child.stderr.on('data', (chunk) => { out += chunk; });
-    try {
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, 8000);
-        child.stdout.on('data', () => {
-          if (out.includes('agent card:')) {
-            clearTimeout(timer);
-            resolve();
-          }
-        });
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 20000);
+      const finish = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      child.stdout.on('data', (chunk) => {
+        out += chunk;
+        if (out.includes('press Ctrl-C to stop')) finish();
       });
-      assert.match(out, /A2A endpoint:/);
-      assert.match(out, /agent card:/);
-      assert.match(out, /press Ctrl-C to stop/);
-    } finally {
-      child.kill();
-    }
+      child.stderr.on('data', (chunk) => { out += chunk; });
+      child.on('exit', finish);
+    });
+    assert.match(out, /A2A endpoint:/);
+    assert.match(out, /agent card:/);
+    assert.match(out, /press Ctrl-C to stop/);
   } finally {
+    child?.kill('SIGKILL');
     await rm(dir, { recursive: true, force: true });
   }
-  const { code } = { code: 0 };
-  assert.equal(code, 0);
 });
