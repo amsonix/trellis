@@ -21,11 +21,13 @@ const sample = [
   'ℹ all files         |  92.71 |    77.40 |   87.03 | '
 ].join('\n');
 
-test('parseFileRows keeps the worst duplicate basename', () => {
+test('parseFileRows keys modules by path, keeping same-named servers apart', () => {
   const rows = parseFileRows(sample);
-  assert.equal(rows.get('cli.mjs').branches, 46.84);
-  assert.equal(rows.get('project.mjs').lines, 94.24);
-  assert.equal(rows.get('server.mjs').functions, 7.84);
+  assert.equal(rows.get('src/cli.mjs').branches, 46.84);
+  assert.equal(rows.get('src/core/project.mjs').lines, 94.24);
+  assert.equal(rows.get('src/core/server.mjs').functions, 7.84);
+  assert.equal(rows.get('src/mcp/server.mjs').branches, 66.67);
+  assert.equal(rows.size, 4, 'both server.mjs rows survive');
 });
 
 test('a named module below its floor fails the gate', () => {

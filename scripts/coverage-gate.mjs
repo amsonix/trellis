@@ -35,35 +35,38 @@ export const COVERAGE_EXEMPT = new Set(['server.mjs', 'coverage-gate.mjs', 'nega
 
 export function parseFileRows(stdout) {
   const rows = new Map();
+  const stack = [];
   for (const line of stdout.split('\n')) {
-    const match = line.match(/^\u2139\s+(\S+\.mjs)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|/);
+    const match = line.match(/^\u2139(\s*)(\S+)\s*\|\s*([\d.]*)\s*\|\s*([\d.]*)\s*\|\s*([\d.]*)\s*\|/);
     if (!match) continue;
-    const [, name, lines, branches, functions] = match;
-    const value = {
+    const [, spaces, name, lines, branches, functions] = match;
+    const depth = spaces.length - 1;
+    if (!lines) {
+      // A directory header: remember it for the rows below.
+      stack[depth] = name;
+      stack.length = depth + 1;
+      continue;
+    }
+    // Rows are keyed by path, not basename: a2a/server.mjs and mcp/server.mjs
+    // are different modules, and merging them hid one of the 42.
+    const key = [...stack.slice(0, depth), name].join('/');
+    rows.set(key, {
       lines: Number.parseFloat(lines),
       branches: Number.parseFloat(branches),
       functions: Number.parseFloat(functions)
-    };
-    // The same basename can appear under two directories; keep the worse one.
-    const previous = rows.get(name);
-    rows.set(name, previous
-      ? {
-          lines: Math.min(previous.lines, value.lines),
-          branches: Math.min(previous.branches, value.branches),
-          functions: Math.min(previous.functions, value.functions)
-        }
-      : value);
+    });
   }
   return rows;
 }
 
 export function evaluateFileFloors(rows) {
   const failures = [];
-  for (const [name, value] of rows) {
+  for (const [path, value] of rows) {
+    const name = path.split('/').pop();
     if (COVERAGE_EXEMPT.has(name)) continue;
     const named = FILE_FLOORS[name];
     const floor = named ?? MODULE_FLOORS;
-    const label = named ? name : `${name} (default floor)`;
+    const label = named ? path : `${path} (default floor)`;
     if (!(value.lines >= floor.lines)) failures.push(`${label} lines ${value.lines}% < ${floor.lines}%`);
     if (!(value.branches >= floor.branches)) failures.push(`${label} branches ${value.branches}% < ${floor.branches}%`);
     if (!(value.functions >= floor.functions)) failures.push(`${label} functions ${value.functions}% < ${floor.functions}%`);

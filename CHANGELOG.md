@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The coverage gate keyed rows by file basename, so `src/a2a/server.mjs` and
+  `src/mcp/server.mjs` collapsed into one entry and the report spoke of 41
+  modules instead of 42. Rows are now keyed by path and both servers report
+  separately.
+- 430 `node:test` cases; coverage gate reports 42 modules.
+
 ## [0.9.90] - 2026-12-15
 
 ### Changed
