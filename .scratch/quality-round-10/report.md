@@ -42,6 +42,12 @@ assert.equal(ok.restored ?? ok.entries ?? true, ok.restored ?? ok.entries ?? tru
 
 另外，**没有 stale/重入锁的专门测试**；health 默认只打印计数，清单需要 `--json`。
 
+## 三之二、第十轮整改（0.9.94）
+
+- 修掉恒真断言：`restore --force` 现在断言 `root`、`restoredFrom`、`project`，不再是 `x === x`。
+- 新增 `test/lock.test.mjs`：同调用栈重入、两个调用者串行化、死进程 stale 锁回收（旧 mtime + 死 pid）。
+- 432 测试；coverage-gate ok（92.01/82.97/86.85，42 模块，最低分支 `src/a2a/server.mjs` 66.67%）。
+
 ## 四、仍未消除
 
 - 真实 Agent 行为率、跨项目泛化、长期维护成本（第十次重申）。
