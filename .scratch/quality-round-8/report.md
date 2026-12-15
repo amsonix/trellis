@@ -34,6 +34,13 @@
 2. **注释与实现不符**：coverage-gate 的注释说会打印 spread，实际没有。
 3. **agent-loop 只断言 SKILL.md 的 3 条命令**，不是完整契约。
 
+## 三之二、第九轮整改（0.9.90）
+
+- **在进程内测量覆盖率**：把六个 CLI 测试套件改为直接调用 `main()`（新增 `test/cli-inproc.mjs`），覆盖率门通过 `NODE_OPTIONS=--import test/disable-child-coverage.mjs` 让测试文件进程在 spawn CLI 前删掉 `NODE_V8_COVERAGE`，子进程不再产生覆盖率。
+- 读数从 57.8–62.6 的 4.8pp 噪声收敛到约 0.7pp：cli 行 96.4%、分支 85.0%、函数 88.5%；门槛升到 95/80/85。
+- 行为测试增加两条：`done` 报告必须有通过证据、gate 审批人不能是产出者（各自与 AGENTS.md 文档成对断言）。
+- 430 测试。
+
 ## 四、仍未消除
 
 - 真实 Agent 行为率、跨项目泛化、长期维护成本（第八次重申）。
