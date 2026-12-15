@@ -38,6 +38,14 @@
 2. **hint 行为测试只查 exit 2**：5 条 exit 3 的方向错误全绿。判据被弱化为"能跑不报 USAGE"，不是"能修"。
 3. **过期注释**：`test/blocking-checks.test.mjs:398` 仍称 `LOCK_UNREADABLE` 无控制，`:675` 已有控制。
 
+## 三之二、第六轮整改（0.9.83）
+
+- `--depends-on -` 现在**清空依赖**（原来会加一个名为 `-` 的依赖）——修的是 hint 指向的命令本身。
+- 5 条方向错的 hint 改为指向能清除触发的动作：legacy/bogus 状态让改板子行、`TASK_FINISH_FAILED` 让先撤失败证据、`TASK_BLOCKED_BY_DEPENDENCY` 可现在真的清除。
+- `AGENTS.md`、`README.md`、`README.zh.md` 不再说 `task ask` 阻塞任务；`README.zh.md` 的 `<Q-NNN>` 改为 `<R-NNN>`；docs 测试扩到这三个文件加中文。
+- 删掉那条"LOCK_UNREADABLE 无控制"的过期注释；补一条 `--depends-on -` 的测试。
+- 395 测试。
+
 ## 四、仍未消除
 
 - 严格口径 5 条 hint 方向错。
