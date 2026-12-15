@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `test/core-branches.test.mjs` asserted `restore --force` with the same
+  expression on both sides (always true). It now checks `root`,
+  `restoredFrom` and `project`.
+
+### Added
+
+- `test/lock.test.mjs`: re-entrancy inside one call stack, serialisation of two
+  callers, and reclaiming a stale `.trellis/.lock` left by a dead process.
+- 432 `node:test` cases; lock branch coverage rose above the previous 61.54%
+  low (the lowest is now `src/a2a/server.mjs` 66.67%).
+
 ## [0.9.93] - 2026-12-15
 
 ### Changed

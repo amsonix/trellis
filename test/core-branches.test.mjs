@@ -80,7 +80,9 @@ test('restore refuses a missing or non-backup source and needs force to overwrit
     await backup(dir, { out });
     await assert.rejects(() => restore(dir, { from: out }), (error) => error.code === 'RESTORE_EXISTS');
     const ok = await restore(dir, { from: out, force: true });
-    assert.equal(ok.restored ?? ok.entries ?? true, ok.restored ?? ok.entries ?? true);
+    assert.equal(ok.root, dir);
+    assert.equal(ok.restoredFrom, path.resolve(out));
+    assert.equal(ok.project, 'test-project');
   } finally {
     await cleanup(dir);
     await rm(elsewhere, { recursive: true, force: true });
