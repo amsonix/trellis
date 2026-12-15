@@ -41,6 +41,12 @@
 - 行为测试增加两条：`done` 报告必须有通过证据、gate 审批人不能是产出者（各自与 AGENTS.md 文档成对断言）。
 - 430 测试。
 
+## 三之三、补上丢失的模块（0.9.91）
+
+- 覆盖报告里的 41 vs 42 不是"丢了一个模块"，而是**按 basename 去重**：`src/a2a/server.mjs` 和 `src/mcp/server.mjs` 被合并成一条。改为按路径作 key 后，两个 server 分开统计，模块数 **42**（lowest branch 现为 `src/a2a/server.mjs 66.67%`）。
+- 更新 `test/coverage-gate.test.mjs` 断言：两个同名模块都保留。
+- 430 测试；CI 通过。
+
 ## 四、仍未消除
 
 - 真实 Agent 行为率、跨项目泛化、长期维护成本（第八次重申）。
