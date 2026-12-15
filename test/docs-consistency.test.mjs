@@ -79,3 +79,12 @@ test('the documents state the behaviours the code implements', async () => {
   assert.ok(!readme.includes('move a decision request to `pending`'));
   assert.ok(!spec.includes('moves the task to `pending`'));
 });
+
+test('no document teaches that task ask blocks a task', async () => {
+  for (const name of ['AGENTS.md', 'README.md', 'README.zh.md']) {
+    const text = await readFile(path.join(root, name), 'utf8');
+    assert.ok(!/task ask[^\n]*blocks the task/i.test(text), `${name} still says task ask blocks the task`);
+    assert.ok(!text.includes('置为阻塞'), `${name} still says task ask blocks the task`);
+    assert.ok(!text.includes('<Q-NNN>'), `${name} still teaches <Q-NNN>`);
+  }
+});

@@ -1458,7 +1458,8 @@ export async function editTask(root, taskId, { title, acceptance, verification, 
     dependencies = (Array.isArray(dependsOn) ? dependsOn : [dependsOn])
       .flatMap((value) => String(value ?? '').split(','))
       .map((value) => value.trim())
-      .filter(Boolean);
+      // `--depends-on -` clears the list, as `-` means "none" on the board.
+      .filter((value) => Boolean(value) && value !== '-');
     fields.dependsOn = dependencies.length > 0 ? dependencies.join(', ') : '-';
   }
   if (Object.keys(fields).length === 0) throw new UsageError('task edit needs at least one field');

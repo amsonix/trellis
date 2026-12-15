@@ -395,9 +395,8 @@ test('WRITABLE_FAIL fires on a read-only project directory', async (t) => {
   }
 });
 
-// LOCK_UNREADABLE is the one blocking check still without a control: it fires
-// when stat() fails for a reason other than ENOENT, which needs a filesystem
-// fault rather than a permission bit. Tracked in the quality report.
+// LOCK_UNREADABLE fires when stat() fails for a reason other than ENOENT; the
+// fixture below triggers ELOOP with a self-referential symlink.
 
 // Pinning round: these six were "named" but not pinned — a test asserted the
 // code existed, never that it blocked.
@@ -673,6 +672,24 @@ test('ARTIFACT_UNKNOWN blocks and a stat error on the lock blocks', async () => 
     await symlink('.lock', path.join(dir, '.trellis/.lock')).catch(() => {});
     const result = await doctor(dir);
     assertPinned(result.checks, 'LOCK_UNREADABLE');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('--depends-on - clears the dependency list', async () => {
+  const { editTask } = await import('../src/core/project.mjs');
+  const { addTask } = await import('../src/core/mutations.mjs');
+  const { parseTasks } = await import('../src/core/tasks.mjs');
+  const dir = await makeProject('generic');
+  try {
+    await addTask(dir, {
+      title: 'Dependency', scope: 'bench/dep', acceptance: 'a', verification: 'true', by: 'coordinator:kim'
+    });
+    await editTask(dir, 'T-001', { dependsOn: ['T-002'], by: 'coordinator:kim' });
+    await editTask(dir, 'T-001', { dependsOn: '-', by: 'coordinator:kim' });
+    const { tasks } = await parseTasks(dir);
+    assert.deepEqual(tasks.find((task) => task.id === 'T-001').dependsOn, []);
   } finally {
     await cleanup(dir);
   }

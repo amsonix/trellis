@@ -12,15 +12,15 @@ export const HINTS = {
   // Tasks
   TASK_UNKNOWN: 'run `trellis task list` to see the ids on this board',
   TASK_TRANSITION: 'run `trellis task show <T-NNN>` to see the current state',
-  TASK_STATE_LEGACY: 'set it with `trellis task report <T-NNN> --state todo --by <role>:<name>` and record why with `trellis record add --kind gap --text <why> --from <T-NNN> --by <role>:<name>`',
+  TASK_STATE_LEGACY: 'legacy statuses are read-only: edit the Status cell in `.trellis/docs/TASKS.md` to todo or ready, then run `trellis check`',
   TASK_NOT_CLAIMABLE: 'run `trellis task show <T-NNN>` to see its state',
   TASK_ROLE: 'claim with the role the row names: `trellis task claim <T-NNN> --by executor:<name>`',
   TASK_LEASE_HELD: 'release it with `trellis lease release <T-NNN> --by <actor>`',
   TASK_FINISH_STATE: 'claim the task first: `trellis task claim <T-NNN> --by <actor>`',
-  TASK_FINISH_FAILED: 'read the log path in the error, then `trellis task finish <T-NNN> --run <cmd> --disposition clear --by <role>:<name>`',
+  TASK_FINISH_FAILED: 'retract the failed evidence first: `trellis evidence list --task <T-NNN>`, `trellis evidence retract <EV-id> --by reviewer:<name> --reason <text>`, then `trellis task finish <T-NNN> --run <cmd> --disposition clear --by <role>:<name>`',
   TASK_DISPOSITION_REQUIRED: 'finish with a disposition: `trellis task finish <T-NNN> --run <cmd> --disposition clear --by <role>:<name>`',
   TASK_OPEN_CHILDREN: 'finish or cancel the children first: `trellis task list --children-of <T-NNN>`',
-  TASK_BLOCKED_BY_DEPENDENCY: 'finish the task it depends on: `trellis task edit <T-NNN> --depends-on - --by <role>:<name>`',
+  TASK_BLOCKED_BY_DEPENDENCY: 'finish the task it depends on, or clear the link: `trellis task edit <T-NNN> --depends-on - --by <role>:<name>`',
   TASK_PARENT_UNKNOWN: 'run `trellis task list` to pick an existing parent',
   TASK_PARENT_CLOSED: 'pick a parent that is still open: `trellis task edit <T-NNN> --parent <T-NNN> --by <role>:<name>`',
   TASK_PARENT_DEPTH: 'attach it to a top-level task: `trellis task edit <T-NNN> --parent <T-NNN> --by <role>:<name>`',
@@ -32,7 +32,7 @@ export const HINTS = {
   TASK_STALE_TAKEOVER_REFUSED: 'release the stale claim first: `trellis task recover <T-NNN> --by human:<name> --reason "<why>"`',
 
   // Evidence
-  EVIDENCE_REQUIRED: 'add passing evidence: `trellis evidence add --task <T-NNN> --kind test --uri <file> --verdict pass --by <role>:<name>`',
+  EVIDENCE_REQUIRED: 'if a failed record blocks, retract it first: `trellis evidence retract <EV-id> --by reviewer:<name> --reason <text>`; otherwise add a pass: `trellis evidence add --task <T-NNN> --kind test --uri <file> --verdict pass --by <role>:<name>`',
   EVIDENCE_UNKNOWN: 'run `trellis evidence list --task <T-NNN>` to see the ids',
   EVIDENCE_ALREADY_RETRACTED: 'add a new record: `trellis evidence add --task <T-NNN> --kind test --uri <file> --verdict pass --by <role>:<name>`',
 
@@ -75,7 +75,7 @@ export const HINTS = {
   TASK_LEASE_HELD_BY_OTHER: 'release it: `trellis lease release <T-NNN> --by <actor>`',
   TASK_SCOPE_INVALID: 'use a relative path without `..` or `*`: `trellis task edit <T-NNN> --scope <paths> --by <role>:<name>`',
   TASK_SCOPE_PROSE: 'edit the scope cell in `.trellis/docs/TASKS.md`, then `trellis check`',
-  TASK_STATUS_INVALID: 'fix the row, or set it with `trellis task report <T-NNN> --state todo --by <role>:<name>`',
+  TASK_STATUS_INVALID: 'fix the Status cell in `.trellis/docs/TASKS.md` to todo/ready/in_progress/done, then run `trellis check`',
   TASK_CANCEL_ROLE: 'cancel with `trellis task cancel <T-NNN> --by human:<name> --reason <why>`',
   TASK_CANCEL_STATE: 'run `trellis task show <T-NNN>` to see its state',
   TASK_RECOVER_ROLE: 'recover with `trellis task recover <T-NNN> --by human:<name> --reason <why>`',

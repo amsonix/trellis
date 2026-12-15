@@ -267,7 +267,7 @@ trellis task add --title <text> --scope <paths> --acceptance <text> --verificati
                    --by <role>:<name>
 trellis task claim <T-NNN> --by <role>:<name> [--dir <dir>]
 trellis task ask <T-NNN> --question <text> --by <role>:<name>
-trellis task answer <Q-NNN> --decision <text> --by human:<name>
+trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>
 trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
 trellis task cancel <T-NNN> --by human:<name> --reason <text>
 trellis task finish <T-NNN> --run <command> --by <role>:<name>
@@ -310,8 +310,9 @@ trellis help [command] [subcommand]
 每个任务最多派生 3 个跟进、最深 2 层；超出则和普通新任务一样让规划 gate 失效，
 交由人决策。
 
-决策以「问题」的形式向上走：`task ask` 把任务置为阻塞并记录问题，`next`/`report`
-会以 `needsUser` 呈现，只有 human 能 `task answer`。回答后任务回到提问前的状态。
+决策以记录的形式向上走：`task ask` 记录一条 decision，不改任务状态；`next`/`report`
+会把它作为 open record 呈现，只有 human 能用 `task answer` 解决。需要后续工作的决定，
+必须有一个在 Source 里带 `RECORD#R-NNN` 的跟进任务。
 
 退出码是约定的一部分：
 

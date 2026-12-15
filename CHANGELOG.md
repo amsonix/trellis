@@ -4,6 +4,22 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `--depends-on -` now clears the dependency list (`-` means "none" on the
+  board); before it added a dependency on a task named `-`.
+- Five hints that exited non-2 but did not clear their trigger now point at the
+  action that does: legacy/invalid statuses say to edit the board row, a failed
+  finish says to retract the failed evidence first, and a blocked dependency can
+  be cleared with `--depends-on -`.
+- AGENTS.md, README.md and README.zh.md no longer say `task ask` blocks the
+  task; README.zh.md no longer teaches `<Q-NNN>`. A docs test now covers all
+  three files plus the Chinese one.
+- Removed a stale test comment claiming `LOCK_UNREADABLE` had no control.
+- 395 `node:test` cases.
+
 ## [0.9.82] - 2026-12-15
 
 ### Fixed

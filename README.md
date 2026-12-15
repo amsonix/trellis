@@ -398,9 +398,10 @@ parent's scope, depends on it, and does **not** re-open G3/G4. It is capped at
 three follow-ups per task and two levels deep; anything else still stales the
 plan gates and needs a human.
 
-Decisions travel as questions: `task ask` blocks the task and records the
-question, `next`/`report` surface it as `needsUser`, and only a human can
-`task answer`. The task then returns to the status it had before the question.
+Decisions travel as records: `task ask` records a `decision` without changing
+the task's status, `next`/`report` surface it as an open record, and only a
+human can resolve it with `task answer`. A resolved decision that requires work
+must name a follow-up task with `RECORD#R-NNN` in its Source.
 
 Exit codes are part of the contract:
 
