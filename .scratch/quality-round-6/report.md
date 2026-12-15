@@ -40,6 +40,13 @@
 - 33 个死导出全部收回 `export`（内部仍用）；health 棘轮到 **0** 死导出。
 - 399 测试。
 
+## 三之三、第八轮整改（0.9.85）
+
+- **结构债**：`gates`、`adr`、`docs`、`board` 改用 `util` 的 `listDirStrict`/`ensureDir`/`writeText`，不再 import `node:fs`；`exportA2A` 改由调用方传入 state。health 记录 `node:fs` **15→11**、`store` **11→10**。
+- **文档测试行为化**：`test/docs-behavior.test.mjs` 跑真实行为（ask 不改状态、`next` 上限）并断言文档写了同一件事。
+- **CLI 覆盖**：`test/cli-usage.test.mjs` 跑 30 条用法错误；`test/cli-human.test.mjs` 覆盖人类 `next` 输出（含记录）。cli 分支 52.3%→51–56%（并发下波动），最低分支模块换成 `text.mjs`。
+- 403 测试。
+
 ## 四、仍未消除
 
 - 文档测试仍是**字面断言**（"不含 blocks the task"），不是行为断言；hint 严格方向也没有自动化测试（靠人工构造触发状态验证）。
