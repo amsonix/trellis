@@ -231,7 +231,7 @@ function parseArgv(argv) {
 
   const command = positionals.shift() ?? null;
   let subcommand = null;
-  if (['task', 'evidence', 'lease', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'skill', 'board'].includes(command)) {
+  if (['task', 'evidence', 'lease', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'skill', 'board', 'a2a'].includes(command)) {
     subcommand = positionals.shift() ?? null;
   }
   validateFlags(command, subcommand, options);

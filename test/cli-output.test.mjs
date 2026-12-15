@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -135,4 +135,42 @@ test('brief names the task for a role; claim shows leases; next shows settled re
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('task add --from reads a file, and a2a serve prints its endpoint', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-out-'));
+  try {
+    await initProject({ dir, name: 'out', profile: 'generic' });
+    const file = path.join(dir, 'tasks.json');
+    await writeFile(file, JSON.stringify([
+      { title: 'From file', scope: 'bench/fromfile', acceptance: 'a', verification: 'true' }
+    ]));
+    const imported = await cli(dir, ['task', 'add', '--from', file, '--by', 'coordinator:kim']);
+    assert.match(imported.stdout, /imported 1 task\(s\)/);
+
+    const child = spawn(process.execPath, [bin, 'a2a', 'serve', '--port', '0', '--dir', dir]);
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { out += chunk; });
+    try {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 8000);
+        child.stdout.on('data', () => {
+          if (out.includes('agent card:')) {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+      });
+      assert.match(out, /A2A endpoint:/);
+      assert.match(out, /agent card:/);
+      assert.match(out, /press Ctrl-C to stop/);
+    } finally {
+      child.kill();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  const { code } = { code: 0 };
+  assert.equal(code, 0);
 });

@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `trellis a2a serve` always answered `a2a supports: serve`: `a2a` was missing
+  from the list of commands that take a subcommand, so the subcommand was never
+  parsed. It works now.
+
+### Changed
+
+- Branch coverage: `text.mjs` 55.8→71.2%, `backup.mjs` 66.7→91.7%,
+  `docs.mjs` 56.3→66.7%, `adr.mjs` 68.8→77.1%; `cli.mjs` 59–61% depending on the
+  run (concurrency). New tests cover clipping/wide characters, front-matter
+  states, ADR status updates and role refusals, restore refusals and `--force`,
+  the file form of `task add --from`, and the `a2a serve` banner.
+- 418 `node:test` cases.
+
 ## [0.9.86] - 2026-12-15
 
 ### Fixed
