@@ -60,6 +60,7 @@
 - 分支覆盖：`text.mjs` 55.8→71.2%、`backup.mjs` 66.7→91.7%、`docs.mjs` 56.3→66.7%、`adr.mjs` 68.8→77.1%；`cli.mjs` 约 59–61%。
 - `a2a serve` 测试曾不稳定（在 `agent card:` 出现时就结束，最后一行还没到），改为等最后一行；全套连跑两次 418/418。
 - 418 测试。
+- 0.9.88：CLI 分支 61.7→62.6%；补 brief 阻塞检查、claim 记录与报告、task show 父子、`--ready` 过滤、`guard commit --staged` 无 git 报错；422 测试。
 
 ## 四、仍未消除
 
