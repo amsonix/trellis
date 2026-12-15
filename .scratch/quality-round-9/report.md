@@ -45,6 +45,7 @@
 - records、reports、evidence、lease、doctor 改走 util（`appendDurable`/`readText`/`writeText`/`ensureDir`/`statIfExists`/`isWritable`/`listDirStrict`）。
 - AGENTS.md 那句「只有 store/evidence/lease 碰 .trellis」改成真实的六个 `node:fs` 导入者，并指向 `npm run health`。
 - 430 测试；cov gate ok（42 模块，91.79/82.94/86.85）。
+- 0.9.93：再降到 `node:fs` 导入者 **1**（只剩 util）；lock/backup/compact/project/store 走 util helper（openExclusive、touch、removeFile、removeTree、copyTree、writeTextExclusive、appendText、statIfExists）。AGENTS.md 改为「util 是唯一 fs 边界」。cov gate ok（42 模块，91.89/83.13/86.85，最低分支 src/core/lock.mjs 61.54%）。
 
 ## 四、仍未消除
 
