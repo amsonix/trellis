@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { initProject } from '../src/core/project.mjs';
 import { approveGate } from '../src/core/gates.mjs';
 import { claimTask } from '../src/core/mutations.mjs';
-import { addRecord } from '../src/core/records.mjs';
+import { addRecord, resolveRecord } from '../src/core/records.mjs';
+import { addTask } from '../src/core/mutations.mjs';
 
 // Round 8 left validation and guard branches uncovered.
 const execFileAsync = promisify(execFile);
@@ -120,6 +121,69 @@ test('guard commit prints block and observe outcomes; verify prints its checks',
 
     const verify = await cli(dir, ['verify', 'T-001']);
     assert.notEqual(verify.code, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('brief prints blocking checks', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-branch-'));
+  try {
+    await initProject({ dir, name: 'branches', profile: 'generic' });
+    const file = path.join(dir, '.trellis/PROJECT.md');
+    const text = await readFile(file, 'utf8');
+    await writeFile(file, text.replace(/(## Problem\s*\n)([\s\S]*?)(?=\n## )/, '$1\n'));
+    const brief = await cli(dir, ['brief']);
+    assert.match(brief.stdout, /FAIL SECTION_EMPTY/);
+    assert.match(brief.stdout, /Checks: \d+ pass/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('claim prints open and settled records and archived reports', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-branch-'));
+  try {
+    await admitted(dir);
+    await addRecord(dir, { kind: 'gap', text: 'watch', fromTask: 'T-001', by: 'executor:w1' });
+    await addRecord(dir, { kind: 'decision', text: 'which?', fromTask: 'T-001', by: 'executor:w1' });
+    await resolveRecord(dir, 'R-002', { resolution: 'that way', by: 'human:alice', followUp: 'none' });
+    await cli(dir, ['task', 'report-save', 'T-001', '--text', 'earlier', '--by', 'executor:w1']);
+    const claimed = await cli(dir, ['task', 'claim', 'T-001', '--by', 'executor:w1']);
+    assert.match(claimed.stdout, /open R-001 \[gap\] watch/);
+    assert.match(claimed.stdout, /settled R-002: that way/);
+    assert.match(claimed.stdout, /reports: 1 archived/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('task show prints parent and children, and --ready filters', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-branch-'));
+  try {
+    await admitted(dir);
+    await addTask(dir, { title: 'Child', scope: 'src/child', acceptance: 'a', verification: 'true', parent: 'T-001', by: 'coordinator:kim' });
+    const parent = await cli(dir, ['task', 'show', 'T-001', '--context']);
+    assert.match(parent.stdout, /children: T-002:todo/);
+    const child = await cli(dir, ['task', 'show', 'T-002', '--context']);
+    assert.match(child.stdout, /parent task: T-001/);
+
+    await claimTask(dir, 'T-002', { by: 'executor:w1' });
+    const ready = await cli(dir, ['task', 'list', '--ready']);
+    assert.match(ready.stdout, /T-001/);
+    assert.ok(!/^T-002/m.test(ready.stdout), ready.stdout);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('guard commit --staged needs a git repository', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-branch-'));
+  try {
+    await initProject({ dir, name: 'branches', profile: 'generic' });
+    const result = await cli(dir, ['guard', 'commit', '--task', 'T-001', '--staged']);
+    assert.equal(result.code, 4);
+    assert.match(result.stderr, /cannot read staged paths with git/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
