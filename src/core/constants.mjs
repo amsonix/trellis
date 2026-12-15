@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = '0.9.82';
+export const PROTOCOL_VERSION = '0.9.83';
 export const SCHEMA_VERSION = 3;
 export const META_DIR = '.trellis';
 
