@@ -1,8 +1,7 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError, ProtocolError } from './errors.mjs';
-import { exists, nowIso, parseActor, syncFile, syncDirectory } from './util.mjs';
+import { exists, nowIso, parseActor, syncFile, syncDirectory, appendDurable, readText } from './util.mjs';
 
 const RECORDS_FILE = `${META_DIR}/records.jsonl`;
 
@@ -15,21 +14,13 @@ function recordsPath(root) {
 }
 
 async function appendEvent(file, event) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const handle = await fs.open(file, 'a');
-  try {
-    await handle.appendFile(`${JSON.stringify(event)}\n`, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await syncDirectory(path.dirname(file));
+  await appendDurable(file, `${JSON.stringify(event)}\n`);
 }
 
 async function loadRecords(root) {
   const file = recordsPath(root);
   if (!(await exists(file))) return new Map();
-  const text = await fs.readFile(file, 'utf8');
+  const text = await readText(file);
   const lines = text.split('\n');
   const torn = !text.endsWith('\n');
   const map = new Map();

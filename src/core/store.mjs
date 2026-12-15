@@ -1,13 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { SCHEMA_VERSION, ALL_GATES, META_DIR } from './constants.mjs';
+import { SCHEMA_VERSION, ALL_GATES, META_DIR, STATE_DIR, AUDIT_FILE } from './constants.mjs';
 import { UnavailableError } from './errors.mjs';
 import { nowIso, readJson, renameWithRetry, writeJson, syncFile, syncDirectory } from './util.mjs';
 import { currentAgent, currentSession } from './identity.mjs';
 
-export const STATE_DIR = META_DIR;
 const STATE_FILE = 'state.json';
-export const AUDIT_FILE = 'audit.jsonl';
 const AUDIT_KEEP = 200;
 
 function stateDir(root) {

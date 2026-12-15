@@ -4,12 +4,13 @@
  * `doctor` must never throw for a broken project: it reports what it found and
  * lets the caller decide the exit code.
  */
-import fs from 'node:fs/promises';
 import path from 'node:path';
-import { loadState, STATE_DIR } from './store.mjs';
+import { loadState } from './store.mjs';
+import { STATE_DIR } from './constants.mjs';
 import { parseTasks } from './tasks.mjs';
 import { readEvidenceEvents } from './evidence.mjs';
 import { makeCheck, summarize } from './checks.mjs';
+import { isWritable, readText, statIfExists } from './util.mjs';
 
 export async function doctor(root) {
   const checks = [];
@@ -36,7 +37,7 @@ export async function doctor(root) {
 
   const leasesFile = path.join(root, STATE_DIR, 'leases.json');
   try {
-    const ledger = JSON.parse(await fs.readFile(leasesFile, 'utf8'));
+    const ledger = JSON.parse(await readText(leasesFile));
     if (!Array.isArray(ledger.items)) throw new Error('leases.json has no items array');
     add('LEASES_OK', 'pass', `${ledger.items.length} held lease(s)`);
   } catch (error) {
@@ -46,23 +47,21 @@ export async function doctor(root) {
 
   const lockFile = path.join(root, '.trellis/.lock');
   try {
-    const stat = await fs.stat(lockFile);
-    const age = Date.now() - stat.mtimeMs;
-    add(
-      age > 20_000 ? 'LOCK_STALE' : 'LOCK_HELD',
-      'warn',
-      `lock file present, ${Math.round(age / 1000)}s old`
-    );
+    const stat = await statIfExists(lockFile);
+    if (stat) {
+      const age = Date.now() - stat.mtimeMs;
+      add(
+        age > 20_000 ? 'LOCK_STALE' : 'LOCK_HELD',
+        'warn',
+        `lock file present, ${Math.round(age / 1000)}s old`
+      );
+    }
   } catch (error) {
-    if (error.code !== 'ENOENT') add('LOCK_UNREADABLE', 'fail', error.message);
+    add('LOCK_UNREADABLE', 'fail', error.message);
   }
 
-  try {
-    await fs.access(root, fs.constants.W_OK);
-    add('WRITABLE_OK', 'pass', 'project directory is writable');
-  } catch {
-    add('WRITABLE_FAIL', 'fail', 'project directory is not writable');
-  }
+  if (await isWritable(root)) add('WRITABLE_OK', 'pass', 'project directory is writable');
+  else add('WRITABLE_FAIL', 'fail', 'project directory is not writable');
 
   return { root, checks, summary: summarize(checks) };
 }

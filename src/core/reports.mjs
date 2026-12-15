@@ -1,8 +1,7 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError, ProtocolError } from './errors.mjs';
-import { exists, nowIso, parseActor, syncFile, syncDirectory, fileSha256 } from './util.mjs';
+import { appendDurable, ensureDir, exists, fileSha256, nowIso, parseActor, readText, syncDirectory, syncFile, writeText } from './util.mjs';
 
 const REPORTS_DIR = `${META_DIR}/reports`;
 const REPORT_INDEX = `${META_DIR}/reports/index.jsonl`;
@@ -20,22 +19,13 @@ function taskDir(root, taskId) {
 }
 
 async function appendIndex(root, event) {
-  const file = indexFile(root);
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const handle = await fs.open(file, 'a');
-  try {
-    await handle.appendFile(`${JSON.stringify(event)}\n`, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await syncDirectory(path.dirname(file));
+  await appendDurable(indexFile(root), `${JSON.stringify(event)}\n`);
 }
 
 async function loadIndex(root) {
   const file = indexFile(root);
   if (!(await exists(file))) return [];
-  const text = await fs.readFile(file, 'utf8');
+  const text = await readText(file);
   const lines = text.split('\n');
   const torn = !text.endsWith('\n');
   const reports = [];
@@ -91,7 +81,7 @@ export async function saveTaskReport(root, { taskId, text = null, sourcePath = n
   if (sourcePath) {
     const source = path.resolve(root, String(sourcePath));
     if (!(await exists(source))) throw new RefusedError('REPORT_FILE_MISSING', `report file not found: ${sourcePath}`, { file: sourcePath });
-    sourceText = await fs.readFile(source, 'utf8');
+    sourceText = await readText(source);
     sourceFile = path.relative(root, source).split(path.sep).join('/');
     sha256 = await fileSha256(source);
   }
@@ -115,8 +105,8 @@ export async function saveTaskReport(root, { taskId, text = null, sourcePath = n
     String(sourceText).trim(),
     ''
   ].join('\n');
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, body, 'utf8');
+  await ensureDir(path.dirname(file));
+  await writeText(file, body);
   await syncFile(file);
   await syncDirectory(path.dirname(file));
   const report = {
@@ -148,7 +138,7 @@ export async function listTaskReports(root, { taskId = null, includeSuperseded =
 export async function readTaskReport(root, id) {
   const report = (await loadIndex(root)).find((item) => item.id === id);
   if (!report) throw new RefusedError('REPORT_UNKNOWN', `no report '${id}'`, { report: id });
-  const raw = await fs.readFile(path.join(root, report.path), 'utf8');
+  const raw = await readText(path.join(root, report.path));
   const marker = '\n## Report\n\n';
   const index = raw.indexOf(marker);
   const text = index >= 0 ? raw.slice(index + marker.length).replace(/\n+$/, '') : raw;

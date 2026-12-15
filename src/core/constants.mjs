@@ -1,6 +1,8 @@
 export const PROTOCOL_VERSION = '0.9.91';
 export const SCHEMA_VERSION = 3;
 export const META_DIR = '.trellis';
+export const STATE_DIR = META_DIR;
+export const AUDIT_FILE = 'audit.jsonl';
 
 const STAGES = [
   'intake',

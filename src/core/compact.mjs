@@ -16,7 +16,7 @@ import {
   migrateLegacyEvidence,
   readEvidenceEvents
 } from './evidence.mjs';
-import { AUDIT_FILE, STATE_DIR } from './store.mjs';
+import { AUDIT_FILE, STATE_DIR } from './constants.mjs';
 import { readText, renameWithRetry } from './util.mjs';
 
 const DEFAULT_AUDIT_BYTES = 5 * 1024 * 1024;

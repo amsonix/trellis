@@ -1,11 +1,10 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { EVIDENCE_KINDS, EVIDENCE_VERDICTS } from './constants.mjs';
 import { makeCheck } from './checks.mjs';
 import { ProtocolError, RefusedError, UsageError } from './errors.mjs';
-import { exists, fileSha256, nowIso, parseActor, readText, renameWithRetry, assertMaxLength, syncFile, syncDirectory } from './util.mjs';
-import { STATE_DIR } from './store.mjs';
+import { appendDurable, ensureDir, exists, fileSha256, listDirStrict, nowIso, parseActor, readText, renameWithRetry, assertMaxLength, syncFile, syncDirectory, writeText } from './util.mjs';
+import { STATE_DIR } from './constants.mjs';
 import { currentAgent, currentSession } from './identity.mjs';
 import { gitInfo, headCommit } from './git.mjs';
 
@@ -37,15 +36,7 @@ function legacyJsonPath(root) {
 const shardCache = new Map();
 
 async function appendEvent(file, event) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const handle = await fs.open(file, 'a');
-  try {
-    await handle.appendFile(`${JSON.stringify(event)}\n`, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  await syncDirectory(path.dirname(file));
+  await appendDurable(file, `${JSON.stringify(event)}\n`);
 }
 
 function parseLines(text, file) {
@@ -101,23 +92,18 @@ export function foldEvidence(events) {
 }
 
 async function listShardFiles(root) {
-  try {
-    const entries = await fs.readdir(evidenceDirPath(root), { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
-      .map((entry) => path.join(evidenceDirPath(root), entry.name))
-      .sort();
-  } catch (error) {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  }
+  const names = await listDirStrict(evidenceDirPath(root));
+  return names
+    .filter((name) => name.endsWith('.jsonl'))
+    .map((name) => path.join(evidenceDirPath(root), name))
+    .sort();
 }
 
 async function writeShard(file, records) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
+  await ensureDir(path.dirname(file));
   const text = records.length > 0 ? `${records.map((record) => JSON.stringify({ type: 'add', ...record })).join('\n')}\n` : '';
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  await fs.writeFile(tmp, text, 'utf8');
+  await writeText(tmp, text);
   await syncFile(tmp);
   await renameWithRetry(tmp, file);
   await syncDirectory(path.dirname(file));

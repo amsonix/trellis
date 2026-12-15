@@ -3,25 +3,17 @@
   "fsImporters": [
     "src/core/backup.mjs",
     "src/core/compact.mjs",
-    "src/core/doctor.mjs",
-    "src/core/evidence.mjs",
-    "src/core/lease.mjs",
     "src/core/lock.mjs",
     "src/core/project.mjs",
-    "src/core/records.mjs",
-    "src/core/reports.mjs",
     "src/core/store.mjs",
     "src/core/util.mjs"
   ],
   "storeImporters": [
     "src/core/adr.mjs",
     "src/core/backup.mjs",
-    "src/core/compact.mjs",
     "src/core/docs.mjs",
     "src/core/doctor.mjs",
-    "src/core/evidence.mjs",
     "src/core/gates.mjs",
-    "src/core/lease.mjs",
     "src/core/milestones.mjs",
     "src/core/project.mjs"
   ],

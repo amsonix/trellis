@@ -90,6 +90,39 @@ export async function listDir(dir) {
   }
 }
 
+/** Append one line durably: open, sync, close, then sync the directory. */
+export async function appendDurable(file, text) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const handle = await fs.open(file, 'a');
+  try {
+    await handle.appendFile(text, 'utf8');
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await syncDirectory(path.dirname(file));
+}
+
+/** stat that returns null for ENOENT and throws anything else. */
+export async function statIfExists(file) {
+  try {
+    return await fs.stat(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/** Whether the process may write to a directory. */
+export async function isWritable(directory) {
+  try {
+    await fs.access(directory, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Names in a directory; ENOENT is empty, anything else surfaces. */
 export async function listDirStrict(dir) {
   try {

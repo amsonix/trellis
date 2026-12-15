@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Surface reduction: `node:fs` importers 11 → **6** and `store` importers
+  10 → **7**. `STATE_DIR`/`AUDIT_FILE` moved to `constants.mjs`, so lease,
+  evidence and compact no longer import store; records, reports, evidence,
+  lease and doctor now use `util` helpers (`appendDurable`, `readText`,
+  `writeText`, `ensureDir`, `statIfExists`, `isWritable`, `listDirStrict`).
+- AGENTS.md said only store/evidence/lease touch `.trellis/`; it now names the
+  real six `node:fs` importers and points at `npm run health`.
+- 430 `node:test` cases; coverage gate ok.
+
 ## [0.9.91] - 2026-12-15
 
 ### Fixed
