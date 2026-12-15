@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile, rm } from 'node:fs/promises';
+import { loadState } from '../src/core/store.mjs';
 import { exportA2A } from '../src/core/export-a2a.mjs';
 import { listProfiles } from '../src/core/profiles.mjs';
 import { addEvidence } from '../src/core/evidence.mjs';
@@ -89,7 +90,7 @@ test('every A2A task carries a known state and the Trellis metadata', async () =
   const dir = await makeProject('generic');
   try {
     await updateTaskStatus(dir, 'T-001', 'in_progress');
-    const data = await exportA2A(dir);
+    const data = await exportA2A(dir, { state: await loadState(dir) });
     assert.equal(data.kind, 'a2a.tasks');
     assert.equal(data.version, 1);
     assert.ok(data.contextId);

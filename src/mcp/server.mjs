@@ -26,6 +26,7 @@ import { listRecords, addRecord, resolveRecord, getRecord } from '../core/record
 import { saveTaskReport, listTaskReports, readTaskReport } from '../core/reports.mjs';
 import { searchProject } from '../core/search.mjs';
 import { paginate, taskCard, fullTask, recordCard, childrenOf } from '../core/page.mjs';
+import { loadState } from '../core/store.mjs';
 import { sourceMap } from '../core/coverage.mjs';
 import { listDocs, showDoc, checkDoc, createAdr } from '../core/docs.mjs';
 import { planCoverage } from '../core/coverage.mjs';
@@ -196,7 +197,7 @@ const readTools = [
     name: 'trellis_export_a2a',
     description: 'Read-only A2A view of the task board: Trellis statuses projected onto the A2A task lifecycle.',
     inputSchema: object({ dir: dirProp }),
-    run: (args) => exportA2A(dirOf(args))
+    run: async (args) => exportA2A(dirOf(args), { state: await loadState(dirOf(args)) })
   },
   {
     name: 'trellis_profile_list',

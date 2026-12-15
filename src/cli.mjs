@@ -1590,7 +1590,7 @@ async function dispatch(args) {
 
   if (command === 'export') {
     if (!options.a2a) throw new UsageError('export needs --a2a');
-    const data = await exportA2A(dirOf(args));
+    const data = await exportA2A(dirOf(args), { state: await loadState(dirOf(args)) });
     return { data, exitCode: 0, print: () => console.log(`exported ${data.tasks.length} task(s) as A2A`) };
   }
 

@@ -50,7 +50,7 @@ async function readBody(req) {
 }
 
 async function taskView(root, id) {
-  const data = await exportA2A(root);
+  const data = await exportA2A(root, { state: await loadState(root) });
   return data.tasks.find((task) => task.id === id) ?? null;
 }
 
@@ -80,7 +80,7 @@ function createA2AServer({ root, cancel = true } = {}) {
         return reply(task);
       }
       if (method === 'tasks/list') {
-        const data = await exportA2A(root);
+        const data = await exportA2A(root, { state: await loadState(root) });
         return reply({ tasks: data.tasks });
       }
       if (method === 'tasks/cancel') {

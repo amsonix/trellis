@@ -13,7 +13,7 @@ export async function exists(file) {
   }
 }
 
-async function ensureDir(dir) {
+export async function ensureDir(dir) {
   await fs.mkdir(dir, { recursive: true });
 }
 
@@ -87,6 +87,17 @@ export async function listDir(dir) {
     return await fs.readdir(dir, { withFileTypes: true });
   } catch {
     return [];
+  }
+}
+
+/** Names in a directory; ENOENT is empty, anything else surfaces. */
+export async function listDirStrict(dir) {
+  try {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    return entries.map((entry) => entry.name);
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
   }
 }
 

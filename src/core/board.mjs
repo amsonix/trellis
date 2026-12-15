@@ -1,8 +1,7 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
-import { parseMarkdownTable, readText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
+import { parseMarkdownTable, readText, writeText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
 import { TASKS_FILE } from './tasks.mjs';
 
 // Thresholds from the board-scaling research: a 1 MB board costs about 100 ms
@@ -103,7 +102,7 @@ export async function stripBoardColumn(root, column, { dryRun = false } = {}) {
   const before = Buffer.byteLength(text);
   const after = Buffer.byteLength(next);
   if (!dryRun) {
-    await fs.writeFile(file, next, 'utf8');
+    await writeText(file, next);
     await syncFile(file);
     await syncDirectory(path.dirname(file));
   }

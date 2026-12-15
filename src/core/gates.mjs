@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { GATE_DEFS, PROJECT_GATES, META_DIR } from './constants.mjs';
 import { makeCheck, summarize } from './checks.mjs';
@@ -11,7 +10,7 @@ import { listRecords } from './records.mjs';
 import { loadState, saveState, appendAudit } from './store.mjs';
 import { getProfile } from './profiles.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
-import { nowIso, parseActor, readText } from './util.mjs';
+import { nowIso, parseActor, readText, listDirStrict } from './util.mjs';
 
 export const GATE_DEPENDENCIES = {
   G0: ['PROJECT'],
@@ -36,12 +35,7 @@ function normalizeArtifact(text) {
 
 async function adrDigest(root) {
   const dir = path.join(root, META_DIR, 'docs/adr');
-  let names = [];
-  try {
-    names = (await fs.readdir(dir)).filter((name) => name.endsWith('.md')).sort();
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
+  const names = (await listDirStrict(dir)).filter((name) => name.endsWith('.md')).sort();
   const parts = [];
   for (const name of names) {
     const text = await readText(path.join(dir, name));

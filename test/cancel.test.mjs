@@ -8,6 +8,7 @@ import { claimTask, cancelTask, reportTask } from '../src/core/mutations.mjs';
 import { leaseStatus } from '../src/core/lease.mjs';
 import { readyTasks } from '../src/core/tasks.mjs';
 import { parseTasks } from '../src/core/tasks.mjs';
+import { loadState } from '../src/core/store.mjs';
 import { exportA2A } from '../src/core/export-a2a.mjs';
 import { cleanup, makeProject } from './helpers.mjs';
 
@@ -89,7 +90,7 @@ test('A2A maps canceled and G6 lists it as a warning', async () => {
     }
     await cancelTask(dir, 'T-001', { by: 'human:alice', reason: 'dropped' });
 
-    const exported = await exportA2A(dir);
+    const exported = await exportA2A(dir, { state: await loadState(dir) });
     assert.equal(exported.tasks[0].status.state, 'canceled');
 
     const g6 = await approveGate(dir, 'G6', { by: 'verifier:vic' });

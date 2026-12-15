@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { loadState } from '../src/core/store.mjs';
 import { exportA2A, mapTaskState } from '../src/core/export-a2a.mjs';
 import { claimTask, reportTask } from '../src/core/mutations.mjs';
 import { addEvidence } from '../src/core/evidence.mjs';
@@ -19,7 +20,7 @@ test('the export keeps the Trellis fields under metadata', async () => {
   const dir = await makeProject('generic');
   try {
     await claimTask(dir, 'T-001', { by: 'executor:w1' });
-    let data = await exportA2A(dir);
+    let data = await exportA2A(dir, { state: await loadState(dir) });
     assert.equal(data.kind, 'a2a.tasks');
     assert.equal(data.tasks.length, 1);
     assert.equal(data.tasks[0].status.state, 'working');
@@ -27,12 +28,12 @@ test('the export keeps the Trellis fields under metadata', async () => {
     assert.deepEqual(data.tasks[0].metadata.trellis.scope, ['src', 'test', 'package.json', 'README.md']);
 
     await addEvidence(dir, { taskId: 'T-001', kind: 'test', uri: 'npm test', verdict: 'pass', by: 'executor:w1' });
-    data = await exportA2A(dir);
+    data = await exportA2A(dir, { state: await loadState(dir) });
     assert.equal(data.tasks[0].artifacts.length, 1);
     assert.equal(data.tasks[0].artifacts[0].parts[0].text.includes('pass'), true);
 
     await reportTask(dir, 'T-001', { state: 'done', by: 'executor:w1' });
-    data = await exportA2A(dir);
+    data = await exportA2A(dir, { state: await loadState(dir) });
     assert.equal(data.tasks[0].status.state, 'completed');
   } finally {
     await cleanup(dir);

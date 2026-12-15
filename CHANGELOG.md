@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Moved filesystem work out of four domain modules: `gates`, `adr`, `docs` and
+  `board` now use `util` helpers (`listDirStrict`, `ensureDir`, `writeText`)
+  instead of importing `node:fs`. `exportA2A` takes the loaded state from its
+  caller instead of importing `store`. The health ratchet records 11 modules
+  importing `node:fs` and 10 importing `store` (was 15 and 11).
+- `test/cli-usage.test.mjs`: a matrix of 30 documented usage errors, so those
+  CLI branches are exercised; `test/cli-human.test.mjs` covers the human `next`
+  output with records; `test/docs-behavior.test.mjs` runs documented behaviour
+  (ask does not change status, `next` is capped) and asserts the docs state it.
+- CLI branch coverage 52.3% → 51–56% depending on the run (coverage varies with
+  test concurrency); the lowest module by branch is now `text.mjs`.
+- 403 `node:test` cases.
+
 ## [0.9.84] - 2026-12-15
 
 ### Added

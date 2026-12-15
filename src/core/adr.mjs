@@ -1,9 +1,8 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
 import { appendAudit, loadState, saveState } from './store.mjs';
-import { nowIso, parseActor, readText, writeText } from './util.mjs';
+import { nowIso, parseActor, readText, writeText, listDirStrict } from './util.mjs';
 
 const ADR_DIR = path.join(META_DIR, 'docs/adr');
 const STATUSES = ['proposed', 'accepted', 'rejected', 'superseded'];
@@ -13,7 +12,7 @@ async function adrFiles(root) {
   const dir = path.join(root, ADR_DIR);
   let names = [];
   try {
-    names = (await fs.readdir(dir)).filter((name) => name.endsWith('.md')).sort();
+    names = (await listDirStrict(dir)).filter((name) => name.endsWith('.md')).sort();
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }

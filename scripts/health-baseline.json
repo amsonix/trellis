@@ -1,14 +1,10 @@
 {
   "note": "Ratchet by identity: no new file may import node:fs or store; no new dead export. Remove entries when you remove one.",
   "fsImporters": [
-    "src/core/adr.mjs",
     "src/core/backup.mjs",
-    "src/core/board.mjs",
     "src/core/compact.mjs",
-    "src/core/docs.mjs",
     "src/core/doctor.mjs",
     "src/core/evidence.mjs",
-    "src/core/gates.mjs",
     "src/core/lease.mjs",
     "src/core/lock.mjs",
     "src/core/project.mjs",
@@ -24,7 +20,6 @@
     "src/core/docs.mjs",
     "src/core/doctor.mjs",
     "src/core/evidence.mjs",
-    "src/core/export-a2a.mjs",
     "src/core/gates.mjs",
     "src/core/lease.mjs",
     "src/core/milestones.mjs",

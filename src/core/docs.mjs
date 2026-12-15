@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ARTIFACTS, checkArtifact, readArtifact } from './artifacts.mjs';
 import { GATE_DEPENDENCIES, staleGates } from './gates.mjs';
@@ -7,7 +6,7 @@ import { RefusedError, UsageError } from './errors.mjs';
 import { TEMPLATE_DIR, TEMPLATE_MAP } from './project.mjs';
 import { getProfile } from './profiles.mjs';
 import { appendAudit, loadState, saveState } from './store.mjs';
-import { assertMaxLength, exists, nowIso, parseActor, readText, writeText } from './util.mjs';
+import { assertMaxLength, ensureDir, exists, listDirStrict, nowIso, parseActor, readText, writeText } from './util.mjs';
 
 const ADR_DIR = 'docs/adr';
 const ADR_STATUSES = ['proposed', 'accepted', 'superseded'];
@@ -92,7 +91,7 @@ export async function scaffoldDoc(root, id, { by } = {}) {
     .replaceAll('{{PROJECT_NAME}}', state.project.name)
     .replaceAll('{{PROFILE}}', state.project.profile)
     .replaceAll('{{DATE}}', nowIso().slice(0, 10));
-  await fs.mkdir(path.dirname(target), { recursive: true });
+  await ensureDir(path.dirname(target));
   await writeText(target, text);
   appendAudit(state, 'doc.scaffolded', actor, { artifact: id, path: `${META_DIR}/${definition.path}` });
   await saveState(root, state);
@@ -121,8 +120,8 @@ export async function createAdr(root, { title, status = 'proposed', by } = {}) {
   }
 
   const dir = path.join(root, META_DIR, ADR_DIR);
-  await fs.mkdir(dir, { recursive: true });
-  const names = (await fs.readdir(dir)).filter((name) => /^\d{4}-.*\.md$/.test(name));
+  await ensureDir(dir);
+  const names = (await listDirStrict(dir)).filter((name) => /^\d{4}-.*\.md$/.test(name));
   const next = names.reduce((max, name) => Math.max(max, Number.parseInt(name.slice(0, 4), 10)), 0) + 1;
   const number = String(next).padStart(4, '0');
   const file = path.join(dir, `${number}-${slugify(title)}.md`);

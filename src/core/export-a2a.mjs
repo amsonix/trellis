@@ -5,7 +5,6 @@
  * lossy on purpose — the Trellis status, scope and dependencies are preserved
  * under `metadata.trellis` so nothing is hidden by the projection.
  */
-import { loadState } from './store.mjs';
 import { parseTasks } from './tasks.mjs';
 import { listEvidence } from './evidence.mjs';
 import { nowIso } from './util.mjs';
@@ -25,8 +24,8 @@ export function mapTaskState(status) {
   return A2A_STATES[status] ?? 'submitted';
 }
 
-export async function exportA2A(root) {
-  const state = await loadState(root);
+export async function exportA2A(root, { state } = {}) {
+  if (!state) throw new TypeError('exportA2A needs the loaded state');
   const { tasks } = await parseTasks(root);
   const byTask = new Map();
   for (const record of await listEvidence(root)) {
