@@ -4,7 +4,7 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.9.92] - 2026-12-15
 
 ### Changed
 
@@ -1574,3 +1574,4 @@ All notable changes to this project are recorded here. The format follows
 [0.9.89]: https://github.com/amsonix/trellis/releases/tag/v0.9.89
 [0.9.90]: https://github.com/amsonix/trellis/releases/tag/v0.9.90
 [0.9.91]: https://github.com/amsonix/trellis/releases/tag/v0.9.91
+[0.9.92]: https://github.com/amsonix/trellis/releases/tag/v0.9.92
