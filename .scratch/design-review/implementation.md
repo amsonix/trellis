@@ -1,0 +1,41 @@
+# Design review — implementation status (P0–P2)
+
+Baseline review: `.scratch/design-review/report.md` (v0.9.95, design score 3.4/5).
+This file maps the review's recommendations to shipped changes.
+
+## P0 — 0.9.96
+
+| Item | Shipped | Evidence |
+|---|---|---|
+| Canonical board root | `BOARD_NOT_CANONICAL` on linked worktrees with their own `.trellis`; symlink to main allowed; `init` refuses too | `test/canonical-root.test.mjs` |
+| Change-level loop | `change add/list/show/archive` (`.trellis/changes.jsonl`), `task add --change`, G3/G4 digests exclude change tasks; archive requires closed tasks | `test/change-loop.test.mjs` |
+| Numbered acceptance criteria | `A1: ...; A2: ...`; `done` requires pass per criterion; `evidence.proves` validates ids; `task show` prints coverage | `test/acceptance-evidence.test.mjs` |
+| Evidence verification levels | `asserted` / `machine` (command+exitCode; finish records it) / `independent` (human/reviewer/verifier) | `test/acceptance-evidence.test.mjs` |
+| Approval identity + scoped waivers | `identity` metadata (`mode: asserted`, OS user, agent, session); waiver object (check, digest, until, identity); `GATE_WAIVER_EXPIRED` | `test/approval-identity-waiver.test.mjs` |
+
+## P1 — 0.9.97
+
+| Item | Shipped | Evidence |
+|---|---|---|
+| Gate frequency / risk | G3 TASKS digest shape-only; coordinator/human `task add` refreshes G3/G4; executor add stales G4; `TASK_SCOPE_OVERLAP` warn; claim-time `LEASE_CONFLICT` is the hard check | `test/change-loop.test.mjs`, `test/gates.test.mjs`, `test/task-add.test.mjs` |
+| Board compaction | `compact --board` moves `done` row prose and unknown columns to `.trellis/reports/board/T-NNN.md`; keeps every row and graph field; dry-run; idempotent | `test/board-compact.test.mjs` |
+| Lease liveness + landing | `lease heartbeat`, `lease reap --observe`, `heartbeatAt`; `lease status` STALE display; `integration open/list/close` with one open intent per target | `test/integration-liveness.test.mjs` |
+| Record links | `record add` requires `--from` or explicit `--global`; unknown task refused `RECORD_TASK_UNKNOWN` | `test/records.test.mjs` |
+
+## P2 — 0.9.97
+
+| Item | Shipped | Evidence |
+|---|---|---|
+| Active `profile.gates` + solo | `profile.gates` enforced; `solo` = G0/G3/G6/G7 with PROJECT/ROADMAP/TASKS/VERIFICATION; inactive gates skipped, `GATE_NOT_IN_PROFILE`; empty board gates on the active pre-G3 gate | `test/solo-profile.test.mjs` |
+| Skill tracking + AGENTS pointer | `state.skill` version/sha256; `doctor` `SKILL_OK/DRIFT/MISSING/UNTRACKED/UNREADABLE`; `init --agents-md` / `skill sync --agents-md` managed block with markers, no duplication | `test/skill-agents.test.mjs` |
+| MCP budget | `TRELLIS_MCP_TOOLSET=core` = 13 read + 11 write vs 40 full | `test/mcp.test.mjs` |
+| Docs alignment | SPEC lock stale 20 s; profiles/gates table; board/lease/integration/record docs; AGENTS/SKILL updates; 464 tests | `npm test`, `npm run coverage`, `npm run health` |
+
+## Not done in this pass
+
+- Adoption metric in `report` (`gate approvals / 100 task adds`, stale lifetime, waiver ratio, G5 coverage) — only `report` gaps/status and audit are available; no aggregate metric yet.
+- True external identity verification: approvals record `mode: asserted`; there is no signature/credential or CI attestation integration.
+- Actual merge/landing execution: `integration` records intent only (as designed).
+- Real-agent behavior and cross-project measurement remain unmeasured.
+- Board compaction does not shrink `Title` (only prose/unknown columns); good enough for the measured `出处` column, but not every column.
+- `mote`'s existing 4 copied worktree boards are not migrated/cleaned; new commands refuse them, but old copies remain until removed.
