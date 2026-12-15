@@ -17,7 +17,7 @@ export const THRESHOLDS = { lines: 80, branches: 60, functions: 70 };
 // held 36-44% branch coverage while every recent P0 lived in it, so the gate
 // names the files that matter and gives the rest a floor too.
 export const FILE_FLOORS = {
-  'cli.mjs': { lines: 85, branches: 38, functions: 78 },
+  'cli.mjs': { lines: 90, branches: 50, functions: 85 },
   'project.mjs': { lines: 88, branches: 68, functions: 80 },
   'text.mjs': { lines: 85, branches: 48, functions: 95 },
   'docs.mjs': { lines: 85, branches: 48, functions: 85 },

@@ -147,6 +147,7 @@ const FLAG_SCOPES = {
   'task:add': ['force'],
   'task:edit': ['force'],
   'task:report': ['dry-run'],
+  'task:claim': ['dry-run'],
   'task:list': ['ready', 'full'],
   'task:cancel': ['cascade'],
   'task:show': ['context'],

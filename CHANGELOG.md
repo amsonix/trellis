@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `task claim --dry-run` was advertised in the help but rejected by the flag
+  validator, so the branch that prints "would claim" was unreachable. It is
+  accepted now.
+- `--depends-on -` (0.9.83): covered again by a trigger-state test.
+
+### Changed
+
+- CLI branch coverage 52.3% → **60.9%** (line 97.1%); the `cli.mjs` floor in the
+  coverage gate rises from 38 to 50. New tests cover the human printers
+  (brief/next/report/task show), guard commit block/observe, claim work package,
+  `--from -` via stdin, `--` option terminator and validation errors.
+- 412 `node:test` cases.
+
 ## [0.9.85] - 2026-12-15
 
 ### Changed
