@@ -13,7 +13,7 @@ export async function exists(file) {
   }
 }
 
-export async function ensureDir(dir) {
+async function ensureDir(dir) {
   await fs.mkdir(dir, { recursive: true });
 }
 
@@ -114,7 +114,7 @@ export function normalizeHeading(heading) {
     .toLowerCase();
 }
 
-export function stripHtmlComments(text) {
+function stripHtmlComments(text) {
   return String(text).replace(/<!--[\s\S]*?-->/g, '');
 }
 
@@ -233,7 +233,7 @@ export function parseScope(value) {
   )];
 }
 
-export function normalizeDomain(value) {
+function normalizeDomain(value) {
   return String(value ?? '')
     .trim()
     .replace(/^\.\//, '')
@@ -320,7 +320,7 @@ export function parseActor(value) {
   return { role, name, raw };
 }
 
-export function isNonEmpty(value) {
+function isNonEmpty(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
@@ -332,6 +332,6 @@ export function hasMermaid(text) {
   return /```mermaid\b/.test(String(text ?? ''));
 }
 
-export function toPosix(file) {
+function toPosix(file) {
   return file.split(path.sep).join('/');
 }

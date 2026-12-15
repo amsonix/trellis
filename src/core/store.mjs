@@ -6,11 +6,11 @@ import { nowIso, readJson, renameWithRetry, writeJson, syncFile, syncDirectory }
 import { currentAgent, currentSession } from './identity.mjs';
 
 export const STATE_DIR = META_DIR;
-export const STATE_FILE = 'state.json';
+const STATE_FILE = 'state.json';
 export const AUDIT_FILE = 'audit.jsonl';
-export const AUDIT_KEEP = 200;
+const AUDIT_KEEP = 200;
 
-export function stateDir(root) {
+function stateDir(root) {
   return path.join(root, STATE_DIR);
 }
 

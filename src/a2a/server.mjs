@@ -13,7 +13,7 @@ import { parseTasks } from '../core/tasks.mjs';
 import { exportA2A } from '../core/export-a2a.mjs';
 import { cancelTask } from '../core/mutations.mjs';
 
-export function agentCard({ url = 'http://127.0.0.1:8787', cancel = true } = {}) {
+function agentCard({ url = 'http://127.0.0.1:8787', cancel = true } = {}) {
   return {
     name: 'trellis',
     description: 'Task board with gates, leases and evidence. Read tasks and cancel work.',
@@ -54,7 +54,7 @@ async function taskView(root, id) {
   return data.tasks.find((task) => task.id === id) ?? null;
 }
 
-export function createA2AServer({ root, cancel = true } = {}) {
+function createA2AServer({ root, cancel = true } = {}) {
   return http.createServer(async (req, res) => {
     try {
       if (req.method === 'GET' && req.url === '/.well-known/agent-card.json') {

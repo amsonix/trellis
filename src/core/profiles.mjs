@@ -1,6 +1,6 @@
 import { UsageError } from './errors.mjs';
 
-export const PROFILES = {
+const PROFILES = {
   generic: {
     id: 'generic',
     title: 'Generic project',

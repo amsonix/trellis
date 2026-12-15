@@ -24,7 +24,7 @@ export const GATE_DEPENDENCIES = {
   G7: ['OPERATIONS']
 };
 
-export function normalizeArtifact(text) {
+function normalizeArtifact(text) {
   return String(text)
     .replace(/\r\n?/g, '\n')
     .split('\n')
@@ -189,7 +189,7 @@ export function firstUnsatisfiedProjectGate(state) {
   return PROJECT_GATES.find((id) => !gateSatisfied(state, id)) ?? null;
 }
 
-export function previousGatePending(state, gateId) {
+function previousGatePending(state, gateId) {
   if (gateId === 'G5' || !PROJECT_GATES.includes(gateId)) return null;
   const index = PROJECT_GATES.indexOf(gateId);
   for (const id of PROJECT_GATES.slice(0, index)) {

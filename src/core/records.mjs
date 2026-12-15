@@ -4,7 +4,7 @@ import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError, ProtocolError } from './errors.mjs';
 import { exists, nowIso, parseActor, syncFile, syncDirectory } from './util.mjs';
 
-export const RECORDS_FILE = `${META_DIR}/records.jsonl`;
+const RECORDS_FILE = `${META_DIR}/records.jsonl`;
 
 const KINDS = ['gap', 'decision'];
 const STATUSES = ['open', 'resolved'];

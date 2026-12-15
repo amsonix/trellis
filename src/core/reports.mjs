@@ -4,8 +4,8 @@ import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError, ProtocolError } from './errors.mjs';
 import { exists, nowIso, parseActor, syncFile, syncDirectory, fileSha256 } from './util.mjs';
 
-export const REPORTS_DIR = `${META_DIR}/reports`;
-export const REPORT_INDEX = `${META_DIR}/reports/index.jsonl`;
+const REPORTS_DIR = `${META_DIR}/reports`;
+const REPORT_INDEX = `${META_DIR}/reports/index.jsonl`;
 
 function reportsDir(root) {
   return path.join(root, REPORTS_DIR);

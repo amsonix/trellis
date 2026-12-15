@@ -5,8 +5,8 @@ import { UsageError } from './errors.mjs';
 // and `effectiveSource`, the MCP card did not, and `total` meant "after
 // filtering" in one place and "all tasks" in another. One definition here.
 
-export const PAGE_LIMIT = 200;
-export const SUMMARY_CHARS = 160;
+const PAGE_LIMIT = 200;
+const SUMMARY_CHARS = 160;
 
 export function clampText(value, max = SUMMARY_CHARS) {
   if (typeof value !== 'string') return value;

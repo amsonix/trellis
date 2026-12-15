@@ -6,10 +6,10 @@ import { STATE_DIR } from './store.mjs';
 import { currentAgent } from './identity.mjs';
 import { parseTasks, taskById } from './tasks.mjs';
 
-export const LEASES_FILE = `${STATE_DIR}/leases.json`;
-export const LEASE_ARCHIVE = `${STATE_DIR}/leases.archive.jsonl`;
+const LEASES_FILE = `${STATE_DIR}/leases.json`;
+const LEASE_ARCHIVE = `${STATE_DIR}/leases.archive.jsonl`;
 
-export function leasesPath(root) {
+function leasesPath(root) {
   return path.join(root, LEASES_FILE);
 }
 
@@ -22,7 +22,7 @@ async function appendArchive(root, leases) {
   await syncDirectory(path.dirname(file));
 }
 
-export async function loadLeases(root) {
+async function loadLeases(root) {
   const file = leasesPath(root);
   let data;
   try {
@@ -42,7 +42,7 @@ export async function loadLeases(root) {
   return { schemaVersion: 2, items: held };
 }
 
-export async function saveLeases(root, ledger) {
+async function saveLeases(root, ledger) {
   await writeJson(leasesPath(root), {
     schemaVersion: 2,
     items: ledger.items.filter((lease) => lease.state === 'held')

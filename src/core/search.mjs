@@ -5,7 +5,7 @@ import { parseTasks } from './tasks.mjs';
 // unicode61 tokenizer treats a whole run of Chinese as one token, so
 // "破坏性" never matches "五项破坏性变更". Character bigrams are dependency
 // free and survive that case. Latin runs are kept as whole words.
-export function tokenize(text) {
+function tokenize(text) {
   const raw = String(text ?? '').toLowerCase();
   const tokens = [];
   const latin = raw.match(/[a-z0-9][a-z0-9_-]*/g) ?? [];

@@ -41,7 +41,7 @@ export function stripMarkdown(value) {
     .trim();
 }
 
-export function clipDisplay(value, width) {
+function clipDisplay(value, width) {
   if (width <= 0) return '';
   if (displayWidth(value) <= width) return value;
   let out = '';

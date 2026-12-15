@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `test/hint-trigger-states.test.mjs`: the five hints whose direction was only
+  verified by hand now have trigger-state tests — each builds the error, follows
+  the hint's action, and asserts the error is cleared (add a pass, retract the
+  failed evidence, clear a dependency, fix the board row).
+
+### Changed
+
+- 33 exports that no other module, test or script referenced are no longer
+  exported; the health ratchet is now down to zero dead exports.
+- 399 `node:test` cases.
+
 ## [0.9.83] - 2026-12-15
 
 ### Fixed

@@ -20,7 +20,7 @@ import {
 } from './util.mjs';
 
 export const TASKS_FILE = 'docs/TASKS.md';
-export const TASK_HEADERS = [
+const TASK_HEADERS = [
   'ID',
   'Milestone',
   'Title',

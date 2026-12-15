@@ -11,14 +11,14 @@ import { gitInfo, headCommit } from './git.mjs';
 
 export const EVIDENCE_DIR = `${STATE_DIR}/evidence`;
 export const EVIDENCE_ARCHIVE_DIR = `${STATE_DIR}/evidence/archive`;
-export const EVIDENCE_FILE = `${STATE_DIR}/evidence.jsonl`;
-export const LEGACY_EVIDENCE_FILE = `${STATE_DIR}/evidence.json`;
+const EVIDENCE_FILE = `${STATE_DIR}/evidence.jsonl`;
+const LEGACY_EVIDENCE_FILE = `${STATE_DIR}/evidence.json`;
 
 export function evidenceDirPath(root) {
   return path.join(root, EVIDENCE_DIR);
 }
 
-export function shardPath(root, taskId) {
+function shardPath(root, taskId) {
   return path.join(root, EVIDENCE_DIR, `${taskId}.jsonl`);
 }
 
@@ -176,7 +176,7 @@ export async function readEvidenceEvents(root, { taskId = null } = {}) {
   return events;
 }
 
-export async function loadEvidence(root, options = {}) {
+async function loadEvidence(root, options = {}) {
   await migrateLegacyEvidence(root);
   return { schemaVersion: 3, items: foldEvidence(await readEvidenceEvents(root, options)) };
 }
@@ -278,7 +278,7 @@ export async function addEvidence(root, { taskId, kind, uri, verdict, by, note =
   return { ...rest, superseded };
 }
 
-export const RETRACTOR_ROLES = ['human', 'reviewer', 'verifier'];
+const RETRACTOR_ROLES = ['human', 'reviewer', 'verifier'];
 
 export async function retractEvidence(root, evidenceId, { by, reason }) {
   if (!evidenceId) throw new UsageError('evidence retract needs an evidence id');

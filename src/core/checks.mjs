@@ -25,7 +25,7 @@ export function exitCodeFor(checks) {
   return EXIT_CODES.OK;
 }
 
-export function worstSeverity(checks) {
+function worstSeverity(checks) {
   if (checks.some((check) => check.severity === 'unavailable')) return 'unavailable';
   if (checks.some((check) => check.severity === 'fail')) return 'fail';
   if (checks.some((check) => check.severity === 'warn')) return 'warn';
