@@ -38,6 +38,14 @@
 1. CHANGELOG 写「六个套件」改为进程内——实际 **10 个文件 / 9 个消费套件**。
 2. 我上一条说「docs-behavior 有 5 条行为测试」——实际它 **4 条**，第 5 条在 `agent-loop.test.mjs`。
 
+## 三之二、第九轮整改（0.9.92）
+
+- 结构债下降：`node:fs` 导入者 11 → **6**，`store` 导入者 10 → **7**。
+- `STATE_DIR`/`AUDIT_FILE` 移到 `constants.mjs`；lease、evidence、compact 不再 import store。
+- records、reports、evidence、lease、doctor 改走 util（`appendDurable`/`readText`/`writeText`/`ensureDir`/`statIfExists`/`isWritable`/`listDirStrict`）。
+- AGENTS.md 那句「只有 store/evidence/lease 碰 .trellis」改成真实的六个 `node:fs` 导入者，并指向 `npm run health`。
+- 430 测试；cov gate ok（42 模块，91.79/82.94/86.85）。
+
 ## 四、仍未消除
 
 - 真实 Agent 行为率、跨项目泛化、长期维护成本（第九次重申）。
