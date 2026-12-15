@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The re-entrancy test in `test/lock.test.mjs` deadlocked (hung) instead of
+  failing when the fast path was removed. It is bounded to 3 seconds now, so
+  that mutation fails the test quickly. Reported mutation results from the
+  targeted audit are recorded in `.scratch/quality-summary.md`.
+- 432 `node:test` cases.
+
 ## [0.9.94] - 2026-12-15
 
 ### Fixed

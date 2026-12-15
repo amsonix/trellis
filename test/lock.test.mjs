@@ -7,11 +7,27 @@ import { withLock } from '../src/core/lock.mjs';
 
 const lockFile = (dir) => path.join(dir, '.trellis', '.lock');
 
+// A missing re-entrancy fast path deadlocks instead of throwing, so bound the
+// wait: the mutation must fail the suite quickly rather than hang it.
+async function bounded(promise, ms = 3000) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`withLock did not return in ${ms}ms`)), ms);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 test('withLock is re-entrant in one call stack and serialises two callers', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-lock-'));
   try {
     await mkdir(path.join(dir, '.trellis'), { recursive: true });
-    const inner = await withLock(dir, async () => withLock(dir, async () => 'inner'));
+    const inner = await bounded(withLock(dir, async () => withLock(dir, async () => 'inner')));
     assert.equal(inner, 'inner');
 
     const order = [];
