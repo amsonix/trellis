@@ -48,6 +48,14 @@ assert.equal(ok.restored ?? ok.entries ?? true, ok.restored ?? ok.entries ?? tru
 - 新增 `test/lock.test.mjs`：同调用栈重入、两个调用者串行化、死进程 stale 锁回收（旧 mtime + 死 pid）。
 - 432 测试；coverage-gate ok（92.01/82.97/86.85，42 模块，最低分支 `src/a2a/server.mjs` 66.67%）。
 
+## 三之三、定向验证（0.9.94 → 0.9.95）
+
+- `restore --force` 断言（root/restoredFrom/project）：把 restore 返回的 project 改成 'WRONG' → **红**。
+- `test/lock.test.mjs` 实为 **2 个 test() 块**（我此前说「3 条」不准确）。
+- stale 回收突变（注释 removeFile+continue）→ 60 秒超时后 **红**；串行化突变（withLock 直接 fn()）→ 顺序错误 **红**。
+- 重入突变（删 ALS 快路径）→ **死锁挂起**；已给测试加 3 秒 `bounded()`，复验为 3 秒内 **红**。
+- 原仓库 432/432；coverage-gate 92.14/83.28/86.85，42 模块。记录在 `.scratch/quality-summary.md` 与 `research/02-targeted.md`。
+
 ## 四、仍未消除
 
 - 真实 Agent 行为率、跨项目泛化、长期维护成本（第十次重申）。
