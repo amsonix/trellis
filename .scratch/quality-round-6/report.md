@@ -47,6 +47,13 @@
 - **CLI 覆盖**：`test/cli-usage.test.mjs` 跑 30 条用法错误；`test/cli-human.test.mjs` 覆盖人类 `next` 输出（含记录）。cli 分支 52.3%→51–56%（并发下波动），最低分支模块换成 `text.mjs`。
 - 403 测试。
 
+## 三之四、第九轮整改（0.9.86）
+
+- **cli.mjs 分支 52.3% → 60.9%**（行 97.1%）；覆盖门里的 `cli.mjs` 分支地板 38 → 50。
+- 新测试：人类输出（brief/next/report/task show）、guard commit 的 BLOCK/WOULD-BLOCK、claim 工作包、`--from -` 从 stdin、`--` 终止符、校验错误路径。
+- 修一个真 bug：`task claim --dry-run` 在 help 里写着、代码里也有 `would claim` 分支，但被旗标校验拒绝 → 现在是可达的。
+- 412 测试。
+
 ## 四、仍未消除
 
 - 文档测试仍是**字面断言**（"不含 blocks the task"），不是行为断言；hint 严格方向也没有自动化测试（靠人工构造触发状态验证）。
