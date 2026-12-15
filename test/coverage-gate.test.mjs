@@ -5,6 +5,8 @@ import {
   FILE_FLOORS,
   MODULE_FLOORS,
   evaluateFileFloors,
+  mergeCoverage,
+  mergeRows,
   parseFileRows
 } from '../scripts/coverage-gate.mjs';
 
@@ -47,4 +49,14 @@ test('a module above every floor passes, and the exempt server is ignored', () =
   );
   const strict = new Map([['x.mjs', MODULE_FLOORS]]);
   assert.deepEqual(evaluateFileFloors(strict), []);
+});
+
+test('two runs merge conservatively: the lower number per module wins', () => {
+  const a = new Map([['cli.mjs', { lines: 97, branches: 61, functions: 92 }]]);
+  const b = new Map([['cli.mjs', { lines: 97, branches: 58, functions: 92 }]]);
+  const merged = mergeRows(a, b);
+  assert.equal(merged.get('cli.mjs').branches, 58);
+  assert.equal(mergeCoverage({ lines: 92, branches: 81, functions: 87 }, { lines: 92, branches: 79, functions: 87 }).branches, 79);
+  const onlyA = new Map([['x.mjs', { lines: 90, branches: 70, functions: 80 }]]);
+  assert.equal(mergeRows(onlyA, new Map()).get('x.mjs').branches, 70);
 });

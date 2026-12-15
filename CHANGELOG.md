@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `scripts/coverage-gate.mjs` runs the suite twice and takes the **lower**
+  coverage per module. Node's cross-process coverage merge is not stable: the
+  same suite reported `cli.mjs` branches between 57% and 63%, and a branch no
+  test executes (`scope suggest --apply`) was counted as covered in one run.
+  The gate now prints "min of 2 runs"; the floors keep their margin.
+- `test/agent-loop.test.mjs` walks the skill's documented loop end to end —
+  status → next → claim → evidence add → finish → next — and asserts the skill
+  still names those commands.
+- 424 `node:test` cases.
+
 ## [0.9.88] - 2026-12-15
 
 ### Changed
