@@ -17,7 +17,7 @@ export const THRESHOLDS = { lines: 80, branches: 60, functions: 70 };
 // held 36-44% branch coverage while every recent P0 lived in it, so the gate
 // names the files that matter and gives the rest a floor too.
 export const FILE_FLOORS = {
-  'cli.mjs': { lines: 90, branches: 50, functions: 85 },
+  'cli.mjs': { lines: 95, branches: 80, functions: 85 },
   'project.mjs': { lines: 88, branches: 68, functions: 80 },
   'text.mjs': { lines: 85, branches: 48, functions: 95 },
   'docs.mjs': { lines: 85, branches: 48, functions: 85 },
@@ -94,8 +94,10 @@ export function evaluateCoverage(totals, thresholds = THRESHOLDS) {
 
 // Node's coverage merge over child processes is not stable: the same suite can
 // report cli.mjs at 57-62% branches, and a line no test executes has been
-// counted as covered. Running twice and taking the lower number per module
-// keeps the gate conservative; the spread is printed for visibility.
+// counted as covered. The gate now runs the suite twice, takes the lower
+// number per module, and suppresses child-process coverage (test processes drop
+// NODE_V8_COVERAGE before spawning the CLI); CLI tests run in process. This
+// keeps the readings within about one point instead of several.
 export function mergeCoverage(a, b) {
   if (!a || !b) return a ?? b;
   return {
@@ -128,11 +130,16 @@ async function runSuite() {
   // Windows runners fail the suite under full file-level parallelism; use the
   // same cap as the CI test step so this gate measures coverage, not flakes.
   const concurrency = process.platform === 'win32' ? '1' : '4';
+  // Test processes drop NODE_V8_COVERAGE before spawning the CLI, so coverage
+  // comes from in-process tests only. Node's child-process merge is what made
+  // the readings vary by several points and report unexecuted lines as covered.
+  const disable = pathToFileURL(path.join(root, 'test/disable-child-coverage.mjs')).href;
+  const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${disable}`.trim() };
   try {
     const { stdout } = await execFileAsync(
       process.execPath,
       ['--test', '--experimental-test-coverage', `--test-concurrency=${concurrency}`],
-      { cwd: root, maxBuffer: 64 * 1024 * 1024 }
+      { cwd: root, env, maxBuffer: 64 * 1024 * 1024 }
     );
     return { stdout, code: 0 };
   } catch (error) {

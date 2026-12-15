@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { initProject } from '../src/core/project.mjs';
 import { approveGate } from '../src/core/gates.mjs';
 import { addRecord } from '../src/core/records.mjs';
+import { runCli } from './cli-inproc.mjs';
 
 // The human `next` output for a ready batch (and its records) was uncovered;
 // it is the surface an agent reads most.
@@ -16,10 +17,7 @@ const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
 
 async function cli(dir, args) {
-  const { stdout } = await execFileAsync(process.execPath, [bin, ...args, '--dir', dir], {
-    maxBuffer: 64 * 1024 * 1024
-  });
-  return stdout;
+  return (await runCli([...args, '--dir', dir])).stdout;
 }
 
 test('human next lists the tasks and their records', async () => {

@@ -11,20 +11,14 @@ import { approveGate } from '../src/core/gates.mjs';
 import { claimTask } from '../src/core/mutations.mjs';
 import { addRecord, resolveRecord } from '../src/core/records.mjs';
 import { addTask } from '../src/core/mutations.mjs';
+import { runCli } from './cli-inproc.mjs';
 
 // Round 8 left validation and guard branches uncovered.
 const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
 
 async function cli(dir, args) {
-  try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, [bin, ...args, '--dir', dir], {
-      maxBuffer: 64 * 1024 * 1024
-    });
-    return { code: 0, stdout, stderr };
-  } catch (error) {
-    return { code: error.code ?? 1, stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
-  }
+  return runCli([...args, '--dir', dir]);
 }
 
 function cliWithStdin(dir, args, input) {

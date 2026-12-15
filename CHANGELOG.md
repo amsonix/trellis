@@ -4,6 +4,25 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Coverage is measured in process. The gate passes `NODE_OPTIONS=--import
+  test/disable-child-coverage.mjs`; test-file processes drop `NODE_V8_COVERAGE`
+  before spawning the CLI, so the readings come from tests that import
+  `src/cli.mjs` and call `main()` themselves. Six suites now use that harness
+  (`test/cli-inproc.mjs`): usage errors, human output, branches, arguments,
+  records/channels, hint trigger states and the skill loop.
+- The measured cli numbers are now stable within about one point instead of
+  several: lines 96.4%, branches 85.0%, functions 88.5% (in-process), against
+  floors raised to 95/80/85. The gate still runs twice and takes the lower
+  value.
+- `test/docs-behavior.test.mjs` gained two more behaviour-paired assertions:
+  a `done` report needs passing evidence, and a gate approver cannot be the
+  producer.
+- 430 `node:test` cases.
+
 ## [0.9.89] - 2026-12-15
 
 ### Changed

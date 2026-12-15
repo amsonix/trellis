@@ -9,6 +9,7 @@ import { makeProject, cleanup } from './helpers.mjs';
 import { approveGate } from '../src/core/gates.mjs';
 import { claimTask } from '../src/core/mutations.mjs';
 import { addTask } from '../src/core/mutations.mjs';
+import { runCli } from './cli-inproc.mjs';
 
 // Round 6 found five hints that passed the exit-code check but did not clear
 // the error they were attached to. These tests rebuild each trigger state and
@@ -17,14 +18,7 @@ const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
 
 async function cli(dir, args) {
-  try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, [bin, ...args, '--dir', dir], {
-      maxBuffer: 64 * 1024 * 1024
-    });
-    return { code: 0, stdout, stderr };
-  } catch (error) {
-    return { code: error.code ?? 1, stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
-  }
+  return runCli([...args, '--dir', dir]);
 }
 
 async function admitted(dir) {

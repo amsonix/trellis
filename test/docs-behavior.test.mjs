@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { initProject } from '../src/core/project.mjs';
 import { approveGate } from '../src/core/gates.mjs';
 import { claimTask, addTask } from '../src/core/mutations.mjs';
+import { runCli } from './cli-inproc.mjs';
 
 // Round 6 said the docs tests only asserted that a phrase was absent. These
 // tests run the documented behaviour and assert the document states it, so a
@@ -74,6 +75,49 @@ test('next is bounded as documented, and the spec says so', async () => {
     assert.match(spec, /at most 10 tasks by default/);
     assert.match(spec, /tasksTotal/);
     assert.match(spec, /truncated/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('a done report needs passing evidence, and the docs say so', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-doc-'));
+  try {
+    await initProject({ dir, name: 'doc', profile: 'generic' });
+    await admitted(dir);
+    await claimTask(dir, 'T-001', { by: 'executor:w1' });
+    const refused = await runCli(['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1', '--dir', dir]);
+    assert.equal(refused.code, 3);
+    assert.match(refused.stderr, /EVIDENCE_REQUIRED/);
+    await runCli(['evidence', 'add', '--task', 'T-001', '--kind', 'test', '--uri', 'manual',
+      '--verdict', 'pass', '--by', 'executor:w1', '--dir', dir]);
+    const done = await runCli(['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1', '--dir', dir]);
+    assert.equal(done.code, 0, done.stderr);
+
+    const agents = await readFile(path.join(root, 'AGENTS.md'), 'utf8');
+    const readme = await readFile(path.join(root, 'README.md'), 'utf8');
+    assert.match(agents, /A `done` report needs passing evidence/);
+    assert.match(readme, /record passing evidence before a `done` report/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a gate approver must not be the producer, and the docs say so', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-doc-'));
+  try {
+    await initProject({ dir, name: 'doc', profile: 'generic' });
+    const first = await runCli(['gate', 'G0', '--approve', '--by', 'human:alice', '--dir', dir]);
+    assert.equal(first.code, 0, first.stderr);
+    const refused = await runCli(['gate', 'G1', '--approve', '--by', 'executor:w1', '--dir', dir]);
+    assert.equal(refused.code, 3);
+    assert.match(refused.stderr, /GATE_APPROVER/);
+    const allowed = await runCli(['gate', 'G1', '--approve', '--by', 'architect:ann', '--dir', dir]);
+    assert.equal(allowed.code, 0, allowed.stderr);
+
+    const agents = await readFile(path.join(root, 'AGENTS.md'), 'utf8');
+    assert.match(agents, /Do not approve a gate for work you produced/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

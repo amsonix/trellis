@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initProject } from '../src/core/project.mjs';
 import { approveGate } from '../src/core/gates.mjs';
+import { runCli } from './cli-inproc.mjs';
 
 // The skill's main loop: read status, take the next task, claim it, record
 // evidence, finish, and read next again. Round 7 found this loop was covered by
@@ -17,10 +18,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const bin = path.join(root, 'bin/trellis.mjs');
 
 async function cli(dir, args) {
-  const { stdout } = await execFileAsync(process.execPath, [bin, ...args, '--dir', dir], {
-    maxBuffer: 64 * 1024 * 1024
-  });
-  return stdout;
+  return (await runCli([...args, '--dir', dir])).stdout;
 }
 
 test('the skill loop: status, next, claim, evidence, finish, next', async () => {

@@ -10,6 +10,7 @@ import { initProject } from '../src/core/project.mjs';
 import { approveGate } from '../src/core/gates.mjs';
 import { claimTask } from '../src/core/mutations.mjs';
 import { addRecord } from '../src/core/records.mjs';
+import { runCli } from './cli-inproc.mjs';
 
 // Round-2 assessment: after claiming a task its open records vanished from
 // `next`; `task show` used the narrow fromTask channel and missed records that
@@ -18,10 +19,7 @@ const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
 
 async function cli(dir, args) {
-  const { stdout } = await execFileAsync(process.execPath, [bin, ...args, '--dir', dir], {
-    maxBuffer: 64 * 1024 * 1024
-  });
-  return stdout;
+  return (await runCli([...args, '--dir', dir])).stdout;
 }
 
 async function ready(dir) {

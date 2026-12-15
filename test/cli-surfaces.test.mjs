@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runCli } from './cli-inproc.mjs';
 
 // The quality assessment found that 19 of 62 CLI surfaces had never been
 // invoked in their CLI form, and that every recent P0 lived on a surface no
@@ -28,14 +29,7 @@ async function step(dir, args, codes = [0], name = args.join(' ')) {
 const expect = step;
 
 async function run(dir, args, name = args.join(' ')) {
-  try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, [bin, ...args, '--dir', dir], {
-      maxBuffer: 64 * 1024 * 1024
-    });
-    return { code: 0, stdout, stderr, name };
-  } catch (error) {
-    return { code: error.code ?? 1, stdout: error.stdout ?? '', stderr: error.stderr ?? '', name };
-  }
+  return { ...(await runCli([...args, '--dir', dir])), name };
 }
 
 test('every CLI surface answers once through the CLI', async () => {

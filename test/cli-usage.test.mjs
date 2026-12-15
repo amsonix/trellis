@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initProject } from '../src/core/project.mjs';
+import { runCli } from './cli-inproc.mjs';
 
 // Round-1 found `src/cli.mjs` was the least covered module and the place every
 // recent defect lived. This matrix runs the documented usage errors so those
@@ -15,14 +16,7 @@ const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
 
 async function run(args, dir) {
-  try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, [bin, ...args, '--dir', dir], {
-      maxBuffer: 64 * 1024 * 1024
-    });
-    return { code: 0, stdout, stderr };
-  } catch (error) {
-    return { code: error.code ?? 1, stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
-  }
+  return runCli([...args, '--dir', dir]);
 }
 
 const CASES = [
