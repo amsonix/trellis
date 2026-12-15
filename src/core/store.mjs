@@ -1,8 +1,7 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SCHEMA_VERSION, ALL_GATES, META_DIR, STATE_DIR, AUDIT_FILE } from './constants.mjs';
 import { UnavailableError } from './errors.mjs';
-import { nowIso, readJson, renameWithRetry, writeJson, syncFile, syncDirectory } from './util.mjs';
+import { appendText, nowIso, readJson, renameWithRetry, writeJson, syncFile, syncDirectory } from './util.mjs';
 import { currentAgent, currentSession } from './identity.mjs';
 
 const STATE_FILE = 'state.json';
@@ -96,8 +95,7 @@ async function flushAudit(root, state) {
   const fresh = items.slice(flushed);
   if (fresh.length > 0) {
     const file = path.join(root, STATE_DIR, AUDIT_FILE);
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.appendFile(file, `${fresh.map((entry) => JSON.stringify(entry)).join('\n')}\n`, 'utf8');
+    await appendText(file, `${fresh.map((entry) => JSON.stringify(entry)).join('\n')}\n`);
     await syncFile(file);
     await syncDirectory(path.dirname(file));
     state.auditFlushed = items.length;

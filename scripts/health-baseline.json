@@ -1,11 +1,6 @@
 {
   "note": "Ratchet by identity: no new file may import node:fs or store; no new dead export. Remove entries when you remove one.",
   "fsImporters": [
-    "src/core/backup.mjs",
-    "src/core/compact.mjs",
-    "src/core/lock.mjs",
-    "src/core/project.mjs",
-    "src/core/store.mjs",
     "src/core/util.mjs"
   ],
   "storeImporters": [

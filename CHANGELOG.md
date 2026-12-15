@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `node:fs` importers 6 → **1**: util is the only core module that imports
+  `node:fs` now. lock, backup, compact and project use util helpers
+  (`openExclusive`, `touch`, `removeFile`, `removeTree`, `copyTree`,
+  `writeTextExclusive`, `appendText`, `statIfExists`); store no longer imports
+  `node:fs` either.
+- AGENTS.md names util as the single filesystem boundary.
+- 430 `node:test` cases.
+
 ## [0.9.92] - 2026-12-15
 
 ### Changed

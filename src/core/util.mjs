@@ -90,6 +90,49 @@ export async function listDir(dir) {
   }
 }
 
+/** Append text without fsync, for callers that only need the write. */
+export async function appendText(file, text) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.appendFile(file, text, 'utf8');
+}
+
+/** Create or open a file exclusively (the lock file's atomic create). */
+export async function openExclusive(file) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  return fs.open(file, 'wx');
+}
+
+/** Bump mtime; a file that vanished is not an error for a heartbeat. */
+export async function touch(file) {
+  try {
+    await fs.utimes(file, new Date(), new Date());
+  } catch {
+    // The holder released the lock; nothing to touch.
+  }
+}
+
+/** Remove one file, ignoring a missing one. */
+export async function removeFile(file) {
+  await fs.rm(file, { force: true });
+}
+
+/** Remove a tree, ignoring a missing one. */
+export async function removeTree(directory) {
+  await fs.rm(directory, { recursive: true, force: true });
+}
+
+/** Recursive copy with the parent directory created. */
+export async function copyTree(source, destination) {
+  await fs.mkdir(path.dirname(destination), { recursive: true });
+  await fs.cp(source, destination, { recursive: true });
+}
+
+/** Write a new file and fail if one already exists (init's skill install). */
+export async function writeTextExclusive(file, text) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, text, { encoding: 'utf8', flag: 'wx' });
+}
+
 /** Append one line durably: open, sync, close, then sync the directory. */
 export async function appendDurable(file, text) {
   await fs.mkdir(path.dirname(file), { recursive: true });

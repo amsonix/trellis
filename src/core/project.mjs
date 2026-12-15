@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASK_TRANSITIONS, LEGACY_TASK_STATUSES, GATE_DEFS, ROLES, PROJECT_GATES, META_DIR, TASK_PRIORITIES } from './constants.mjs';
@@ -32,7 +31,7 @@ import { taskReportSummary, saveTaskReport } from './reports.mjs';
 import { boardWarnings } from './board.mjs';
 import { defaultState, loadState, saveState, appendAudit } from './store.mjs';
 import { RefusedError, UnavailableError, UsageError } from './errors.mjs';
-import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeText, covers, overlaps, normalizeSource, exists } from './util.mjs';
+import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeText, writeTextExclusive, ensureDir, listDirStrict, readText, covers, overlaps, normalizeSource, exists, statIfExists, removeFile } from './util.mjs';
 import { currentAgent } from './identity.mjs';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -59,7 +58,7 @@ export async function syncSkill(root, { force = false } = {}) {
   const target = path.join(root, '.agents', 'skills', 'trellis', 'SKILL.md');
   let skill = null;
   try {
-    skill = await fs.readFile(SKILL_SOURCE, 'utf8');
+    skill = await readText(SKILL_SOURCE);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
@@ -69,13 +68,13 @@ export async function syncSkill(root, { force = false } = {}) {
   const state = await loadState(root);
   const existed = await exists(target);
   if (existed && !force) {
-    const current = await fs.readFile(target, 'utf8');
+    const current = await readText(target);
     if (current === skill) return { path: path.relative(root, target), changed: false, created: false };
     throw new RefusedError('SKILL_EXISTS', 'skill differs; pass --force to overwrite it', {
       path: path.relative(root, target)
     });
   }
-  await fs.mkdir(path.dirname(target), { recursive: true });
+  await ensureDir(path.dirname(target));
   await writeText(target, skill);
   appendAudit(state, 'skill.synced', null, { path: path.relative(root, target), force });
   await saveState(root, state);
@@ -92,12 +91,7 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
   // init may run on an existing project: it only creates that directory and
   // never touches README.md, TASKS.md, docs/ or any other existing file.
   const meta = path.join(root, META_DIR);
-  let entries = [];
-  try {
-    entries = await fs.readdir(meta);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
+  const entries = await listDirStrict(meta);
   if (entries.length > 0) {
     throw new RefusedError('ALREADY_INITIALIZED', `${root} already has a non-empty ${META_DIR}/ management directory`, {
       dir: root,
@@ -106,14 +100,14 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
     });
   }
 
-  await fs.mkdir(path.join(meta, 'docs/adr'), { recursive: true });
+  await ensureDir(path.join(meta, 'docs/adr'));
 
   const created = [];
   const today = nowIso().slice(0, 10);
   for (const [template, destination] of Object.entries(TEMPLATE_MAP)) {
     const source = path.join(TEMPLATE_DIR, template);
     const target = path.join(meta, destination);
-    const text = await fs.readFile(source, 'utf8');
+    const text = await readText(source);
     const rendered = text
       .replaceAll('{{PROJECT_NAME}}', projectName)
       .replaceAll('{{PROFILE}}', profile.id)
@@ -124,7 +118,7 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
 
   if (emptyTasks) {
     const tasksFile = path.join(meta, 'docs/TASKS.md');
-    const text = await fs.readFile(tasksFile, 'utf8');
+    const text = await readText(tasksFile);
     await writeText(tasksFile, text.split('\n').filter((line) => !line.startsWith('| T-')).join('\n'));
   }
   const state = defaultState({ name: projectName, profile: profile.id });
@@ -143,14 +137,14 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
   const skillTarget = path.join(root, '.agents', 'skills', 'trellis', 'SKILL.md');
   let skill = null;
   try {
-    skill = await fs.readFile(SKILL_SOURCE, 'utf8');
+    skill = await readText(SKILL_SOURCE);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
   if (skill !== null) {
-    await fs.mkdir(path.dirname(skillTarget), { recursive: true });
+    await ensureDir(path.dirname(skillTarget));
     try {
-      await fs.writeFile(skillTarget, skill, { encoding: 'utf8', flag: 'wx' });
+      await writeTextExclusive(skillTarget, skill);
       created.push('.agents/skills/trellis/SKILL.md');
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
@@ -1831,8 +1825,8 @@ export async function reportTask(root, taskId, { state: newStatus, note = null, 
     }
     evidence = await requirePassingEvidence(root, taskId);
     try {
-      const worktree = await fs.stat(path.join(root, META_DIR, 'worktrees', taskId));
-      if (worktree.isDirectory()) {
+      const worktree = await statIfExists(path.join(root, META_DIR, 'worktrees', taskId));
+      if (worktree?.isDirectory()) {
         warnings.push({
           code: 'WORKTREE_REMAINS',
           message: `worktree .trellis/worktrees/${taskId} still exists; remove it after landing`,
@@ -1910,7 +1904,7 @@ export async function finishTask(root, taskId, { run, by, disposition = null, ga
   const logDir = path.join(root, META_DIR, 'logs');
   const logName = `${taskId}-${nowIso().replace(/[:.]/g, '-')}.log`;
   const logFile = path.join(logDir, logName);
-  await fs.mkdir(logDir, { recursive: true });
+  await ensureDir(logDir);
 
   let output = '';
   let exitCode = 0;
@@ -1921,7 +1915,7 @@ export async function finishTask(root, taskId, { run, by, disposition = null, ga
     // cmd.exe strips quotes around a quoted executable in /c; running a batch
     // file avoids that parsing entirely.
     batch = path.join(logDir, `.finish-${process.pid}-${Date.now()}.cmd`);
-    await fs.writeFile(batch, `@echo off\r\n${run}\r\n`, 'utf8');
+    await writeText(batch, `@echo off\r\n${run}\r\n`);
     shell = process.env.ComSpec || 'cmd.exe';
     args = ['/d', '/c', batch];
   } else {
@@ -1937,7 +1931,7 @@ export async function finishTask(root, taskId, { run, by, disposition = null, ga
     child.on('close', (code) => { clearTimeout(timer); exitCode = code ?? 1; resolve(); });
   });
 
-  if (batch) await fs.rm(batch, { force: true }).catch(() => {});
+  if (batch) await removeFile(batch).catch(() => {});
   await writeText(logFile, output);
   const log = path.relative(root, logFile).split(path.sep).join('/');
   const evidence = await addEvidence(root, {

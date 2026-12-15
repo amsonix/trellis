@@ -1,9 +1,8 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PROTOCOL_VERSION } from './constants.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
 import { loadState } from './store.mjs';
-import { exists, nowIso } from './util.mjs';
+import { copyTree, ensureDir, exists, nowIso, removeTree, writeText } from './util.mjs';
 
 export async function backup(root, { out } = {}) {
   if (!out) throw new UsageError('backup needs --out <directory>');
@@ -13,15 +12,15 @@ export async function backup(root, { out } = {}) {
   }
   const state = await loadState(root);
   const source = path.join(root, '.trellis');
-  await fs.mkdir(target, { recursive: true });
-  await fs.cp(source, path.join(target, '.trellis'), { recursive: true });
+  await ensureDir(target);
+  await copyTree(source, path.join(target, '.trellis'));
   const manifest = {
     createdAt: nowIso(),
     protocol: PROTOCOL_VERSION,
     schemaVersion: state.schemaVersion,
     project: state.project.name
   };
-  await fs.writeFile(path.join(target, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  await writeText(path.join(target, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   return { out: target, schemaVersion: state.schemaVersion, project: state.project.name };
 }
 
@@ -38,9 +37,9 @@ export async function restore(root, { from, force = false } = {}) {
         root
       });
     }
-    await fs.rm(destination, { recursive: true, force: true });
+    await removeTree(destination);
   }
-  await fs.cp(source, destination, { recursive: true });
+  await copyTree(source, destination);
   const state = await loadState(root);
   return { root, restoredFrom: path.resolve(from), project: state.project.name };
 }

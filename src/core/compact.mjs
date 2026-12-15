@@ -5,7 +5,6 @@
  * `add` line per record (retraction state included) and can move old retracted
  * records to evidence/archive.
  */
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   EVIDENCE_ARCHIVE_DIR,
@@ -17,7 +16,7 @@ import {
   readEvidenceEvents
 } from './evidence.mjs';
 import { AUDIT_FILE, STATE_DIR } from './constants.mjs';
-import { readText, renameWithRetry } from './util.mjs';
+import { appendText, ensureDir, listDirStrict, readText, removeFile, renameWithRetry, statIfExists, writeText } from './util.mjs';
 
 const DEFAULT_AUDIT_BYTES = 5 * 1024 * 1024;
 
@@ -32,23 +31,18 @@ async function readSize(file) {
 }
 
 async function shardFiles(root) {
-  try {
-    const entries = await fs.readdir(evidenceDirPath(root), { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
-      .map((entry) => path.join(evidenceDirPath(root), entry.name))
-      .sort();
-  } catch (error) {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  }
+  const names = await listDirStrict(evidenceDirPath(root));
+  return names
+    .filter((name) => name.endsWith('.jsonl'))
+    .map((name) => path.join(evidenceDirPath(root), name))
+    .sort();
 }
 
 async function writeShardFile(file, records) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
+  await ensureDir(path.dirname(file));
   const text = records.length > 0 ? `${records.map((record) => JSON.stringify({ type: 'add', ...record })).join('\n')}\n` : '';
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  await fs.writeFile(tmp, text, 'utf8');
+  await writeText(tmp, text);
   await renameWithRetry(tmp, file);
 }
 
@@ -84,8 +78,7 @@ async function compactEvidence(root, { dryRun = false, archiveRetractedDays = 0 
   if (!dryRun) {
     for (const { taskId, record } of archived) {
       const file = path.join(evidenceArchivePath(root), `${taskId}.jsonl`);
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.appendFile(file, `${JSON.stringify({ type: 'add', ...record })}\n`, 'utf8');
+      await appendText(file, `${JSON.stringify({ type: 'add', ...record })}\n`);
     }
     for (const { taskId, records } of kept) {
       await writeShardFile(path.join(evidenceDirPath(root), `${taskId}.jsonl`), records);
@@ -104,14 +97,8 @@ async function compactEvidence(root, { dryRun = false, archiveRetractedDays = 0 
 
 async function rotateAudit(root, { maxBytes = DEFAULT_AUDIT_BYTES, dryRun = false } = {}) {
   const file = path.join(root, STATE_DIR, AUDIT_FILE);
-  let stat;
-  try {
-    stat = await fs.stat(file);
-  } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
-  if (stat.size <= maxBytes) return null;
+  const stat = await statIfExists(file);
+  if (!stat || stat.size <= maxBytes) return null;
   const name = `audit-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`;
   const target = path.join(root, STATE_DIR, name);
   if (!dryRun) await renameWithRetry(file, target);
@@ -120,13 +107,7 @@ async function rotateAudit(root, { maxBytes = DEFAULT_AUDIT_BYTES, dryRun = fals
 
 export async function compactLogs(root, { days = 30, dryRun = false } = {}) {
   const dir = path.join(root, STATE_DIR, 'logs');
-  let names = [];
-  try {
-    names = (await fs.readdir(dir)).filter((name) => name.endsWith('.log'));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return { removed: [], kept: 0, days };
-  }
+  const names = (await listDirStrict(dir)).filter((name) => name.endsWith('.log'));
   const events = await readEvidenceEvents(root);
   const referenced = new Set(events.filter((event) => event.type === 'add').map((event) => event.uri));
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
@@ -134,12 +115,13 @@ export async function compactLogs(root, { days = 30, dryRun = false } = {}) {
   let kept = 0;
   for (const name of names) {
     const rel = path.posix.join(STATE_DIR, 'logs', name);
-    const stat = await fs.stat(path.join(dir, name));
+    const stat = await statIfExists(path.join(dir, name));
+    if (!stat) continue;
     if (referenced.has(rel) || stat.mtimeMs >= cutoff) {
       kept += 1;
       continue;
     }
-    if (!dryRun) await fs.rm(path.join(dir, name), { force: true });
+    if (!dryRun) await removeFile(path.join(dir, name));
     removed.push(name);
   }
   return { removed, kept, days };

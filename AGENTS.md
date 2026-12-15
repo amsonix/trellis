@@ -22,10 +22,9 @@ test/           node:test suites and fixtures
 ```
 
 - Keep `src/core/` free of filesystem and terminal concerns where possible.
-  `util.mjs` owns the file helpers and `store.mjs` owns the state file; evidence,
-  lease, records, reports and doctor go through `util`. Six modules still import
-  `node:fs` directly: util, store, project, lock, backup, compact. `npm run
-  health` prints the current list and fails when it grows.
+  `util.mjs` is now the only core module that imports `node:fs`; everything else
+  goes through its helpers. `store.mjs` owns the state file. `npm run health`
+  prints the current list and fails when it grows.
 - Do not add a runtime dependency without a written reason; the project is
   intentionally dependency-free.
 - `node --test` must pass before a change is called done.

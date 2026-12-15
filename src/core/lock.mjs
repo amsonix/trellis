@@ -6,9 +6,9 @@
  * `acquireLease`) without deadlocking, while parallel calls in the same process
  * queue behind each other.
  */
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { openExclusive, readText, removeFile, statIfExists, touch } from './util.mjs';
 
 const LOCK_FILE = '.trellis/.lock';
 const STALE_MS = 20_000;
@@ -20,29 +20,28 @@ const tails = new Map();
 
 async function acquire(root) {
   const file = path.join(root, LOCK_FILE);
-  await fs.mkdir(path.dirname(file), { recursive: true });
   const started = Date.now();
   for (;;) {
     try {
-      const handle = await fs.open(file, 'wx');
+      const handle = await openExclusive(file);
       await handle.writeFile(JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
       const heartbeat = setInterval(() => {
-        fs.utimes(file, new Date(), new Date()).catch(() => {});
+        touch(file);
       }, 5000);
       heartbeat.unref?.();
       return async () => {
         clearInterval(heartbeat);
         await handle.close();
-        await fs.rm(file, { force: true });
+        await removeFile(file);
       };
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       try {
-        const stat = await fs.stat(file);
-        if (Date.now() - stat.mtimeMs > STALE_MS) {
+        const stat = await statIfExists(file);
+        if (stat && Date.now() - stat.mtimeMs > STALE_MS) {
           let alive = false;
           try {
-            const owner = JSON.parse(await fs.readFile(file, 'utf8'));
+            const owner = JSON.parse(await readText(file));
             if (Number.isInteger(owner.pid)) {
               process.kill(owner.pid, 0);
               alive = true;
@@ -52,7 +51,7 @@ async function acquire(root) {
             alive = probe.code === 'EPERM';
           }
           if (!alive) {
-            await fs.rm(file, { force: true });
+            await removeFile(file);
             continue;
           }
         }
