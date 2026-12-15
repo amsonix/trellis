@@ -4,6 +4,16 @@ import crypto from 'node:crypto';
 import { ROLES } from './constants.mjs';
 import { UsageError } from './errors.mjs';
 
+/** Resolve symlinks; null when the path does not exist. */
+export async function realPath(file) {
+  try {
+    return await fs.realpath(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 export async function exists(file) {
   try {
     await fs.access(file);
@@ -364,6 +374,7 @@ function normalizeOneSource(value) {
     return `ROADMAP#${milestone.toUpperCase()}${criterion ? `/${criterion.toLowerCase()}` : ''}`;
   }
   if (artifact === 'RECORD') return `RECORD#${match[2].trim().toUpperCase()}`;
+  if (artifact === 'CHANGE') return `CHANGE#${match[2].trim().toUpperCase()}`;
   return `${artifact}#${match[2].trim()}`;
 }
 

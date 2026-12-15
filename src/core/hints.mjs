@@ -10,6 +10,14 @@
  */
 export const HINTS = {
   // Tasks
+  CHANGE_UNKNOWN: 'no such change; run `trellis change list` to see the open changes',
+  CHANGE_ARCHIVED: 'that change is archived; inspect archived changes with `trellis change list --status archived`, then open a new change',
+  CHANGE_ALREADY_ARCHIVED: 'that change is already archived; `trellis change list --status archived` shows it',
+  CHANGE_OPEN_TASKS: 'finish or cancel the linked tasks before archiving: `trellis task list --full`',
+  CHANGES_CORRUPT: 'inspect `.trellis/changes.jsonl`, restore it from Git, then run `trellis change list`',
+  EVIDENCE_PROVES_UNKNOWN: 'proves must name one or more acceptance ids on the task, e.g. `--proves A1`; `trellis task show <T-NNN>` prints them',
+  EVIDENCE_INDEPENDENT_ROLE: 'independent evidence must come from a reviewer, verifier or human; check existing evidence with `trellis evidence list --task <T-NNN>`',
+  BOARD_NOT_CANONICAL: 'the board belongs to the main checkout; move there or link .trellis: `trellis status --dir <main>` leaves this worktree with a second ledger',
   TASK_UNKNOWN: 'run `trellis task list` to see the ids on this board',
   TASK_TRANSITION: 'run `trellis task show <T-NNN>` to see the current state',
   TASK_STATE_LEGACY: 'legacy statuses are read-only: edit the Status cell in `.trellis/docs/TASKS.md` to todo or ready, then run `trellis check`',

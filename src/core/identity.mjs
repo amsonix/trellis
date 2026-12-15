@@ -23,3 +23,19 @@ export function currentSession() {
   if (trimmed === '') return null;
   return trimmed.slice(0, 120);
 }
+
+/** What the ledger can say about an actor today: the name is self-declared. */
+function currentOsUser() {
+  const value = process.env.USER ?? process.env.USERNAME ?? null;
+  return value ? String(value).slice(0, 120) : null;
+}
+
+export function identityMetadata(actor) {
+  return {
+    mode: 'asserted',
+    principal: actor.raw,
+    osUser: currentOsUser(),
+    agent: currentAgent(),
+    session: currentSession()
+  };
+}

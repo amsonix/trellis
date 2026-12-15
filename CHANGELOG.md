@@ -4,6 +4,32 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Change-level loop**: `change add/list/show/archive` stores work in
+  `.trellis/changes.jsonl`; `task add --change C-NNN` links tasks, and those
+  tasks are excluded from the G3/G4 plan digests (`GATE_CONTENT_DRIFT` vs
+  `GATE_STALE` now follows the structure/content split).
+- **Numbered acceptance criteria**: `A1: ...; A2: ...`; `done` requires a
+  passing evidence item per criterion, `evidence.proves` names the criterion,
+  and `task show` prints the coverage.
+- **Evidence verification levels**: `asserted` (default), `machine`
+  (`--command`/`--exit-code`, also recorded by `task finish`), `independent`
+  (reviewer/verifier/human only).
+- **Identity and waivers**: approvals record an asserted identity metadata
+  block; waivers are objects with `--check`, digest, `--until`; expired waivers
+  report `GATE_WAIVER_EXPIRED` and must be decided again.
+- **Canonical board root**: a linked git worktree with its own `.trellis` copy
+  refuses mutations with `BOARD_NOT_CANONICAL` (use `--dir <main>` or link).
+
+### Changed
+
+- `SPEC.md` now documents the structure/content digest split, change tasks,
+  acceptance criteria, evidence levels and waiver expiry.
+- 450 `node:test` cases.
+
 ## [0.9.95] - 2026-12-15
 
 ### Fixed

@@ -16,6 +16,7 @@ import {
   gateSatisfied,
   taskGateSatisfied,
   firstUnsatisfiedProjectGate,
+  isWaiverExpired,
   staleGates,
   driftedGates,
   gateDigest,
@@ -29,10 +30,13 @@ import { coverageFor, sourceMap } from './coverage.mjs';
 import { addRecord, listRecords, recordSummary, resolveRecord, recordRefsForTask } from './records.mjs';
 import { taskReportSummary, saveTaskReport } from './reports.mjs';
 import { boardWarnings } from './board.mjs';
+import { getChange, listChanges, isChangeTask } from './changes.mjs';
+import { acceptanceCoverage, parseAcceptanceCriteria } from './acceptance.mjs';
 import { defaultState, loadState, saveState, appendAudit } from './store.mjs';
 import { RefusedError, UnavailableError, UsageError } from './errors.mjs';
 import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeText, writeTextExclusive, ensureDir, listDirStrict, readText, covers, overlaps, normalizeSource, exists, statIfExists, removeFile } from './util.mjs';
 import { currentAgent } from './identity.mjs';
+import { assertCanonicalBoard } from './canonical.mjs';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const TEMPLATE_DIR = path.join(PACKAGE_ROOT, 'templates');
@@ -83,6 +87,7 @@ export async function syncSkill(root, { force = false } = {}) {
 
 export async function initProject({ dir, name = null, profile: profileId = 'generic', emptyTasks = false }) {
   const root = path.resolve(dir);
+  await assertCanonicalBoard(root);
   const profile = getProfile(profileId);
   const projectName = name || path.basename(root) || 'project';
   if (!root || root === '/') throw new UsageError('refusing to initialise the filesystem root');
@@ -246,6 +251,20 @@ export async function runChecks(root, stage = null, { changes = null } = {}) {
         { stage: GATE_DEFS[item.gate]?.stage, gate: item.gate, changed: item.changed }
       )
     );
+  }
+
+  for (const gateId of Object.keys(GATE_DEFS)) {
+    const gate = state.gates?.[gateId];
+    if (gate?.status === 'waived' && isWaiverExpired(gate)) {
+      checks.push(
+        makeCheck(
+          'GATE_WAIVER_EXPIRED',
+          'fail',
+          `${gateId} waiver expired at ${gate.waiver.until}; it needs a decision again`,
+          { stage: GATE_DEFS[gateId]?.stage, gate: gateId, until: gate.waiver.until }
+        )
+      );
+    }
   }
 
   const filtered = stage ? checks.filter((check) => check.stage === stage) : checks;
@@ -654,6 +673,7 @@ export async function projectStatus(root) {
   const attention = await buildAttention(root, state, tasks, checksResult.checks);
   const next = await nextFrom(root, state, tasks, checksResult.checks, null, { changes });
   const leases = await leaseStatus(root);
+  const changeList = await listChanges(root);
   const gates = gateSummary(state);
   const stale = changes.stale;
   const drift = changes.drift;
@@ -699,6 +719,7 @@ export async function projectStatus(root) {
     attentionTruncated: attention.length > ATTENTION_CAP,
     health,
     leases,
+    changes: { total: changeList.length, open: changeList.filter((change) => change.status === 'open').length },
     next
   };
 }
@@ -1196,6 +1217,7 @@ export async function addTask(
     followUpOf = null,
     parent: parentId = null,
     source = null,
+    change: changeId = null,
     force = false,
     by
   } = {}
@@ -1211,6 +1233,10 @@ export async function addTask(
     if (text === '') throw new UsageError(`task add needs --${field}`);
     if (/[|\n\r]/.test(text)) throw new UsageError(`--${field} must not contain '|' or a newline`);
     assertMaxLength(text, field, field === 'title' ? 200 : 2000);
+  }
+  const acceptanceError = parseAcceptanceCriteria(acceptance).error;
+  if (acceptanceError) {
+    throw new UsageError(`--acceptance criteria must all look like A1: text separated by ';' (${acceptanceError})`);
   }
 
   const state = await loadState(root);
@@ -1304,7 +1330,19 @@ export async function addTask(
     resolvedMilestone = containment.milestone;
   }
   const explicitSource = source && String(source).trim() !== '-' ? normalizeSource(source) : null;
-  const effectiveSource = explicitSource ?? containment?.source ?? null;
+  let effectiveSource = explicitSource ?? containment?.source ?? null;
+  if (changeId !== null && changeId !== undefined && String(changeId).trim() !== '') {
+    const id = String(changeId).trim();
+    if (!/^C-\d+$/.test(id)) throw new UsageError(`--change '${id}' does not look like C-001`);
+    const change = await getChange(root, id);
+    if (!change) throw new RefusedError('CHANGE_UNKNOWN', `change ${id} does not exist`, { change: id });
+    if (change.status === 'archived') {
+      throw new RefusedError('CHANGE_ARCHIVED', `change ${id} is archived; open a new change instead`, { change: id });
+    }
+    const parts = String(effectiveSource ?? '').split(',').map((part) => part.trim()).filter(Boolean);
+    if (!parts.includes(`CHANGE#${id}`)) parts.push(`CHANGE#${id}`);
+    effectiveSource = parts.join(',');
+  }
 
   if (followUpOf) {
     parent = tasks.find((task) => task.id === followUpOf);
@@ -1402,6 +1440,12 @@ export async function editTask(root, taskId, { title, acceptance, verification, 
     if (/[|\n\r]/.test(text)) throw new UsageError(`--${field} must not contain '|' or a newline`);
     assertMaxLength(text, field, field === 'title' ? 200 : 2000);
     fields[field] = text;
+  }
+  if (acceptance !== undefined) {
+    const acceptanceError = parseAcceptanceCriteria(acceptance).error;
+    if (acceptanceError) {
+      throw new UsageError(`--acceptance criteria must all look like A1: text separated by ';' (${acceptanceError})`);
+    }
   }
   if (scope !== undefined) {
     const domains = parseScope(scope);
@@ -1517,8 +1561,17 @@ export async function taskShow(root, taskId, { context = false } = {}) {
     acceptance: item.acceptance,
     scope: item.scope
   });
+  const criteriaParsed = parseAcceptanceCriteria(task.acceptance);
+  let acceptanceCriteria = null;
+  if (criteriaParsed.explicit) {
+    acceptanceCriteria = acceptanceCoverage(task.acceptance, await listEvidence(root, taskId));
+  }
+  const changeRef = String(task.source ?? '').split(',').map((part) => part.trim()).find((part) => /^CHANGE#C-\d+$/.test(part));
+  const change = changeRef ? await getChange(root, changeRef.slice('CHANGE#'.length)) : null;
   const base = {
     task: { ...task, ageDays: ageDays(task) },
+    change: change ? { id: change.id, title: change.title, status: change.status } : null,
+    acceptanceCriteria,
     records: await listRecords(root, { related: taskId }),
     reports: await taskReportSummary(root, taskId),
     effectiveSource: sourceMap(tasks).get(taskId) ?? null,
@@ -1876,7 +1929,7 @@ export async function reportTask(root, taskId, { state: newStatus, note = null, 
   return { task: { ...task, status: newStatus }, evidence, warnings };
 }
 
-export async function finishTask(root, taskId, { run, by, disposition = null, gap = null, decision = null, report = null, reportFile = null, timeoutMs = 30 * 60 * 1000 } = {}) {
+export async function finishTask(root, taskId, { run, by, disposition = null, gap = null, decision = null, report = null, reportFile = null, proves = null, timeoutMs = 30 * 60 * 1000 } = {}) {
   if (!taskId) throw new UsageError('task finish needs a task id');
   if (!run) throw new UsageError('task finish needs --run "<command>"');
   if (!by) throw new UsageError('task finish needs --by <role>:<name>');
@@ -1940,7 +1993,11 @@ export async function finishTask(root, taskId, { run, by, disposition = null, ga
     uri: log,
     verdict: exitCode === 0 ? 'pass' : 'fail',
     by,
-    note: `exit ${exitCode}`
+    note: `exit ${exitCode}`,
+    proves,
+    verificationLevel: 'machine',
+    command: run,
+    exitCode
   });
   if (exitCode !== 0) {
     throw new RefusedError('TASK_FINISH_FAILED', `command exited ${exitCode}; log ${log}`, {

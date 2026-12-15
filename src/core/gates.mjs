@@ -4,13 +4,15 @@ import { GATE_DEFS, PROJECT_GATES, META_DIR } from './constants.mjs';
 import { makeCheck, summarize } from './checks.mjs';
 import { checkArtifact, readArtifact, ARTIFACTS } from './artifacts.mjs';
 import { validateTasks, milestonesFromRoadmap, taskById, parseTasks } from './tasks.mjs';
-import { verifyTaskEvidence } from './evidence.mjs';
+import { listEvidence, verifyTaskEvidence } from './evidence.mjs';
 import { coverageFor } from './coverage.mjs';
 import { listRecords } from './records.mjs';
+import { isChangeTask } from './changes.mjs';
 import { loadState, saveState, appendAudit } from './store.mjs';
 import { getProfile } from './profiles.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
 import { nowIso, parseActor, readText, listDirStrict } from './util.mjs';
+import { identityMetadata } from './identity.mjs';
 
 export const GATE_DEPENDENCIES = {
   G0: ['PROJECT'],
@@ -60,9 +62,12 @@ export async function gateDigest(root, gateId, { legacy = false } = {}) {
         // Canonical order makes moving a row between board sections a no-op.
         // `legacy` preserves arrival order so approvals made before this rule
         // do not go stale on the upgrade.
+        const planTasks = gateId === 'G3' || gateId === 'G4'
+          ? parsed.tasks.filter((task) => !isChangeTask(task))
+          : parsed.tasks;
         const tasks = legacy
-          ? parsed.tasks
-          : [...parsed.tasks].sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+          ? planTasks
+          : [...planTasks].sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
         text = JSON.stringify(
           tasks.map((task) => ({
             id: task.id,
@@ -169,9 +174,18 @@ export async function driftedGates(root, state) {
   return (await gateChanges(root, state)).drift;
 }
 
+export function isWaiverExpired(record, now = Date.now()) {
+  const until = record?.waiver?.until;
+  if (!until) return false;
+  const at = Date.parse(until);
+  if (!Number.isFinite(at)) return true;
+  return at <= now;
+}
+
 export function gateSatisfied(state, gateId) {
   const gate = state.gates?.[gateId];
-  return gate?.status === 'passed' || gate?.status === 'waived';
+  if (gate?.status === 'passed') return true;
+  return gate?.status === 'waived' && !isWaiverExpired(gate);
 }
 
 export function taskGateSatisfied(state, taskId) {
@@ -208,13 +222,17 @@ export function computeStage(state, tasks) {
 export function gateSummary(state) {
   const summary = {};
   for (const id of Object.keys(GATE_DEFS)) {
+    const gate = state.gates?.[id];
+    const expired = gate?.status === 'waived' && isWaiverExpired(gate);
     summary[id] = {
       id,
       title: GATE_DEFS[id].title,
-      status: state.gates?.[id]?.status ?? 'pending',
-      approvedBy: state.gates?.[id]?.approvedBy ?? null,
-      at: state.gates?.[id]?.at ?? null,
-      note: state.gates?.[id]?.note ?? null
+      status: expired ? 'expired' : gate?.status ?? 'pending',
+      approvedBy: gate?.approvedBy ?? null,
+      at: gate?.at ?? null,
+      note: gate?.note ?? null,
+      waiver: gate?.waiver ?? null,
+      identity: gate?.identity ?? null
     };
   }
   return summary;
@@ -381,13 +399,13 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
       });
     }
     const existing = state.taskGates?.[taskId];
-    if (existing?.status === 'passed' || existing?.status === 'waived') {
+    if (existing?.status === 'passed' || (existing?.status === 'waived' && !isWaiverExpired(existing))) {
       throw new RefusedError('GATE_ALREADY_SATISFIED', `${gateId} for ${taskId} is already ${existing.status}`, { gate: gateId, task: taskId });
     }
   } else {
     const gate = state.gates[gateId];
     const isStale = stale.some((item) => item.gate === gateId);
-    if ((gate.status === 'passed' || gate.status === 'waived') && !isStale) {
+    if ((gate.status === 'passed' || (gate.status === 'waived' && !isWaiverExpired(gate))) && !isStale) {
       throw new RefusedError('GATE_ALREADY_SATISFIED', `${gateId} is already ${gate.status}`, { gate: gateId });
     }
     if (!isStale) {
@@ -428,14 +446,23 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
     );
   }
 
+  const identity = identityMetadata(actor);
   if (gateId === 'G5') {
+    const producers = new Set(
+      (await listEvidence(root, taskId))
+        .filter((item) => !item.retracted)
+        .map((item) => item.producedBy)
+        .filter(Boolean)
+    );
     state.taskGates[taskId] = {
       id: 'G5',
       taskId,
       status: 'passed',
       approvedBy: actor.raw,
       at: nowIso(),
-      note
+      note,
+      identity,
+      independent: !producers.has(actor.raw)
     };
   } else {
     state.gates[gateId] = {
@@ -444,6 +471,9 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
       approvedBy: actor.raw,
       at: nowIso(),
       note,
+      reason: null,
+      waiver: null,
+      identity,
       digest: await gateDigest(root, gateId)
     };
   }
@@ -452,7 +482,7 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
   return { gate: gateId, taskId, status: 'passed', approvedBy: actor.raw, checks };
 }
 
-export async function waiveGate(root, gateId, { by, reason, taskId = null }) {
+export async function waiveGate(root, gateId, { by, reason, taskId = null, until = null, check = null }) {
   const definition = GATE_DEFS[gateId];
   if (!definition) throw new UsageError(`unknown gate '${gateId}'`);
   const actor = parseActor(by);
@@ -460,8 +490,31 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null }) {
     throw new RefusedError('GATE_WAIVER_APPROVER', 'only a human can waive a gate', { gate: gateId, actor: actor.raw });
   }
   if (!reason) throw new UsageError('a waiver needs --reason "<why>"');
+  let cleanUntil = null;
+  if (until !== null && until !== undefined && String(until).trim() !== '') {
+    const parsed = Date.parse(String(until));
+    if (!Number.isFinite(parsed)) throw new UsageError('--until must be an ISO date such as 2026-12-31');
+    if (parsed <= Date.now()) throw new UsageError('--until must be in the future');
+    cleanUntil = new Date(parsed).toISOString();
+  }
+  let cleanCheck = null;
+  if (check !== null && check !== undefined && String(check).trim() !== '') {
+    cleanCheck = String(check).trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]*$/.test(cleanCheck)) throw new UsageError('--check must be an uppercase check code such as GATE_STALE');
+  }
 
   const state = await loadState(root);
+  const identity = identityMetadata(actor);
+  const waiver = {
+    check: cleanCheck,
+    until: cleanUntil,
+    grantedAt: nowIso(),
+    grantedBy: actor.raw,
+    reason,
+    digest: await gateDigest(root, gateId),
+    taskId: gateId === 'G5' ? taskId : null,
+    identity
+  };
   if (gateId === 'G5') {
     if (!taskId) throw new UsageError('G5 is a per-task gate; pass --task <T-NNN>');
     state.taskGates[taskId] = {
@@ -470,7 +523,9 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null }) {
       status: 'waived',
       approvedBy: actor.raw,
       at: nowIso(),
-      reason
+      reason,
+      identity,
+      waiver
     };
   } else {
     state.gates[gateId] = {
@@ -478,10 +533,17 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null }) {
       status: 'waived',
       approvedBy: actor.raw,
       at: nowIso(),
-      reason
+      reason,
+      identity,
+      waiver
     };
   }
-  appendAudit(state, `gate.${gateId}.waived`, actor, { reason, taskId });
+  appendAudit(state, `gate.${gateId}.waived`, actor, {
+    reason,
+    taskId,
+    until: cleanUntil,
+    check: cleanCheck
+  });
   await saveState(root, state);
-  return { gate: gateId, taskId, status: 'waived', approvedBy: actor.raw, reason };
+  return { gate: gateId, taskId, status: 'waived', approvedBy: actor.raw, reason, until: cleanUntil, check: cleanCheck };
 }

@@ -32,9 +32,10 @@ and the lane record is the evidence of what was measured.
   git and CI.
 - **Process sweeping.** Trellis never kills processes. An orphaned agent is a
   lease problem (`lease reap`), not a process problem.
-- **Global numbering.** vela lanes avoid numbering collisions by assigning
-  numbers only at fold-in. Trellis has no global sequence to protect: tasks and
-  evidence are per-file.
+- **Global numbering across boards.** vela lanes avoid numbering collisions by assigning
+  numbers only at fold-in. Trellis assigns `T-NNN` from the canonical board, so
+  worktrees must not own a second board; a copy would allocate the same ids
+  (`BOARD_NOT_CANONICAL`).
 
 ## Getting worktree isolation without a command
 
@@ -42,16 +43,20 @@ and the lane record is the evidence of what was measured.
 MAIN=$PWD
 git worktree add .trellis/worktrees/T-144 -b lane/T-144
 cd .trellis/worktrees/T-144
-ln -s "$MAIN/.trellis" .trellis          # the board is not in the new tree
-trellis task claim T-144 --by executor:json-infinity --paths bench/results/frame_gate.py
+# If the repo tracks .trellis the worktree has a copy; do not mutate it.
+# Either point every command at the main board:
+trellis task claim T-144 --by executor:json-infinity --dir "$MAIN" --paths bench/results/frame_gate.py
+# or, when .trellis is untracked, link it:
+# ln -s "$MAIN/.trellis" .trellis
 # ... work, run tests, record evidence ...
 cd "$MAIN"
 trellis task finish T-144 --run "npm test" --dir "$MAIN"
 ```
 
-`.trellis/` is usually untracked, so a fresh worktree does **not** contain the
-board: link it (as above) or pass `--dir "$MAIN"` to every command. Never run
-`trellis init` inside the worktree — that creates a second, separate board.
+If `.trellis/` is untracked a fresh worktree does **not** contain the board:
+link it or pass `--dir "$MAIN"` to every command. If the repo tracks `.trellis/`
+the worktree has a copy; mutations there are refused with `BOARD_NOT_CANONICAL`.
+Never run `trellis init` inside a worktree — that would create a second board.
 
 Add `.trellis/worktrees/` to `.gitignore`. The lease is still the source of
 truth: a worktree does not by itself grant write permission.

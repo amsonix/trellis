@@ -9,6 +9,7 @@
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { openExclusive, readText, removeFile, statIfExists, touch } from './util.mjs';
+import { assertCanonicalBoard } from './canonical.mjs';
 
 const LOCK_FILE = '.trellis/.lock';
 const STALE_MS = 20_000;
@@ -19,6 +20,7 @@ const held = new AsyncLocalStorage();
 const tails = new Map();
 
 async function acquire(root) {
+  await assertCanonicalBoard(root);
   const file = path.join(root, LOCK_FILE);
   const started = Date.now();
   for (;;) {

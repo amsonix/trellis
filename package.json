@@ -1,6 +1,6 @@
 {
   "name": "@amsonix/trellis",
-  "version": "0.9.95",
+  "version": "0.9.96",
   "description": "Trellis: an agent-facing protocol for building projects: stages, artifacts, gates, roles, tasks and evidence.",
   "type": "module",
   "repository": {

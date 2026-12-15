@@ -33,8 +33,11 @@ time:
 4. At G3, write `ROADMAP.md` and `VERIFICATION.md` first. Then add tasks from
    the ROADMAP exit criteria, with `--milestone` and `--source`, and run
    `trellis plan coverage --strict`. Only then ask for G3.
-5. After G4, use `next` for execution. A new requirement after G4 becomes a
-   task; before G3 it belongs in PROJECT/ROADMAP, not TASKS.
+5. After G4, use `next` for execution. A new requirement after G4 uses a
+   `change` (`trellis change add ...`), then `task add --change C-NNN`; those
+   tasks do not stale the plan gates. Before G3 work belongs in PROJECT/ROADMAP,
+   not TASKS. A numbered `Acceptance` (`A1: ...; A2: ...`) needs a passing
+   evidence item per criterion (`--proves A1`); `task show` prints coverage.
 
 If G1 is not needed (the domain is already understood), ask the human to run
 `trellis gate G1 --waive --by human:<name> --reason "..."`; do not create an
@@ -200,7 +203,9 @@ delegate one task per child instead of doing them sequentially:
    `lease reap` or `task recover` only for a crashed holder. Re-run `next` rather
    than picking a replacement from the board.
 
-If a child uses a worktree, remove it after the work lands:
+Run worktree commands with `--dir <main>` (or link `.trellis` to the main
+board): a worktree with its own copied `.trellis` is refused
+(`BOARD_NOT_CANONICAL`). Remove a worktree after the work lands:
 
 ```bash
 git worktree remove .trellis/worktrees/<T-NNN>
@@ -261,7 +266,11 @@ trellis brief [dir] [--role <role>] [--json]
 trellis report [dir] [--json]
 
 trellis task list [dir] [--json]
-trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text> [--priority <high|medium|low>] --by <role>:<name>
+trellis change add --title <text> --scope <paths> --acceptance <text> --by <role>:<name>
+trellis change list [--status open|archived]
+trellis change show <C-NNN>
+trellis change archive <C-NNN> --by <role>:<name>
+trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text> [--change <C-NNN>] [--priority <high|medium|low>] --by <role>:<name>
 trellis task claim <T-NNN> --by <role>:<name>
 trellis task ask <T-NNN> --question <text> --by <role>:<name>
 trellis task answer <R-NNN> --decision <text> --by human:<name>
@@ -269,10 +278,10 @@ trellis record list [--open] [--kind gap|decision] [--from <T-NNN>]
 trellis record resolve <R-NNN> --resolution <text> --by human:<name>
 trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
 trellis task cancel <T-NNN> --by human:<name> --reason <text>
-trellis task finish <T-NNN> --run <command> --by <role>:<name>
+trellis task finish <T-NNN> --run <command> [--proves <A1,A2>] --by <role>:<name>
 trellis task report <T-NNN> --state <todo|ready|in_progress|done> --by <role>:<name>
 
-trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text>] --by <role>:<name>
+trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text|A1,A2>] [--verification-level asserted|machine|independent] [--command <cmd> --exit-code <n>] --by <role>:<name>
 trellis evidence list [--task <T-NNN>] [--json]
 trellis evidence retract <EV-id> --by <role>:<name> --reason <text>
 trellis verify <T-NNN> [--json]
@@ -282,7 +291,7 @@ trellis lease release <T-NNN> --by <role>:<name>
 trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
-trellis gate <G0..G7> --waive --by human:<name> --reason <text> [--task <T-NNN>]
+trellis gate <G0..G7> --waive --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date>] [--check <CODE>]
 
 trellis reindex [dir] [--json]
 trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--json]

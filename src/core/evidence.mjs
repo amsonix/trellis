@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { EVIDENCE_KINDS, EVIDENCE_VERDICTS } from './constants.mjs';
+import { EVIDENCE_KINDS, EVIDENCE_VERDICTS, EVIDENCE_LEVELS } from './constants.mjs';
 import { makeCheck } from './checks.mjs';
 import { ProtocolError, RefusedError, UsageError } from './errors.mjs';
 import { appendDurable, ensureDir, exists, fileSha256, listDirStrict, nowIso, parseActor, readText, renameWithRetry, assertMaxLength, syncFile, syncDirectory, writeText } from './util.mjs';
 import { STATE_DIR } from './constants.mjs';
 import { currentAgent, currentSession } from './identity.mjs';
 import { gitInfo, headCommit } from './git.mjs';
+import { acceptanceCoverage, parseAcceptanceCriteria, parseProvesIds } from './acceptance.mjs';
+import { parseTasks, taskById } from './tasks.mjs';
 
 export const EVIDENCE_DIR = `${STATE_DIR}/evidence`;
 export const EVIDENCE_ARCHIVE_DIR = `${STATE_DIR}/evidence/archive`;
@@ -172,7 +174,7 @@ export async function listEvidence(root, taskId = null) {
   return taskId ? items.filter((item) => item.taskId === taskId) : items;
 }
 
-export async function addEvidence(root, { taskId, kind, uri, verdict, by, note = null, proves = null, supersedes = null }) {
+export async function addEvidence(root, { taskId, kind, uri, verdict, by, note = null, proves = null, supersedes = null, verificationLevel = 'asserted', command = null, exitCode = null }) {
   if (!taskId) throw new UsageError('evidence add needs --task <T-NNN>');
   if (!/^T-\d+$/.test(taskId)) throw new UsageError(`task id '${taskId}' does not look like T-001`);
   if (!EVIDENCE_KINDS.includes(kind)) {
@@ -185,9 +187,60 @@ export async function addEvidence(root, { taskId, kind, uri, verdict, by, note =
   assertMaxLength(uri, 'uri', 500);
   if (note !== null) assertMaxLength(note, 'note', 2000);
   const actor = parseActor(by);
+  const level = String(verificationLevel ?? 'asserted').trim().toLowerCase();
+  if (!EVIDENCE_LEVELS.includes(level)) {
+    throw new UsageError(`--verification-level must be one of: ${EVIDENCE_LEVELS.join(', ')}`);
+  }
   if (proves !== null) {
     if (String(proves).trim() === '') throw new UsageError('--proves must name what the evidence proves');
     assertMaxLength(proves, 'proves', 500);
+  }
+  let cleanCommand = null;
+  if (command !== null && command !== undefined && String(command).trim() !== '') {
+    cleanCommand = String(command).trim();
+    assertMaxLength(cleanCommand, 'command', 1000);
+  }
+  let cleanExit = null;
+  if (exitCode !== null && exitCode !== undefined && String(exitCode).trim() !== '') {
+    const parsed = Number(exitCode);
+    if (!Number.isInteger(parsed) || parsed < 0) throw new UsageError('--exit-code must be a non-negative integer');
+    cleanExit = parsed;
+  }
+  if ((cleanCommand === null) !== (cleanExit === null)) {
+    throw new UsageError('--command and --exit-code must be given together');
+  }
+  if (level === 'machine' && cleanCommand === null) {
+    throw new UsageError('machine evidence needs --command and --exit-code');
+  }
+  if (level === 'independent' && !['human', 'reviewer', 'verifier'].includes(actor.role)) {
+    throw new RefusedError(
+      'EVIDENCE_INDEPENDENT_ROLE',
+      `${actor.raw} cannot record independent evidence; allowed: human, reviewer, verifier`,
+      { actor: actor.raw, allowed: ['human', 'reviewer', 'verifier'] }
+    );
+  }
+  if (cleanExit !== null && ((cleanExit === 0) !== (verdict === 'pass'))) {
+    throw new UsageError('machine evidence verdict must match its exit code: 0 is pass, non-zero is fail');
+  }
+  let provesValue = proves === null ? null : String(proves).trim();
+  const { tasks } = await parseTasks(root);
+  const task = taskById(tasks, taskId);
+  if (task && provesValue !== null) {
+    const criteria = parseAcceptanceCriteria(task.acceptance);
+    if (criteria.explicit) {
+      const ids = parseProvesIds(provesValue);
+      const known = new Set(criteria.items.map((item) => item.id));
+      const unknown = ids.filter((id) => !known.has(id));
+      const parts = provesValue.split(',').map((part) => part.trim()).filter(Boolean);
+      if (ids.length === 0 || unknown.length > 0 || ids.length !== parts.length) {
+        throw new RefusedError(
+          'EVIDENCE_PROVES_UNKNOWN',
+          `evidence proves '${provesValue}' must name acceptance criteria of ${taskId}: ${criteria.items.map((item) => item.id).join(', ')}`,
+          { task: taskId, proves: provesValue, criteria: criteria.items.map((item) => item.id), unknown }
+        );
+      }
+      provesValue = ids.join(',');
+    }
   }
 
   let digest = null;
@@ -244,7 +297,10 @@ export async function addEvidence(root, { taskId, kind, uri, verdict, by, note =
     agent: currentAgent(),
     session: currentSession(),
     note,
-    proves: proves === null ? null : String(proves).trim(),
+    proves: provesValue,
+    verificationLevel: level,
+    command: cleanCommand,
+    exitCode: cleanExit,
     commit: git.commit,
     dirty: git.dirty,
     worktree: git.worktree
@@ -348,10 +404,11 @@ export async function verifyTaskEvidence(root, taskId, { head: headOverride = nu
   // HEAD moves constantly in a shared tree. Only closure-bound states care that
   // the evidence was produced before the current commit.
   let final = false;
+  let task = null;
   try {
-    const { parseTasks, taskById } = await import('./tasks.mjs');
     const { tasks } = await parseTasks(root);
-    final = ['done', 'review'].includes(taskById(tasks, taskId)?.status);
+    task = taskById(tasks, taskId);
+    final = ['done', 'review'].includes(task?.status);
   } catch {
     final = false;
   }
@@ -371,6 +428,28 @@ export async function verifyTaskEvidence(root, taskId, { head: headOverride = nu
       `task ${taskId} has ${inconclusive.length} inconclusive evidence item(s); inconclusive is not a pass`,
       { evidence: inconclusive.map((item) => item.id) }
     );
+  }
+  if (task) {
+    const criteria = parseAcceptanceCriteria(task.acceptance);
+    if (criteria.explicit) {
+      const coverage = acceptanceCoverage(task.acceptance, items);
+      const missing = coverage.items.filter((item) => !item.covered);
+      if (missing.length > 0) {
+        add(
+          'EVIDENCE_ACCEPTANCE_UNCOVERED',
+          'fail',
+          `task ${taskId} has no passing evidence for acceptance ${missing.map((item) => item.id).join(', ')}`,
+          { task: taskId, criteria: missing.map((item) => item.id) }
+        );
+      } else {
+        add(
+          'EVIDENCE_ACCEPTANCE_COVERED',
+          'pass',
+          `task ${taskId} has passing evidence for all ${coverage.total} acceptance criteria`,
+          { task: taskId, criteria: coverage.items.map((item) => item.id) }
+        );
+      }
+    }
   }
   return checks;
 }

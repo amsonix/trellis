@@ -288,8 +288,12 @@ export function validateTasks(tasks, { milestones = [] } = {}) {
         const match = /^([A-Z]+)#(.+)$/.exec(part);
         if (!match) {
           add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' must look like ROADMAP#M2/exit-1`, { task: task.id });
-        } else if (match[1] !== 'ADR' && match[1] !== 'RECORD' && !ARTIFACTS[match[1]]) {
+        } else if (match[1] !== 'ADR' && match[1] !== 'RECORD' && match[1] !== 'CHANGE' && !ARTIFACTS[match[1]]) {
           add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source names unknown artifact '${match[1]}'`, { task: task.id });
+        } else if (match[1] === 'CHANGE') {
+          if (!/^C-\d+$/.test(match[2])) {
+            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no change`, { task: task.id });
+          }
         } else if (match[1] === 'RECORD') {
           if (!/^R-\d+$/.test(match[2])) {
             add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no record`, { task: task.id });

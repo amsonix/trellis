@@ -106,6 +106,7 @@ npm install -g https://github.com/amsonix/trellis/releases/download/vX.Y.Z/amson
   evidence/archive/T-*.jsonl    compacted-away retracted records
   leases.json                  active write leases (the execution constraint)
   leases.archive.jsonl         released leases (append-only)
+  changes.jsonl                change-level work (append-only)
 ```
 
 A profile selects which artifacts are required. It is **optional**; the default
@@ -323,19 +324,24 @@ trellis brief [dir] [--role <role>] [--json]
 trellis report [dir] [--json]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
-trellis gate <G0..G7> --waive   --by human:<name> --reason <text> [--task <T-NNN>]
+trellis gate <G0..G7> --waive   --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date>] [--check <CODE>]
+
+trellis change list [dir] [--status open|archived] [--json]
+trellis change add --title <text> --scope <paths> --acceptance <text> [--spec <text>] --by <role>:<name>
+trellis change show <C-NNN> [--json]
+trellis change archive <C-NNN> --by <role>:<name> [--note <text>]
 
 trellis task list [dir] [--json]
 trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text> \
                    [--role <role>] [--milestone <M0>] [--depends-on <T-NNN>] \
-                   [--priority <high|medium|low>] [--follow-up-of <T-NNN>] \
+                   [--priority <high|medium|low>] [--follow-up-of <T-NNN>] [--change <C-NNN>] \
                    --by <role>:<name>
 trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
 trellis task ask <T-NNN> --question <text> --by <role>:<name>
 trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>
 trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
 trellis task cancel <T-NNN> --by human:<name> --reason <text>
-trellis task finish <T-NNN> --run <command> --by <role>:<name>   # ends at done
+trellis task finish <T-NNN> --run <command> [--proves <A1,A2>] --by <role>:<name>   # ends at done
 trellis task edit <T-NNN> [--acceptance <a>] [--depends-on <list>] [--parent <T-NNN>] --by <role>:<name>
 trellis task add --from <tasks.json> --by <role>:<name>
 trellis doc list [dir] [--json]
@@ -356,7 +362,9 @@ trellis record add --kind gap|decision --text <text> [--from <T-NNN>] --by <role
 trellis record resolve <R-NNN> --resolution <text> --by human:<name>
 
 trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> \
-                              --verdict <pass|fail|inconclusive> --by <role>:<name>
+                              --verdict <pass|fail|inconclusive> [--proves <text|A1,A2>] \
+                              [--verification-level asserted|machine|independent] \
+                              [--command <cmd> --exit-code <n>] --by <role>:<name>
 trellis evidence retract <EV-id> --by <role>:<name> --reason <text>
 trellis evidence list [--task <T-NNN>] [--json]
 trellis verify <T-NNN> [--json]
@@ -398,6 +406,24 @@ parent's scope, depends on it, and does **not** re-open G3/G4. It is capped at
 three follow-ups per task and two levels deep; anything else still stales the
 plan gates and needs a human.
 
+New work after the plan is approved uses a **change**: `trellis change add
+--title ... --scope ... --acceptance ... --by ...` opens `C-NNN`; `task add
+--change C-NNN` links tasks to it, and those tasks are excluded from the G3/G4
+plan digests, so the plan does not need to be approved again. `change archive`
+refuses while a linked task is open. The change log is `.trellis/changes.jsonl`.
+
+Acceptance may be numbered (`A1: build passes; A2: tests pass`). Then `done`
+requires passing evidence for each criterion, and `evidence add --proves A1`
+names the criterion; `task show` prints the per-criterion coverage. Evidence can
+be `asserted` (the default), `machine` (with `--command` and `--exit-code`, as
+recorded by `task finish`) or `independent` (reviewer/verifier/human). A gate
+waiver may carry `--until <ISO date>` and `--check <CODE>`; an expired waiver
+shows `GATE_WAIVER_EXPIRED` and must be decided again.
+
+The board has one owner: the **main checkout**. A linked git worktree that has
+its own copied `.trellis` refuses mutations with `BOARD_NOT_CANONICAL`; run
+with `--dir <main>` or make its `.trellis` a symlink to the main board.
+
 Decisions travel as records: `task ask` records a `decision` without changing
 the task's status, `next`/`report` surface it as an open record, and only a
 human can resolve it with `task answer`. A resolved decision that requires work
@@ -438,6 +464,9 @@ Exit codes are part of the contract:
    dashboard, no scheduler, no database server.
 7. **A gate must be able to fail.** Every check has a negative control in
    `test/`; a check that cannot fail is not a check.
+8. **One board, one owner.** A linked worktree shares refs but not files; only
+   the main checkout owns `.trellis` unless the worktree links to it.
+   New work after the plan is a change, not a reason to re-approve the plan.
 
 ---
 

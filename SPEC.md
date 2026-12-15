@@ -43,6 +43,13 @@ It answers five questions at every moment:
 1. **The fixed management directory `<project>/.trellis/` holds the
    artifacts.** `PROJECT.md`, `docs/*.md` and `docs/adr/*.md` inside it are the
    source of truth and are committed with the project.
+
+   A board belongs to the **main checkout** of a repository. A linked git
+   worktree that has its own copy of a tracked `.trellis` is not a second
+   board: mutating commands refuse with `BOARD_NOT_CANONICAL` unless the
+   worktree's `.trellis` is a symlink to the main board. Run with
+   `--dir <main>` (or link the directory) so task ids, leases and gate
+   approvals have one owner.
 2. **The same directory holds the ledger.** `state.json`, `evidence/T-*.jsonl`, `leases.json`, `leases.archive.jsonl` and
    `audit.jsonl` record gates, evidence, active leases, released leases and
    history. The ledger can be
@@ -103,17 +110,31 @@ Rules:
 7. If those artifacts change after approval, the gate is **stale**: `check`
    reports `GATE_STALE`, and any later gate is refused until the stale gate is
    re-approved. Re-approval happens in gate order: an earlier stale gate blocks
-   later ones, never the reverse. Re-approval is the only way to clear it; a waiver does not go
-   stale because it is an explicit human decision. The digest hashes normalized
+   later ones, never the reverse. Re-approval is the only way to clear it; a waiver is explicit and
+   no longer goes stale itself, but it can expire. The digest hashes normalized
    content, so line-ending and trailing-whitespace edits do not stale a gate.
 8. Table rows split on unescaped `|` only; `\|` is cell content (GFM), so
    acceptance or title text may contain a pipe. A row whose cell count differs
    from the header is `ROW_MISALIGNED` (fail) rather than a silently shifted
    status; `todo -> ready` is a valid transition.
-9. The `TASKS` digest covers the task *structure* — id, milestone, title, role,
-   scope, dependencies, acceptance, verification — not the status column.
-   Claiming or finishing a task does not make the plan gates stale; adding or
-   reshaping a task does.
+9. Every approval stores a content digest and a structure digest. For `TASKS`
+   the structure is the graph fields: id, milestone, role, scope, dependencies,
+   parent and source. A change to prose only (title, acceptance, verification)
+   is reported as `GATE_CONTENT_DRIFT` (warn) and does not stale the gate;
+   claiming or finishing a task does not either. Adding or reshaping a task
+   does, except as stated in rule 10.
+10. A task whose `Source` includes `CHANGE#C-NNN` belongs to a reviewed change
+    and is excluded from the G3/G4 plan digests. New work inside an approved
+    change does not require the plan gates to be approved again; G6 still
+    covers every task. Changes live in `.trellis/changes.jsonl` (`change add`,
+    `change list`, `change show`, `change archive`). Archiving a change requires
+    its linked tasks to be done or canceled.
+11. A waiver is an object: the gate, an optional check code, the digest at
+    waiver time, the granting identity, a reason, and an optional `until`
+    date. Once `until` passes the gate stops being satisfied, `status` shows
+    `expired`, `check` reports `GATE_WAIVER_EXPIRED` (fail), later gates are
+    refused and the gate must be approved or waived again. Waivers without an
+    `until` do not expire.
 
 ## 6. Artifacts
 
@@ -266,11 +287,17 @@ Rules:
     report. Reports are human-facing and never count as evidence.
 21. `Source` is a comma-separated list of provenance refs. `ROADMAP#Mx/exit-N`
     counts for `plan coverage`; `RECORD#R-NNN` is traceability only and never
-    covers an exit criterion. Other prefixes name artifacts. Malformed refs are
-    `TASK_SOURCE_INVALID`.
+    covers an exit criterion. `CHANGE#C-NNN` links a task to a change (rule 10).
+    Other prefixes name artifacts. Malformed refs are `TASK_SOURCE_INVALID`.
     Only a human may resolve a decision. `status` raises `GAP_OPEN` /
     `DECISION_OPEN`; `report` lists them as gaps; `G6` fails while a decision is
     open or a high-severity gap is unresolved.
+22. `Acceptance` may stay free text, or be a list of numbered criteria:
+    `A1: build passes; A2: tests pass`. When numbered, `done` requires at least
+    one passing evidence (on the current tree) for each criterion and
+    `evidence add --proves A1` must name only criteria of that task. A task
+    without numbered criteria keeps the old "one passing evidence" rule. The
+    CLI prints per-criterion coverage in `task show`.
 16. `scope suggest` reads commits whose message contains the task id as an
     exact token and proposes file-level paths inside its current scope. It only edits the board with `--apply --by
     <role>:<name>`, and only to narrow.
@@ -317,12 +344,21 @@ over (`task.taken_over`) without rewriting the status, and
   "verdict": "pass | fail | inconclusive",
   "producedBy": "verifier:ci",
   "producedAt": "2026-11-03T...",
-  "note": "optional"
+  "note": "optional",
+  "proves": "A1,A2 (acceptance criterion ids when the task numbers them)",
+  "verificationLevel": "asserted | machine | independent",
+  "command": "optional re-runnable command for machine evidence",
+  "exitCode": 0
 }
 ```
 
 Rules:
 
+- `verificationLevel` defaults to `asserted` (the executor's claim).
+  `machine` evidence carries a `command` and `exitCode`; a zero exit must be
+  `pass` and a non-zero exit must be `fail`. `independent` evidence must come
+  from a reviewer, verifier or human. `task finish` records its verification
+  run as `machine` evidence with the command and exit code.
 - Evidence is stored in `.trellis/evidence/T-*.jsonl`, one append-only shard per
   task. The legacy single `evidence.jsonl` is migrated on first read:
   `add` and `retract` events are folded by evidence id when read. A corrupt
@@ -542,7 +578,7 @@ Implemented through `0.2.x`:
   error (`isError: true`) rather than an unknown method, so the model reads the
   reason instead of retrying another name. `initialize` replies with the version
   this server speaks, never an echo of the client's.
-- 113 `node:test` cases.
+- a `node:test` suite covering the CLI and the core (`npm test` prints the current count).
 
 Not yet:
 

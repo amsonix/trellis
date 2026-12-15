@@ -50,14 +50,19 @@ When you use this protocol on a real project:
 2. **Do not approve a gate for work you produced.** The approver role is part
    of the protocol; a self-approval is a bug in the process.
 3. **A `done` report needs passing evidence.** Add the evidence first; a report
-   without it is refused.
+   without it is refused. If `Acceptance` is numbered (`A1: ...; A2: ...`),
+   every criterion needs a passing item and `--proves` names the criterion.
 4. **Claim a task before writing its scope.** `task claim` creates the lease;
    `guard commit` uses it.
+4b. **One board, one owner.** Work in the main checkout or pass `--dir <main>`;
+   a linked worktree with its own `.trellis` copy is refused (`BOARD_NOT_CANONICAL`).
+   New work after the plan is a **change** (`change add`), not a new plan gate.
 5. **Ask one concrete question when blocked.** Use `task ask`, which records the
    question as a decision record without changing the task's status; only a
    human answers it.
 6. **Use `--observe` before enforcing a guard.** Record what it would block;
-   review the audit; then make it block.
+   review the audit; then make it block. A waiver may carry `--until`; an
+   expired waiver is a failing check and must be decided again.
 7. **Do not edit `.trellis/evidence.json` by hand.** Use
    `evidence add`; the record needs an id, a producer and a verdict.
 

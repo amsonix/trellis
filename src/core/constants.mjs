@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = '0.9.95';
+export const PROTOCOL_VERSION = '0.9.96';
 export const SCHEMA_VERSION = 3;
 export const META_DIR = '.trellis';
 export const STATE_DIR = META_DIR;
@@ -121,6 +121,7 @@ export const LEGACY_TASK_STATUSES = ['pending', 'review', 'blocked'];
 
 export const EVIDENCE_VERDICTS = ['pass', 'fail', 'inconclusive'];
 export const EVIDENCE_KINDS = ['test', 'benchmark', 'review', 'approval', 'log', 'screenshot', 'doc'];
+export const EVIDENCE_LEVELS = ['asserted', 'machine', 'independent'];
 
 export const SEVERITIES = ['pass', 'warn', 'fail', 'unavailable'];
 
