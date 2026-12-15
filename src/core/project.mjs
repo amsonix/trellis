@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PROTOCOL_VERSION, TASK_TRANSITIONS, LEGACY_TASK_STATUSES, GATE_DEFS, ROLES, PROJECT_GATES, META_DIR, TASK_PRIORITIES } from './constants.mjs';
+import { PROTOCOL_VERSION, TASK_TRANSITIONS, LEGACY_TASK_STATUSES, GATE_DEFS, ROLES, PROJECT_GATES, META_DIR, TASK_PRIORITIES, AUDIT_FILE } from './constants.mjs';
 import { clampText } from './page.mjs';
 import { makeCheck, summarize, hasBlocking, exitCodeFor } from './checks.mjs';
 import { getProfile, listProfiles } from './profiles.mjs';
@@ -919,6 +919,41 @@ function backlogLimit() {
 }
 const SEVERITY_ORDER = { high: 0, medium: 1, low: 2 };
 
+async function adoptionMetrics(root, state, status, tasks) {
+  const counts = { taskRowsAdded: 0, gatePassed: 0, gateWaived: 0, digestRefreshes: 0 };
+  try {
+    const text = await readText(path.join(root, META_DIR, AUDIT_FILE));
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (event.action === 'task.added' || event.action === 'task.followUp') counts.taskRowsAdded += 1;
+      else if (/^gate\.G\d+\.passed$/.test(event.action ?? '')) counts.gatePassed += 1;
+      else if (/^gate\.G\d+\.waived$/.test(event.action ?? '')) counts.gateWaived += 1;
+      else if (event.action === 'gate.digest.refreshed') counts.digestRefreshes += 1;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const gateDecisions = counts.gatePassed + counts.gateWaived;
+  const doneTasks = tasks.filter((task) => task.status === 'done');
+  const reviewed = doneTasks.filter((task) => taskGateSatisfied(state, task.id)).length;
+  return {
+    totals: counts,
+    gateDecisions,
+    gateApprovalsPer100TaskAdds: counts.taskRowsAdded > 0
+      ? Math.round((gateDecisions / counts.taskRowsAdded) * 10000) / 100
+      : null,
+    waiverRatio: gateDecisions > 0 ? Math.round((counts.gateWaived / gateDecisions) * 10000) / 100 : null,
+    staleGates: status.staleGates.length,
+    g5Coverage: doneTasks.length > 0 ? Math.round((reviewed / doneTasks.length) * 10000) / 100 : null
+  };
+}
+
 export async function projectReport(root) {
   const status = await projectStatus(root);
   const state = await loadState(root);
@@ -1001,9 +1036,11 @@ export async function projectReport(root) {
   const doneTasks = tasks.filter((task) => task.status === 'done').length;
   const milestones = await milestonesFromRoadmap(root);
   const milestoneProgress = computeMilestoneProgress(milestones, tasks);
+  const metrics = await adoptionMetrics(root, state, status, tasks);
   return {
     project: status.project,
     stage: status.stage,
+    metrics,
     progress: {
       gates: { passed: passedGates, total: activeGates.length },
       tasks: { done: doneTasks, total: tasks.length }

@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.98] - 2026-12-16
+
+### Added
+
+- `report.metrics` summarises adoption from `.trellis/audit.jsonl`: task rows
+  added, gate approvals/waivers, gate approvals per 100 added task rows, waiver
+  ratio, stale gates, digest refreshes and G5 review coverage.
+- 465 `node:test` cases.
+
 ## [0.9.97] - 2026-12-16
 
 ### Added
@@ -1690,3 +1699,4 @@ All notable changes to this project are recorded here. The format follows
 [0.9.95]: https://github.com/amsonix/trellis/releases/tag/v0.9.95
 [0.9.96]: https://github.com/amsonix/trellis/releases/tag/v0.9.96
 [0.9.97]: https://github.com/amsonix/trellis/releases/tag/v0.9.97
+[0.9.98]: https://github.com/amsonix/trellis/releases/tag/v0.9.98

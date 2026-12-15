@@ -33,7 +33,7 @@ This file maps the review's recommendations to shipped changes.
 
 ## Not done in this pass
 
-- Adoption metric in `report` (`gate approvals / 100 task adds`, stale lifetime, waiver ratio, G5 coverage) — only `report` gaps/status and audit are available; no aggregate metric yet.
+- ~~Adoption metric in `report`~~ — shipped in 0.9.98: `report.metrics` (gate approvals per 100 task rows, waiver ratio, stale gates, digest refreshes, G5 coverage; stale-lifetime not computed).
 - True external identity verification: approvals record `mode: asserted`; there is no signature/credential or CI attestation integration.
 - Actual merge/landing execution: `integration` records intent only (as designed).
 - Real-agent behavior and cross-project measurement remain unmeasured.

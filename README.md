@@ -408,7 +408,9 @@ trellis help [command] [subcommand]
 `trellis report` answers "where is this project and what is blocking it": gate
 and task counts, per-milestone progress derived from the task board, blocking
 checks, blocked tasks, tasks marked done without passing evidence, and leases
-older than 24 hours.
+older than 24 hours. `metrics` summarises the audit log: gate approvals per 100
+added task rows, waiver ratio, stale gates, digest refreshes and G5 review
+coverage.
 
 New requirements and bug reports go in through `trellis task add`: it validates
 the milestone, role, acceptance, verification and write scope (relative paths
