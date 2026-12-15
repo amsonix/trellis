@@ -6,6 +6,7 @@
  * records to evidence/archive.
  */
 import path from 'node:path';
+import { compactBoard } from './board.mjs';
 import {
   EVIDENCE_ARCHIVE_DIR,
   EVIDENCE_DIR,
@@ -128,8 +129,9 @@ export async function compactLogs(root, { days = 30, dryRun = false } = {}) {
 }
 
 export async function compact(root, options = {}) {
+  const board = options.board ? await compactBoard(root, { dryRun: options.dryRun }) : null;
   const evidence = await compactEvidence(root, options);
   const audit = await rotateAudit(root, options);
   const logs = options.logsKeepDays > 0 ? await compactLogs(root, { days: options.logsKeepDays, dryRun: options.dryRun }) : null;
-  return { evidence, audit, logs };
+  return { evidence, audit, logs, board };
 }

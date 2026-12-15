@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TASK_TRANSITIONS, LEGACY_TASK_STATUSES, GATE_DEFS, ROLES, PROJECT_GATES, META_DIR, TASK_PRIORITIES } from './constants.mjs';
+import { PROTOCOL_VERSION, TASK_TRANSITIONS, LEGACY_TASK_STATUSES, GATE_DEFS, ROLES, PROJECT_GATES, META_DIR, TASK_PRIORITIES } from './constants.mjs';
 import { clampText } from './page.mjs';
 import { makeCheck, summarize, hasBlocking, exitCodeFor } from './checks.mjs';
 import { getProfile, listProfiles } from './profiles.mjs';
@@ -10,6 +10,8 @@ import { parseTasks, validateTasks, milestonesFromRoadmap, taskById, readyTasks,
 import {
   approveGate,
   waiveGate,
+  gateActive,
+  activeProjectGates,
   computeStage,
   gateChecks,
   gateSummary,
@@ -23,7 +25,7 @@ import {
   gateChanges
 } from './gates.mjs';
 import { addEvidence, verifyTaskEvidence, requirePassingEvidence, listEvidence } from './evidence.mjs';
-import { acquireLease, releaseLease, leaseStatus, leaseConflicts } from './lease.mjs';
+import { acquireLease, releaseLease, leaseStatus, leaseConflicts, leaseLastSeen } from './lease.mjs';
 import { headCommit } from './git.mjs';
 import { milestoneProgress as computeMilestoneProgress } from './milestones.mjs';
 import { coverageFor, sourceMap } from './coverage.mjs';
@@ -34,7 +36,7 @@ import { getChange, listChanges, isChangeTask } from './changes.mjs';
 import { acceptanceCoverage, parseAcceptanceCriteria } from './acceptance.mjs';
 import { defaultState, loadState, saveState, appendAudit } from './store.mjs';
 import { RefusedError, UnavailableError, UsageError } from './errors.mjs';
-import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeText, writeTextExclusive, ensureDir, listDirStrict, readText, covers, overlaps, normalizeSource, exists, statIfExists, removeFile } from './util.mjs';
+import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeText, writeTextExclusive, ensureDir, listDirStrict, readText, covers, overlaps, normalizeSource, exists, statIfExists, removeFile, sha256 } from './util.mjs';
 import { currentAgent } from './identity.mjs';
 import { assertCanonicalBoard } from './canonical.mjs';
 
@@ -58,7 +60,55 @@ export const TEMPLATE_MAP = {
 
 export { listProfiles };
 
-export async function syncSkill(root, { force = false } = {}) {
+const SKILL_REL = '.agents/skills/trellis/SKILL.md';
+const AGENTS_BEGIN = '<!-- trellis:begin -->';
+const AGENTS_END = '<!-- trellis:end -->';
+const AGENTS_BLOCK = [
+  AGENTS_BEGIN,
+  '## Trellis',
+  '',
+  'This project uses Trellis. Run `trellis brief --role <role> --json` and follow',
+  '`trellis next --role <role> --json` before writing. The full agent skill is',
+  '`.agents/skills/trellis/SKILL.md`.',
+  AGENTS_END
+].join('\n');
+
+function skillMetadata(skill) {
+  return {
+    version: PROTOCOL_VERSION,
+    sha256: sha256(skill),
+    path: SKILL_REL,
+    syncedAt: nowIso()
+  };
+}
+
+/** Add or refresh the managed Trellis pointer in AGENTS.md; never touches other text. */
+async function syncAgentsPointer(root) {
+  const file = path.join(root, 'AGENTS.md');
+  let text = null;
+  try {
+    text = await readText(file);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (text === null) {
+    await writeText(file, `${AGENTS_BLOCK}\n`);
+    return { path: 'AGENTS.md', created: true, changed: true };
+  }
+  const start = text.indexOf(AGENTS_BEGIN);
+  const end = text.indexOf(AGENTS_END);
+  let next;
+  if (start >= 0 && end > start) {
+    next = text.slice(0, start) + AGENTS_BLOCK + text.slice(end + AGENTS_END.length);
+  } else {
+    next = `${text.trimEnd()}\n\n${AGENTS_BLOCK}\n`;
+  }
+  if (next === text) return { path: 'AGENTS.md', created: false, changed: false };
+  await writeText(file, next);
+  return { path: 'AGENTS.md', created: false, changed: true };
+}
+
+export async function syncSkill(root, { force = false, agentsMd = false } = {}) {
   const target = path.join(root, '.agents', 'skills', 'trellis', 'SKILL.md');
   let skill = null;
   try {
@@ -73,19 +123,30 @@ export async function syncSkill(root, { force = false } = {}) {
   const existed = await exists(target);
   if (existed && !force) {
     const current = await readText(target);
-    if (current === skill) return { path: path.relative(root, target), changed: false, created: false };
+    if (current === skill) {
+      let agents = null;
+      if (agentsMd) agents = await syncAgentsPointer(root);
+      const meta = skillMetadata(skill);
+      if (state.skill?.sha256 !== meta.sha256 || state.skill?.version !== meta.version) {
+        state.skill = meta;
+        await saveState(root, state);
+      }
+      return { path: SKILL_REL, changed: false, created: false, agents };
+    }
     throw new RefusedError('SKILL_EXISTS', 'skill differs; pass --force to overwrite it', {
-      path: path.relative(root, target)
+      path: SKILL_REL
     });
   }
   await ensureDir(path.dirname(target));
   await writeText(target, skill);
-  appendAudit(state, 'skill.synced', null, { path: path.relative(root, target), force });
+  state.skill = skillMetadata(skill);
+  appendAudit(state, 'skill.synced', null, { path: SKILL_REL, force });
   await saveState(root, state);
-  return { path: path.relative(root, target), changed: existed, created: !existed };
+  const agents = agentsMd ? await syncAgentsPointer(root) : null;
+  return { path: SKILL_REL, changed: existed, created: !existed, agents };
 }
 
-export async function initProject({ dir, name = null, profile: profileId = 'generic', emptyTasks = false }) {
+export async function initProject({ dir, name = null, profile: profileId = 'generic', emptyTasks = false, agentsMd = false }) {
   const root = path.resolve(dir);
   await assertCanonicalBoard(root);
   const profile = getProfile(profileId);
@@ -150,11 +211,23 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
     await ensureDir(path.dirname(skillTarget));
     try {
       await writeTextExclusive(skillTarget, skill);
-      created.push('.agents/skills/trellis/SKILL.md');
+      created.push(SKILL_REL);
+      state.skill = skillMetadata(skill);
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
+      try {
+        if ((await readText(skillTarget)) === skill) state.skill = skillMetadata(skill);
+      } catch {
+        // A pre-existing unreadable/hand-written skill is simply untracked.
+      }
     }
   }
+  let agents = null;
+  if (agentsMd) {
+    agents = await syncAgentsPointer(root);
+    if (agents.created) created.push('AGENTS.md');
+  }
+  if (state.skill) await saveState(root, state);
 
   return {
     dir: root,
@@ -162,6 +235,7 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
     name: projectName,
     profile: profile.id,
     created,
+    agents,
     next: [
       `cd ${root}`,
       `read ${META_DIR}/PROJECT.md and fill the scope, non-goals and acceptance`,
@@ -680,7 +754,7 @@ export async function projectStatus(root) {
   for (const item of stale) {
     if (gates[item.gate]) gates[item.gate].stale = true;
   }
-  if (tasks.length > 0) {
+  if (tasks.length > 0 && gateActive(state, 'G5')) {
     const taskGateStates = tasks.map((task) => state.taskGates?.[task.id]?.status ?? 'pending');
     const g5Passed = taskGateStates.every((status) => status === 'passed' || status === 'waived');
     gates.G5 = {
@@ -861,7 +935,7 @@ export async function projectReport(root) {
     });
   }
 
-  const pendingGate = PROJECT_GATES.find((id) => status.gates[id]?.status !== 'passed' && status.gates[id]?.status !== 'waived');
+  const pendingGate = activeProjectGates(state).find((id) => status.gates[id]?.status !== 'passed' && status.gates[id]?.status !== 'waived');
   if (pendingGate) {
     const gate = GATE_DEFS[pendingGate];
     gaps.push({
@@ -909,7 +983,7 @@ export async function projectReport(root) {
 
   const now = Date.now();
   for (const lease of status.leases) {
-    const ageHours = Math.floor((now - Date.parse(lease.createdAt)) / 3_600_000);
+    const ageHours = Math.floor((now - Date.parse(leaseLastSeen(lease))) / 3_600_000);
     if (Number.isFinite(ageHours) && ageHours >= STALE_LEASE_HOURS) {
       gaps.push({
         kind: 'lease',
@@ -922,7 +996,8 @@ export async function projectReport(root) {
   }
 
   gaps.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
-  const passedGates = PROJECT_GATES.filter((id) => ['passed', 'waived'].includes(state.gates?.[id]?.status)).length;
+  const activeGates = activeProjectGates(state);
+  const passedGates = activeGates.filter((id) => ['passed', 'waived'].includes(state.gates?.[id]?.status)).length;
   const doneTasks = tasks.filter((task) => task.status === 'done').length;
   const milestones = await milestonesFromRoadmap(root);
   const milestoneProgress = computeMilestoneProgress(milestones, tasks);
@@ -930,7 +1005,7 @@ export async function projectReport(root) {
     project: status.project,
     stage: status.stage,
     progress: {
-      gates: { passed: passedGates, total: PROJECT_GATES.length },
+      gates: { passed: passedGates, total: activeGates.length },
       tasks: { done: doneTasks, total: tasks.length }
     },
     gaps: gaps.slice(0, 20),
@@ -1037,7 +1112,7 @@ export async function agentBrief(root, { role = null } = {}) {
   };
 }
 
-export async function reapLeases(root, { by, olderThanHours = 24, reason = null } = {}) {
+export async function reapLeases(root, { by, olderThanHours = 24, reason = null, observe = false } = {}) {
   if (!by) throw new UsageError('lease reap needs --by human:<name> or coordinator:<name>');
   const actor = parseActor(by);
   if (!['human', 'coordinator'].includes(actor.role)) {
@@ -1050,8 +1125,9 @@ export async function reapLeases(root, { by, olderThanHours = 24, reason = null 
   if (!Number.isFinite(hours) || hours <= 0) throw new UsageError('--older-than needs a positive number of hours');
   const cutoff = Date.now() - hours * 60 * 60 * 1000;
   const state = await loadState(root);
-  const stale = (await leaseStatus(root)).filter((lease) => Date.parse(lease.createdAt) < cutoff);
+  const stale = (await leaseStatus(root)).filter((lease) => Date.parse(leaseLastSeen(lease)) < cutoff);
   const released = [];
+  const wouldRelease = [];
   const skipped = [];
   for (const lease of stale) {
     if (actor.role === 'coordinator') {
@@ -1074,12 +1150,23 @@ export async function reapLeases(root, { by, olderThanHours = 24, reason = null 
         continue;
       }
     }
+    if (observe) {
+      wouldRelease.push(lease.taskId);
+      continue;
+    }
     await releaseLease(root, lease.taskId, by);
     appendAudit(state, 'lease.reaped', actor, { task: lease.taskId, reason });
     released.push(lease.taskId);
   }
-  await saveState(root, state);
-  return { released, skipped, count: released.length, olderThanHours: hours, reason };
+  if (!observe) await saveState(root, state);
+  return {
+    released,
+    skipped,
+    count: released.length,
+    olderThanHours: hours,
+    reason,
+    ...(observe ? { observe: true, wouldRelease } : {})
+  };
 }
 
 export async function claimTask(root, taskId, { by, paths, dryRun = false } = {}) {
@@ -1241,12 +1328,15 @@ export async function addTask(
 
   const state = await loadState(root);
   const { tasks } = await parseTasks(root);
-  if (state.taskBoard === 'gated' && !gateSatisfied(state, 'G2') && !gateSatisfied(state, 'G3')) {
+  const activeForPlan = activeProjectGates(state);
+  const planIndex = activeForPlan.indexOf('G3');
+  const planGate = planIndex > 0 ? activeForPlan[planIndex - 1] : 'G3';
+  if (state.taskBoard === 'gated' && !gateSatisfied(state, planGate)) {
     if (!(force && actor.role === 'human')) {
       throw new RefusedError(
         'TASK_BEFORE_PLAN',
-        'this project starts with an empty task board; create tasks after ROADMAP and VERIFICATION, once G2 is approved',
-        { gate: 'G2', taskBoard: 'gated' }
+        `this project starts with an empty task board; create tasks after ROADMAP and VERIFICATION, once ${planGate} is approved`,
+        { gate: planGate, taskBoard: 'gated' }
       );
     }
   }
@@ -1419,6 +1509,20 @@ export async function addTask(
       milestone: task.milestone,
       parent: task.parent
     });
+    // An approved plan accepts new work inside an existing milestone when a
+    // coordinator (or human) adds it. G3 is shape-only; G4 is refreshed here
+    // because its graph digest otherwise goes stale on every new row.
+    if (['coordinator', 'human'].includes(actor.role)) {
+      for (const gateId of ['G3', 'G4']) {
+        if (state.gates?.[gateId]?.status === 'passed') {
+          state.gates[gateId].digest = await gateDigest(root, gateId);
+          appendAudit(state, 'gate.digest.refreshed', actor, {
+            gate: gateId,
+            reason: `task ${task.id} added within an approved milestone`
+          });
+        }
+      }
+    }
   }
   await saveState(root, state);
   return { task, followUpOf: parent?.id ?? null, depth };

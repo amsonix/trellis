@@ -168,16 +168,19 @@ test('G6 is blocked until every task has passed G5', async () => {
   }
 });
 
-test('G4 is blocked by overlapping write scopes', async () => {
+test('G4 no longer blocks on overlapping write scopes; the lease does at claim time', async () => {
   const dir = await makeProject();
   try {
     await appendTask(
       dir,
-      '| T-002 | M0 | Second task | executor | src | - | Build passes | `npm test` | todo |'
+      '| T-002 | M0 | Second task | executor | src | - | Build passes | `npm test` | todo | medium | - | - | ROADMAP#M0/exit-1 |'
     );
+    await approveProjectGates(dir, 'G4');
+    assert.equal((await projectStatus(dir)).gates.G4.status, 'passed');
+    await claimTask(dir, 'T-001', { by: 'executor:w1' });
     await assert.rejects(
-      () => approveProjectGates(dir, 'G4'),
-      (error) => error.code === 'GATE_BLOCKED' && error.details.checks.some((check) => check.code === 'TASK_SCOPE_OVERLAP')
+      () => claimTask(dir, 'T-002', { by: 'executor:w2' }),
+      (error) => error.code === 'LEASE_CONFLICT'
     );
   } finally {
     await cleanup(dir);

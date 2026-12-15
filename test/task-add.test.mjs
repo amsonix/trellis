@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { addTask } from '../src/core/project.mjs';
+import { addTask, claimTask, runChecks } from '../src/core/project.mjs';
 import { parseTasks } from '../src/core/tasks.mjs';
 import { cleanup, makeProject } from './helpers.mjs';
 
@@ -71,12 +71,17 @@ test('task add refuses a table-breaking field', async () => {
   }
 });
 
-test('task add refuses overlapping scope without a dependency', async () => {
+test('task add allows overlapping scope as a warning; the lease refuses the second claim', async () => {
   const dir = await makeProject('generic');
   try {
+    const added = await addTask(dir, { ...base, dependsOn: [] });
+    assert.ok(added.task.id);
+    const checks = await runChecks(dir);
+    assert.ok(checks.checks.some((check) => check.code === 'TASK_SCOPE_OVERLAP' && check.severity === 'warn'));
+    await claimTask(dir, 'T-001', { by: 'executor:w1' });
     await assert.rejects(
-      () => addTask(dir, { ...base, dependsOn: [] }),
-      (error) => error.code === 'TASK_INVALID' && /write domain/.test(error.message)
+      () => claimTask(dir, added.task.id, { by: 'executor:w2' }),
+      (error) => error.code === 'LEASE_CONFLICT'
     );
   } finally {
     await cleanup(dir);

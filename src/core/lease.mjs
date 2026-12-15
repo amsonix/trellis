@@ -99,6 +99,7 @@ export async function acquireLease(root, { taskId, actor, domains }) {
     );
   }
 
+  const at = nowIso();
   const lease = {
     id: `L-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     taskId,
@@ -106,10 +107,38 @@ export async function acquireLease(root, { taskId, actor, domains }) {
     agent: currentAgent(),
     domains: wanted,
     state: 'held',
-    createdAt: nowIso(),
+    createdAt: at,
+    heartbeatAt: at,
     releasedAt: null
   };
   ledger.items.push(lease);
+  await saveLeases(root, ledger);
+  return lease;
+}
+
+/** The last time the holder showed life; older leases fall back to createdAt. */
+export function leaseLastSeen(lease) {
+  return lease?.heartbeatAt ?? lease?.createdAt ?? null;
+}
+
+export async function heartbeatLease(root, taskId, { by } = {}) {
+  if (!taskId) throw new UsageError('lease heartbeat needs a task id');
+  if (!by) throw new UsageError('lease heartbeat needs --by <role>:<name>');
+  const parsed = parseActor(by);
+  const ledger = await loadLeases(root);
+  const lease = ledger.items.find((item) => item.taskId === taskId && item.state === 'held');
+  if (!lease) {
+    throw new RefusedError('LEASE_NOT_HELD', `task ${taskId} holds no lease`, { task: taskId });
+  }
+  if (lease.actor !== parsed.raw) {
+    throw new RefusedError('LEASE_NOT_HOLDER', `lease ${lease.id} for ${taskId} is held by ${lease.actor}, not ${parsed.raw}`, {
+      task: taskId,
+      holder: lease.actor,
+      actor: parsed.raw
+    });
+  }
+  lease.heartbeatAt = nowIso();
+  lease.heartbeatCount = (lease.heartbeatCount ?? 0) + 1;
   await saveLeases(root, ledger);
   return lease;
 }

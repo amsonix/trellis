@@ -38,11 +38,18 @@ test('a change task does not stale the plan gates, a normal task does', async ()
     assert.deepEqual(shown.change, { id: 'C-001', title: 'Add cache', status: 'open' });
 
     await addTask(dir, {
-      title: 'Normal task', scope: 'bench/normal', acceptance: 'a', verification: 'true',
+      title: 'Normal task by a coordinator', scope: 'bench/normal', acceptance: 'a', verification: 'true',
       by: 'coordinator:kim'
     });
+    const afterCoordinator = await projectStatus(dir);
+    assert.deepEqual(afterCoordinator.staleGates, [], 'a coordinator addition within the plan refreshes the digests');
+
+    await addTask(dir, {
+      title: 'Normal task by an executor', scope: 'bench/other', acceptance: 'a', verification: 'true',
+      by: 'executor:w2'
+    });
     const afterNormal = await projectStatus(dir);
-    assert.ok(afterNormal.staleGates.some((item) => item.gate === 'G3'), 'a normal task still stales the plan');
+    assert.deepEqual(afterNormal.staleGates.map((item) => item.gate), ['G4'], 'an executor addition still stales G4');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

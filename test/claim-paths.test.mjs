@@ -56,6 +56,7 @@ test('lease reap releases leases older than the threshold', async () => {
     const file = path.join(dir, '.trellis/leases.json');
     const ledger = JSON.parse(await readFile(file, 'utf8'));
     ledger.items[0].createdAt = '2020-01-01T00:00:00.000Z';
+    ledger.items[0].heartbeatAt = '2020-01-01T00:00:00.000Z';
     await writeFile(file, JSON.stringify(ledger));
     const result = await reapLeases(dir, { by: 'human:alice', olderThanHours: 1 });
     assert.deepEqual(result.released, ['T-001']);

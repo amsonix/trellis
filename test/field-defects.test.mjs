@@ -118,7 +118,7 @@ test('#3 releasing an unheld lease is a success and is audited', async () => {
 test('#4 a record id is not mistaken for a project directory', async () => {
   const dir = await makeProject('generic');
   try {
-    await addRecord(dir, { kind: 'gap', text: 'x', by: 'executor:a' });
+    await addRecord(dir, { kind: 'gap', text: 'x', by: 'executor:a', global: true });
     const result = await run(dir, [
       'record', 'resolve', 'R-001', '--resolution', 'y', '--follow-up', 'none',
       '--by', 'human:alice', '--json'
@@ -133,7 +133,7 @@ test('#4 a record id is not mistaken for a project directory', async () => {
 test('#5 record list and record resolve agree, and unknown names the ledger', async () => {
   const dir = await makeProject('generic');
   try {
-    const record = await addRecord(dir, { kind: 'gap', text: 'x', by: 'executor:a' });
+    const record = await addRecord(dir, { kind: 'gap', text: 'x', by: 'executor:a', global: true });
     const listed = await run(dir, ['record', 'list', '--status', 'open', '--json']);
     assert.equal(JSON.parse(listed.stdout).data[0].id, record.id);
     const resolved = await run(dir, [

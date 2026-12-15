@@ -426,8 +426,8 @@ export function validateTasks(tasks, { milestones = [] } = {}) {
           if (coversLeft) {
             add(
               'TASK_SCOPE_OVERLAP',
-              'fail',
-              `tasks ${a.id} and ${b.id} can run concurrently but share a write domain (${left} / ${right}); add a dependency or narrow the scope`,
+              'warn',
+              `tasks ${a.id} and ${b.id} can run concurrently and share a write domain (${left} / ${right}); lease at claim prevents concurrent writes`,
               { tasks: [a.id, b.id], domains: [left, right] }
             );
           }

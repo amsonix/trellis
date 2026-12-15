@@ -309,7 +309,7 @@ test('the read side of the CLI returns envelopes', async () => {
 
     const profiles = await run(['profile', 'list', '--json']);
     assert.equal(profiles.code, 0);
-    assert.equal(JSON.parse(profiles.stdout).data.profiles.length, 4);
+    assert.equal(JSON.parse(profiles.stdout).data.profiles.length, 5);
 
     const add = await run([
       'evidence', 'add', '--task', 'T-001', '--kind', 'test', '--uri', 'npm test',

@@ -64,7 +64,7 @@ test('record list pages and summarises, and record show keeps the full text', as
     assert.equal((await run(dir, ['init', dir, '--name', 'records'])).code, 0);
     const long = 'x'.repeat(400);
     for (let i = 0; i < 210; i += 1) {
-      const added = await run(dir, ['record', 'add', '--kind', 'gap', '--text', `${long} ${i}`, '--by', 'executor:a']);
+      const added = await run(dir, ['record', 'add', '--kind', 'gap', '--text', `${long} ${i}`, '--global', '--by', 'executor:a']);
       assert.equal(added.code, 0, added.stderr);
     }
 

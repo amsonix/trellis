@@ -18,7 +18,7 @@ const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
 test('claim returns the work package an executor needs', async () => {
   const dir = await makeProject('generic');
   try {
-    const gap = await addRecord(dir, { kind: 'gap', text: 'T-001 error path uncovered', by: 'executor:a' });
+    const gap = await addRecord(dir, { kind: 'gap', text: 'T-001 error path uncovered', by: 'executor:a', global: true });
     await saveTaskReport(dir, { taskId: 'T-001', text: 'previous attempt', actor: 'executor:a' });
 
     const result = await claimTask(dir, 'T-001', { by: 'executor:a' });

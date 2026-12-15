@@ -1,7 +1,8 @@
 # Scope is the only concurrency primitive
 
-Status: decided, 2026-11-04. Applies to 0.5.x and later until replaced by a
-superseding decision.
+Status: decided, 2026-11-04; **superseded in part on 2026-12-15** (the G4
+overlap gate became a warning; see the last section). Applies to 0.5.x and
+later until replaced by a superseding decision.
 
 ## Decision
 
@@ -56,11 +57,24 @@ not make the task safer; it makes every other task wait.
 - Do not rely on `priority` for concurrency. It orders ready tasks; it does not
   make them disjoint.
 
-## G4 stays a hard gate (decided 2026-11-04)
+## G4 overlap gate (decided 2026-11-04; changed 2026-12-15)
 
-G4 keeps rejecting plans where two runnable tasks share a scope without a
-dependency. The alternative — downgrading the overlap check to a warning and
-letting leases serialize at claim time — was considered and rejected:
+**2026-12-15 update:** the overlap check is now a **warning**, and the lease at
+claim time is the hard check (`LEASE_CONFLICT`; `--paths` narrows the lease).
+Real use on a 1,482-task board produced 38 open tasks whose coarse scopes
+necessarily share directories; the human waived G4 with the reason that
+"the invariant is a plan-time approximation of a runtime fact" and that the
+runtime lease is strictly better (per moment, not per plan). G4 is now the
+readiness gate for the graph (acyclic, valid rows, dependencies), not for
+plan-time scope disjointness. G3 is shape-only for the same reason: adding a
+task inside an approved milestone does not require a human to re-approve the
+plan; a coordinator/human `task add` refreshes G3/G4, an executor addition
+stales G4.
+
+The older rationale, kept for context: G4 rejected plans where two runnable
+tasks share a scope without a dependency. The alternative — downgrading the
+overlap check to a warning and letting leases serialize at claim time — was
+considered and rejected on 2026-11-04:
 
 - leases are a **runtime** safety device (they stop a second claim); they do not
   tell the planner which work can run at the same time
@@ -77,7 +91,8 @@ smaller tasks). That is the cost of keeping the guarantee, and it is deliberate.
 
 - Parallelism is bounded by how precisely scopes are written. `scope suggest`
   makes that cheap; nothing else does.
-- G4 remains the plan gate: it refuses a board where two runnable tasks overlap,
-  and the only remedies are a dependency or a narrower scope.
+- G4 remains the readiness gate for the graph (cycles, unknown ids, invalid
+  rows); scope overlap warns. Claim-time leases (and `--paths`) are the hard
+  concurrency constraint.
 - If a future deployment needs true same-file concurrency, it needs a file lock
   or a merge strategy, not a task-board column.

@@ -35,7 +35,7 @@ test('claiming a task keeps its records in next', async () => {
   try {
     await ready(dir);
     await claimTask(dir, 'T-001', { by: 'executor:w1' });
-    await addRecord(dir, { kind: 'gap', text: 'about T-001', by: 'executor:w1' });
+    await addRecord(dir, { kind: 'gap', text: 'about T-001', by: 'executor:w1', global: true });
     const data = JSON.parse(await cli(dir, ['next', '--json'])).data;
     assert.equal(data.tasks.length, 1);
     assert.deepEqual(data.tasks[0].records.open.map((record) => record.id), ['R-001']);
@@ -48,7 +48,7 @@ test('task show uses the wide channel and status prints the real open count', as
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-chan-'));
   try {
     await ready(dir);
-    await addRecord(dir, { kind: 'gap', text: 'names T-001 in the body', by: 'executor:w1' });
+    await addRecord(dir, { kind: 'gap', text: 'names T-001 in the body', by: 'executor:w1', global: true });
     await addRecord(dir, { kind: 'gap', text: 'from the task', fromTask: 'T-001', by: 'executor:w1' });
     const shown = JSON.parse(await cli(dir, ['task', 'show', 'T-001', '--json'])).data;
     assert.deepEqual(shown.records.map((record) => record.id).sort(), ['R-001', 'R-002']);

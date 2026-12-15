@@ -35,9 +35,12 @@ time:
    `trellis plan coverage --strict`. Only then ask for G3.
 5. After G4, use `next` for execution. A new requirement after G4 uses a
    `change` (`trellis change add ...`), then `task add --change C-NNN`; those
-   tasks do not stale the plan gates. Before G3 work belongs in PROJECT/ROADMAP,
-   not TASKS. A numbered `Acceptance` (`A1: ...; A2: ...`) needs a passing
-   evidence item per criterion (`--proves A1`); `task show` prints coverage.
+   tasks do not stale the plan gates. A coordinator or human adding a task
+   inside an approved milestone refreshes G3/G4; an executor addition stales
+   G4. Scope overlap is a warning, and the claim lease (`LEASE_CONFLICT`) is
+   the hard check. Before G3 work belongs in PROJECT/ROADMAP, not TASKS. A
+   numbered `Acceptance` (`A1: ...; A2: ...`) needs a passing evidence item per
+   criterion (`--proves A1`); `task show` prints coverage.
 
 If G1 is not needed (the domain is already understood), ask the human to run
 `trellis gate G1 --waive --by human:<name> --reason "..."`; do not create an
@@ -275,6 +278,7 @@ trellis task claim <T-NNN> --by <role>:<name>
 trellis task ask <T-NNN> --question <text> --by <role>:<name>
 trellis task answer <R-NNN> --decision <text> --by human:<name>
 trellis record list [--open] [--kind gap|decision] [--from <T-NNN>]
+trellis record add --kind gap|decision --text <text> (--from <T-NNN> | --global) --by <role>:<name>
 trellis record resolve <R-NNN> --resolution <text> --by human:<name>
 trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
 trellis task cancel <T-NNN> --by human:<name> --reason <text>
@@ -287,19 +291,30 @@ trellis evidence retract <EV-id> --by <role>:<name> --reason <text>
 trellis verify <T-NNN> [--json]
 
 trellis lease status [--json]
+trellis lease heartbeat <T-NNN> --by <role>:<name>
 trellis lease release <T-NNN> --by <role>:<name>
+trellis lease reap --older-than <hours> --by human:<name> [--observe]
+trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] --by <role>:<name>
+trellis integration list [--open] [--target <ref>]
+trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned]
 trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
 trellis gate <G0..G7> --waive --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date>] [--check <CODE>]
 
 trellis reindex [dir] [--json]
-trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--json]
+trellis compact [dir] [--dry-run] [--board] [--json]
 trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]
 trellis profile list [--json]
+trellis skill sync [--force] [--agents-md]
 trellis doctor [dir] [--json]
 trellis help [command] [subcommand]
 ```
+
+Heartbeat a held lease with `lease heartbeat <T-NNN> --by <your-actor>` when the
+work is long; `lease reap --observe` reports stale leases without mutating. Open
+an `integration` intent before landing and close it after. New records link a
+task with `--from`; `--global` is the explicit project-level exception.
 
 Exit codes: `0` success · `2` usage · `3` refused, checks fail or gate blocked ·
 `4` unavailable. Envelope: `{ ok, command, data }` or

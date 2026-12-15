@@ -4,6 +4,53 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.97] - 2026-12-16
+
+### Added
+
+- **Board compaction**: `compact --board` keeps every task row and graph field,
+  moves the prose of `done` rows (acceptance, verification and unknown columns
+  such as provenance) into `.trellis/reports/board/T-NNN.md`, and leaves a
+  pointer in those cells. Dry-run reports the saving; open rows stay intact.
+- **Lease liveness**: `lease heartbeat <T-NNN> --by <holder>` refreshes
+  `heartbeatAt`; `lease reap` measures age from it and `lease reap --observe`
+  reports `wouldRelease` without changing a lease. `lease status` shows `seen`
+  and `STALE` (display only, `TRELLIS_LEASE_TTL_MINUTES`, default 60).
+- **Integration intents**: `integration open/list/close` records who is landing
+  on a target in `.trellis/integrations.jsonl`; one open intent per target, and
+  closing needs a human/coordinator/operator/verifier and an outcome
+  (`merged|abandoned`). It makes landing collisions visible; it performs no
+  merge.
+- **`solo` profile and active `profile.gates`**: `solo` uses only G0, G3, G6,
+  G7 and requires PROJECT/ROADMAP/TASKS/VERIFICATION. Inactive gates show
+  `skipped`, cannot be approved or waived (`GATE_NOT_IN_PROFILE`), and their
+  stage is skipped. `init --empty-tasks` gates on the active gate before G3
+  (G2 normally, G0 in solo).
+- **Skill tracking and AGENTS pointer**: `init`/`skill sync` store the skill's
+  version + sha256 in `state.json`; `doctor` reports `SKILL_OK`,
+  `SKILL_DRIFT`, `SKILL_MISSING`, `SKILL_UNTRACKED` or `SKILL_UNREADABLE`.
+  `init --agents-md` or `skill sync --agents-md` maintains a short pointer block
+  between `<!-- trellis:begin -->` / `<!-- trellis:end -->` in `AGENTS.md`
+  without duplicating it or touching other text.
+- **MCP core toolset**: `TRELLIS_MCP_TOOLSET=core` exposes 13 read tools (plus
+  11 writes with `TRELLIS_MCP_WRITE=1`) instead of the full 40-tool surface.
+- **Record task links**: `record add` now requires `--from <T-NNN>`; `--global`
+  is the explicit project-level exception. A task id not on the board is
+  refused (`RECORD_TASK_UNKNOWN`).
+
+### Changed
+
+- **Plan gate frequency**: G3's TASKS digest is shape-only, so adding tasks
+  inside an approved milestone no longer re-opens the plan; a coordinator or
+  human `task add` refreshes G3/G4 (`gate.digest.refreshed`), an executor add
+  still stales G4. `TASK_SCOPE_OVERLAP` is now a warning; the claim-time lease
+  (`LEASE_CONFLICT`) is the hard concurrency check and G4 no longer blocks on
+  overlap.
+- `SPEC.md`/docs now match the code: lock stale time is 20 s, profile gates are
+  documented, a `TASK_SCOPE_OVERLAP` warning and `TASK_SCOPE_OVERLAP` test
+  expectations were updated, and `state.schema` gains `skill`.
+- 464 `node:test` cases.
+
 ## [0.9.96] - 2026-12-15
 
 ### Added
@@ -1642,3 +1689,4 @@ All notable changes to this project are recorded here. The format follows
 [0.9.94]: https://github.com/amsonix/trellis/releases/tag/v0.9.94
 [0.9.95]: https://github.com/amsonix/trellis/releases/tag/v0.9.95
 [0.9.96]: https://github.com/amsonix/trellis/releases/tag/v0.9.96
+[0.9.97]: https://github.com/amsonix/trellis/releases/tag/v0.9.97

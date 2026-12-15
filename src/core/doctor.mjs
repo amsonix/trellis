@@ -10,18 +10,36 @@ import { STATE_DIR } from './constants.mjs';
 import { parseTasks } from './tasks.mjs';
 import { readEvidenceEvents } from './evidence.mjs';
 import { makeCheck, summarize } from './checks.mjs';
-import { isWritable, readText, statIfExists } from './util.mjs';
+import { isWritable, readText, sha256, statIfExists } from './util.mjs';
 
 export async function doctor(root) {
   const checks = [];
   const add = (code, severity, message, extra = {}) =>
     checks.push(makeCheck(code, severity, message, { stage: 'maintained', ...extra }));
+  let state = null;
 
   try {
-    const state = await loadState(root);
+    state = await loadState(root);
     add('STATE_OK', 'pass', `state schema ${state.schemaVersion}, profile ${state.project.profile}`);
   } catch (error) {
     add('STATE_BROKEN', 'fail', error.message);
+  }
+
+  if (state) {
+    const skillFile = path.join(root, '.agents/skills/trellis/SKILL.md');
+    try {
+      const skill = await readText(skillFile);
+      if (!state.skill?.sha256) {
+        add('SKILL_UNTRACKED', 'warn', 'agent skill is present but not tracked; run `trellis skill sync`');
+      } else if (sha256(skill) === state.skill.sha256) {
+        add('SKILL_OK', 'pass', `skill matches ${state.skill.version}`);
+      } else {
+        add('SKILL_DRIFT', 'warn', `agent skill differs from the tracked ${state.skill.version} copy; run \`trellis skill sync --force\``);
+      }
+    } catch (error) {
+      if (error.code === 'ENOENT') add('SKILL_MISSING', 'warn', 'no agent skill at .agents/skills/trellis/SKILL.md');
+      else add('SKILL_UNREADABLE', 'fail', `cannot read agent skill: ${error.message}`);
+    }
   }
 
   const parsed = await parseTasks(root);

@@ -114,6 +114,7 @@ agent 运行时如何操作本项目的 skill（见 [Agent skill](#agent-skill)�
 | `web-app` | 面向用户的应用 | 以上全部，加上 `OPERATIONS` 和 `RESEARCH` |
 | `library` | 可复用的包 / SDK | 核心五项加 `RESEARCH`；`OPERATIONS` 可选 |
 | `cli` | 命令行工具 | 核心五项加 `RESEARCH`；`OPERATIONS` 可选 |
+| `solo` | 单人 agent 项目（活跃 gate：G0、G3、G6、G7） | `PROJECT`、`ROADMAP`、`TASKS`、`VERIFICATION`；架构/调研可选 |
 
 `--name` 也是可选的，默认取项目目录名。
 
@@ -243,14 +244,14 @@ gate 只能由 **人类豁免（waive）**，且必须给出理由，豁免会�
 批准时会记录该 gate 所依赖产物的摘要。之后如果这些产物变了——`PROJECT.md`、
 `ROADMAP.md`、任务结构、ADR——gate 就变成 **stale**：`check` 报 `GATE_STALE`，
 后续 gate 被拒绝，`status` 标记为 `STALE`，直到重新批准。任务状态变化和纯空白
-编辑不会让 gate 失效；新增或改动任务、新增 ADR 会。
+编辑不会让 gate 失效；G3 只随计划形状变化（ROADMAP/VERIFICATION）；coordinator/human 在已批准计划内新增任务会刷新 G3/G4，executor 新增任务会让 G4 变 stale；新增 ADR 仍会让 G2 变 stale。profile 也可以用 `gates` 选择活跃 gate（`solo` 跳过 G1/G2/G4/G5）。
 
 ---
 
 ## 命令
 
 ```text
-trellis init [project-dir] [--profile <generic|web-app|library|cli>] [--name <name>]
+trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--agents-md]
 trellis status [dir] [--json]
 trellis check [dir] [--stage <stage>] [--json]
 trellis next [dir] [--role <role>] [--limit <n>] [--json]

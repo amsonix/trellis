@@ -32,6 +32,14 @@ const PROFILES = {
     requiredArtifacts: ['PROJECT', 'ARCHITECTURE', 'ROADMAP', 'TASKS', 'VERIFICATION'],
     optionalArtifacts: ['RESEARCH', 'OPERATIONS', 'GLOSSARY', 'INVARIANTS'],
     gates: ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7']
+  },
+  solo: {
+    id: 'solo',
+    title: 'Solo agent project',
+    description: 'One developer and one agent: scope, plan, integration and release gates only; architecture/research floors are optional.',
+    requiredArtifacts: ['PROJECT', 'ROADMAP', 'TASKS', 'VERIFICATION'],
+    optionalArtifacts: ['RESEARCH', 'ARCHITECTURE', 'OPERATIONS', 'GLOSSARY', 'INVARIANTS'],
+    gates: ['G0', 'G3', 'G6', 'G7']
   }
 };
 

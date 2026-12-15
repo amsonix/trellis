@@ -110,7 +110,7 @@ test('doc show renders a document and doc derive is not a hidden write path', as
 test('search resolves its root from --dir or cwd, never from the query', async () => {
   const dir = await makeProject('generic');
   try {
-    await run(dir, ['record', 'add', '--kind', 'gap', '--text', 'tenant isolation', '--by', 'executor:a', '--dir', dir]);
+    await run(dir, ['record', 'add', '--kind', 'gap', '--text', 'tenant isolation', '--global', '--by', 'executor:a', '--dir', dir]);
     const fromCwd = await execFileAsync(process.execPath, [bin, 'search', 'tenant'], { cwd: dir });
     assert.match(fromCwd.stdout, /R-001/);
     const withDir = await run(dir, ['search', 'tenant', '--dir', dir]);

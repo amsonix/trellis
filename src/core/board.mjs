@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
-import { parseMarkdownTable, readText, writeText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
+import { ensureDir, nowIso, parseMarkdownTable, readText, writeText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
 import { TASKS_FILE } from './tasks.mjs';
 
 // Thresholds from the board-scaling research: a 1 MB board costs about 100 ms
@@ -113,5 +113,116 @@ export async function stripBoardColumn(root, column, { dryRun = false } = {}) {
     bytesBefore: before,
     bytesAfter: after,
     bytesSaved: before - after
+  };
+}
+
+
+const GRAPH_HEADERS = new Set([
+  'id', 'milestone', 'role', 'scope', 'dependson', 'depends', 'dependencies',
+  'status', 'priority', 'created', 'createdat', 'parent', 'source'
+]);
+
+function normalizeHeader(value) {
+  return String(value).toLowerCase().replace(/[\s_.:-]+/g, '');
+}
+
+function escapeCell(value) {
+  return String(value ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+}
+
+/**
+ * Compact closed rows on the board: keep every row and every graph field,
+ * move the prose columns (and unknown extra columns) of `done` rows into
+ * `.trellis/reports/board/<task>.md`, and point the cells at that archive.
+ * The archive keeps the column headings so nothing in the row is lost.
+ */
+export async function compactBoard(root, { dryRun = false } = {}) {
+  const file = boardPath(root);
+  const text = await readText(file);
+  const lines = text.split('\n');
+  let headerIndex = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^\s*\|/.test(lines[i])) {
+      headerIndex = i;
+      break;
+    }
+  }
+  if (headerIndex < 0) {
+    throw new RefusedError('TASKS_TABLE_MISSING', `${TASKS_FILE} has no Markdown table`, { file });
+  }
+  const headers = splitTableRow(lines[headerIndex]).map((cell) => cell.trim());
+  const normalized = headers.map(normalizeHeader);
+  const idIndex = normalized.indexOf('id');
+  const statusIndex = normalized.indexOf('status');
+  if (idIndex < 0 || statusIndex < 0) {
+    throw new RefusedError('TASKS_TABLE_MISSING', `${TASKS_FILE} has no ID/Status columns to compact`, { file });
+  }
+  const compactColumns = [];
+  for (let col = 0; col < headers.length; col += 1) {
+    const key = normalized[col];
+    if (GRAPH_HEADERS.has(key) || key === 'title') continue;
+    compactColumns.push(col);
+  }
+  const archiveRel = `${META_DIR}/reports/board`;
+  const bytesBefore = Buffer.byteLength(text);
+  let compacted = 0;
+  let skipped = 0;
+  for (let i = headerIndex + 2; i < lines.length; i += 1) {
+    if (!/^\s*\|/.test(lines[i])) break;
+    const cells = splitTableRow(lines[i]);
+    if (cells.length <= Math.max(idIndex, statusIndex)) continue;
+    if (cells[statusIndex].trim().toLowerCase() !== 'done') continue;
+    const taskId = cells[idIndex].trim();
+    if (!/^T-\d+$/.test(taskId)) continue;
+    const pointer = `see ${archiveRel}/${taskId}.md`;
+    const changed = compactColumns.filter((col) => {
+      const value = (cells[col] ?? '').trim();
+      return value !== '' && value !== pointer;
+    });
+    if (changed.length === 0) {
+      skipped += 1;
+      continue;
+    }
+    const archiveLines = [
+      `# Board archive ${taskId}`,
+      '',
+      `- task: ${taskId}`,
+      `- archivedAt: ${nowIso()}`,
+      `- source: ${META_DIR}/${TASKS_FILE}`,
+      '',
+      'Original row columns:'
+    ];
+    for (let col = 0; col < headers.length; col += 1) {
+      if (GRAPH_HEADERS.has(normalized[col])) continue;
+      archiveLines.push('', `## ${headers[col]}`, '', cells[col] ?? '');
+    }
+    if (!dryRun) {
+      const dir = path.join(root, archiveRel);
+      await ensureDir(dir);
+      await writeText(path.join(dir, `${taskId}.md`), `${archiveLines.join('\n').trimEnd()}\n`);
+      await syncFile(path.join(dir, `${taskId}.md`));
+      await syncDirectory(dir);
+    }
+    for (const col of changed) cells[col] = pointer;
+    lines[i] = `| ${cells.map(escapeCell).join(' | ')} |`;
+    compacted += 1;
+  }
+  const next = lines.join('\n');
+  const bytesAfter = Buffer.byteLength(next);
+  if (!dryRun && compacted > 0) {
+    await writeText(file, next);
+    await syncFile(file);
+    await syncDirectory(path.dirname(file));
+  }
+  return {
+    path: `${META_DIR}/${TASKS_FILE}`,
+    dryRun,
+    compacted,
+    skipped,
+    bytesBefore,
+    bytesAfter,
+    bytesSaved: bytesBefore - bytesAfter,
+    archiveDir: archiveRel,
+    columns: compactColumns.map((col) => headers[col])
   };
 }

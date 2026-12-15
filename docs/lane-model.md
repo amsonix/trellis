@@ -18,9 +18,9 @@ and the lane record is the evidence of what was measured.
 | Lane idea | Trellis mechanism |
 |---|---|
 | A record knows which tree produced it | `evidence` stores `commit`, `dirty`, `worktree`; `verify` warns `EVIDENCE_TREE_DRIFT` when HEAD moved |
-| See who holds the work and for how long | `lease status` prints the actor, agent and age |
+| See who holds the work and for how long | `lease status` prints the actor, agent and age; `lease heartbeat` proves a live holder |
 | Run the check before claiming done | `task finish --run "<command>"`: log, evidence, `done` only on exit 0 |
-| A dead holder must not block forever | `lease reap --older-than <hours> --by human:<name>` |
+| A dead holder must not block forever | `lease reap --older-than <hours> --by human:<name>` (measure from the heartbeat; `--observe` first) |
 | Work on one file without owning the directory | `task claim --paths <a,b>` leases only the named subset |
 
 ## What Trellis deliberately does not do
@@ -29,7 +29,9 @@ and the lane record is the evidence of what was measured.
   each task in its own worktree is a git recipe, not a protocol rule; see below.
 - **A land command.** Trellis has no merge step. `task finish` proves the work;
   merging is the project's CI/reviewer's job. A rollback chain would duplicate
-  git and CI.
+  git and CI. `integration open` only records who is landing on which target so
+  two agents do not land at once; closing the intent records `merged` or
+  `abandoned`.
 - **Process sweeping.** Trellis never kills processes. An orphaned agent is a
   lease problem (`lease reap`), not a process problem.
 - **Global numbering across boards.** vela lanes avoid numbering collisions by assigning
@@ -88,7 +90,7 @@ with `du -sh .trellis/worktrees/*`.
 - A lease held by a lane that died: recover with `lease reap` (audited, human
   only). There is no automatic TTL, because silently stealing a live lease is
   worse than making a human decide.
-- Two tasks in one scope: G4 still refuses the plan unless one depends on the
-  other. `--paths` narrows the *runtime* lease, not the plan invariant.
+- Two tasks in one scope: the overlap is a warning at plan time; the runtime
+  lease (`LEASE_CONFLICT`) and `--paths` are what keep two writers apart.
 - A glob in a scope: rejected at claim time. A lane that needs a wildcard should
   list the files or own the directory.

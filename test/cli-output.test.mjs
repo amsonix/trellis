@@ -37,7 +37,7 @@ test('human output branches for brief, next, report and task show', async () => 
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-out-'));
   try {
     await initProject({ dir, name: 'out', profile: 'generic' });
-    await addRecord(dir, { kind: 'gap', text: 'gap here', by: 'executor:w1' });
+    await addRecord(dir, { kind: 'gap', text: 'gap here', by: 'executor:w1', global: true });
 
     const waiting = await cli(dir, ['next']);
     assert.match(waiting.stdout, /next gate: G0/);

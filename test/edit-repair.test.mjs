@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { editTask } from '../src/core/mutations.mjs';
+import { editTask, claimTask } from '../src/core/mutations.mjs';
 import { parseTasks } from '../src/core/tasks.mjs';
 import { cleanup, makeProject } from './helpers.mjs';
 
@@ -34,14 +34,17 @@ test('clearing dependencies is allowed even though it exposes a conflict', async
   }
 });
 
-test('an edit that introduces a new conflict is still refused', async () => {
+test('an edit that introduces a scope overlap is a warning; leases still refuse concurrent claims', async () => {
   const dir = await makeProject('generic');
   try {
     const board = path.join(dir, '.trellis/docs/TASKS.md');
     await appendFile(board, secondRow('docs/b'));
+    const result = await editTask(dir, 'T-002', { scope: 'src', by: 'architect:ann' });
+    assert.deepEqual(result.changed, ['scope']);
+    await claimTask(dir, 'T-001', { by: 'executor:w1' });
     await assert.rejects(
-      () => editTask(dir, 'T-002', { scope: 'src', by: 'architect:ann' }),
-      (error) => error.code === 'TASK_INVALID'
+      () => claimTask(dir, 'T-002', { by: 'executor:w2' }),
+      (error) => error.code === 'LEASE_CONFLICT'
     );
   } finally {
     await cleanup(dir);

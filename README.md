@@ -122,8 +122,12 @@ agent skill that tells a runtime how to operate this project (see
 | `web-app` | user-facing application | all of the above plus `OPERATIONS` and `RESEARCH` |
 | `library` | reusable package / SDK | core five plus `RESEARCH`; `OPERATIONS` optional |
 | `cli` | command-line tool | core five plus `RESEARCH`; `OPERATIONS` optional |
+| `solo` | solo agent project (active gates G0, G3, G6, G7) | `PROJECT`, `ROADMAP`, `TASKS`, `VERIFICATION`; architecture/research optional |
 
-`--name` is also optional; it defaults to the project directory name.
+`--name` is also optional; it defaults to the project directory name. Profiles
+also choose the **active gates**: `solo` skips G1, G2, G4 and G5, and inactive
+gates are refused for approval/waiver (`GATE_NOT_IN_PROFILE`) and shown as
+skipped.
 
 ---
 
@@ -138,6 +142,12 @@ The skill carries the rules that matter: claim a task before writing its scope,
 record passing evidence before a `done` report, record a decision request without changing the task,
 and never approve a gate for work you produced. The same brief is available from
 the CLI: `trellis brief --role <role>`.
+
+`init` stores the skill's version and sha256 in `state.json`; `doctor` reports
+`SKILL_OK`, `SKILL_DRIFT`, `SKILL_MISSING` or `SKILL_UNTRACKED`. Pass
+`init --agents-md` (or `skill sync --agents-md`) to add a small managed pointer
+between `<!-- trellis:begin -->` and `<!-- trellis:end -->` in `AGENTS.md`; an
+existing `AGENTS.md` keeps its other text and the block is not duplicated.
 
 To make it available in every project, install it at the user level:
 
@@ -169,6 +179,11 @@ With `TRELLIS_MCP_WRITE=1` it also exposes `trellis_init`, `trellis_adr_new`,
 
 Gate approval is deliberately **not** exposed: a gate approver must not be the
 role that produced the work, so that decision stays in the CLI.
+
+Set `TRELLIS_MCP_TOOLSET=core` to expose only the day-to-day loop (13 read
+tools, plus 11 writes when `TRELLIS_MCP_WRITE=1`) instead of the full 40-tool
+surface. This keeps tool schemas cheap for a host with a small context budget;
+the full set stays the default.
 
 DSH configuration:
 
@@ -296,7 +311,7 @@ stay under `metadata.trellis`; the export is read-only.
 | **G1 Research** | discovery | architect, human | Prior art, unknowns and risks are written down and owned |
 | **G2 Architecture** | architecture | architect, human | Context, containers, components, data, interfaces, failure, security, deployment, observability |
 | **G3 Plan** | plan | human | Every milestone has an exit criterion; every task has acceptance and verification |
-| **G4 Ready** | ready | coordinator, human | The task graph is acyclic; concurrent tasks do not share a write domain |
+| **G4 Ready** | ready | coordinator, human | The task graph is acyclic; scope overlap warns and is enforced by claim leases |
 | **G5 Task review** | executing | reviewer | A task is done only when passing evidence backs its acceptance |
 | **G6 Integration** | integrating | verifier, human | All tasks are done and verified |
 | **G7 Release** | releasing | human, operator | Deploy, rollback, monitoring and runbook are written down |
@@ -316,7 +331,7 @@ writing a new ADR, does.
 ## Commands
 
 ```text
-trellis init [project-dir] [--profile <generic|web-app|library|cli>] [--name <name>]
+trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--empty-tasks] [--agents-md]
 trellis status [dir] [--panel] [--json]
 trellis check [dir] [--stage <stage>] [--json]
 trellis next [dir] [--role <role>] [--limit <n>] [--json]
@@ -358,7 +373,7 @@ trellis task show <T-NNN> [dir] [--context] [--json]
 trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>]
 trellis task report <T-NNN> --state <todo|ready|in_progress|done> [--reason <text>] [--note <text>] [--by <role>:<name>]
 trellis record list [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>]
-trellis record add --kind gap|decision --text <text> [--from <T-NNN>] --by <role>:<name>
+trellis record add --kind gap|decision --text <text> (--from <T-NNN> | --global) --by <role>:<name>
 trellis record resolve <R-NNN> --resolution <text> --by human:<name>
 
 trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> \
@@ -371,10 +386,15 @@ trellis verify <T-NNN> [--json]
 
 trellis lease status [--json]
 trellis lease release <T-NNN> --by <role>:<name>
-trellis lease reap --older-than <hours> --by human:<name>
+trellis lease heartbeat <T-NNN> --by <role>:<name>
+trellis lease reap --older-than <hours> --by human:<name> [--observe]
+trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] --by <role>:<name>
+trellis integration list [dir] [--open] [--target <ref>] [--json]
+trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned]
 trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
 trellis reindex [dir] [--json]
-trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--json]
+trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--json]
+trellis skill sync [dir] [--force] [--agents-md]
 trellis export --a2a [dir] [--json]
 trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]
 trellis profile list [--json]
@@ -428,6 +448,16 @@ Decisions travel as records: `task ask` records a `decision` without changing
 the task's status, `next`/`report` surface it as an open record, and only a
 human can resolve it with `task answer`. A resolved decision that requires work
 must name a follow-up task with `RECORD#R-NNN` in its Source.
+
+Lease liveness: `lease heartbeat` refreshes the holder's heartbeat; `lease reap`
+measures age from it and `--observe` reports would-be reaps without changing a
+lease. `integration open/list/close` records who is landing on a branch; one
+open intent per target, and closing requires a human/coordinator/operator/verifier.
+
+New records must link a task (`--from T-NNN`); a project-level record is
+explicit with `--global`. `compact --board` keeps every task row and graph field
+but moves the prose of `done` rows (and unknown columns such as provenance) to
+`.trellis/reports/board/T-NNN.md`, leaving a pointer in those cells.
 
 Exit codes are part of the contract:
 

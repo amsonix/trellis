@@ -128,7 +128,10 @@ Rules:
     change does not require the plan gates to be approved again; G6 still
     covers every task. Changes live in `.trellis/changes.jsonl` (`change add`,
     `change list`, `change show`, `change archive`). Archiving a change requires
-    its linked tasks to be done or canceled.
+    its linked tasks to be done or canceled. G3's TASKS digest is shape-only
+    (`TASKS` present); ROADMAP/VERIFICATION changes still stale G3. G4's digest
+    still covers the graph fields of non-change tasks, but a coordinator or
+    human `task add` refreshes it (`gate.digest.refreshed`).
 11. A waiver is an object: the gate, an optional check code, the digest at
     waiver time, the granting identity, a reason, and an optional `until`
     date. Once `until` passes the gate stops being satisfied, `status` shows
@@ -222,11 +225,14 @@ Rules:
 6. `Depends on` is a comma-separated list of task IDs, or `-`.
 7. `Acceptance` says what must be true. `Verification` says how it is checked.
 8. The dependency graph must be acyclic.
-9. Two tasks that may run concurrently (`todo`, `ready` or `in_progress`) must
-   not share a write domain unless one depends on the other. Add a dependency
-   or narrow the scope. Scope is the only concurrency primitive: there is no
-   parallel declaration, and a dependency is only for real ordering, never for
-   serializing directory overlap.
+9. Two tasks that may run concurrently (`todo`, `ready` or `in_progress`) that
+   share a write domain without a dependency produce `TASK_SCOPE_OVERLAP` as a
+   **warning**. Overlap is prevented at claim time by the lease (`LEASE_CONFLICT`,
+   and `--paths` narrows a lease); G4 no longer blocks on it. Dependencies stay
+   for real ordering. A coordinator (or human) adding a task inside an approved
+   plan refreshes the G3/G4 digests; G3 itself is shape-only, so adding rows to
+   an existing milestone does not require the plan to be approved again. If an
+   executor adds a row, G4 is stale until re-approved.
 10. `Priority` is `high`, `medium` or `low`; a missing column or cell means
     `medium`. An unknown value is `TASK_PRIORITY_INVALID`: `next` refuses to
     rank the board instead of silently treating it as `medium`.
@@ -433,7 +439,7 @@ Exit codes:
 Every mutating command holds `.trellis/.lock` for the duration of its
 read-modify-write, so concurrent processes serialize instead of losing updates;
 JSON ledgers are written through a temporary file and renamed. A lock older than
-ten seconds is treated as stale.
+twenty seconds is treated as stale.
 
 Audit entries are appended to `.trellis/audit.jsonl`; `state.json` keeps the most
 recent 200 so it does not grow with history. `compact` folds the evidence log into
@@ -491,6 +497,12 @@ A lease is a held claim over write domains. Active leases are recorded in
   refuses the claim. `TRELLIS_MAX_LEASES` caps the number of leases one actor
   may hold (`LEASE_LIMIT`).
 - `task finish` releases the lease (`task report --state done` does not claim one).
+- `lease heartbeat <T-NNN> --by <role>:<name>` refreshes the holder's
+  `heartbeatAt` (the holder must match the lease actor; wrong holder is
+  `LEASE_NOT_HOLDER`). `lease reap` measures age from `heartbeatAt ?? createdAt`;
+  `lease reap --observe` reports `wouldRelease` without releasing.
+  `TRELLIS_LEASE_TTL_MINUTES` (default 60) only marks `lease status` entries
+  `STALE` for display; it never auto-releases a lease.
 - `lease release <T-NNN> --by <role>:<name>` releases a held lease without
   completing the task — the recovery path when a task is abandoned or blocked.
   The record keeps `releasedAt` and `releasedBy`. Releasing a lease nobody
@@ -504,6 +516,13 @@ A lease is a held claim over write domains. Active leases are recorded in
   into a real block.
 - The lease is advisory to writers who do not run the guard. It is not a kernel
   lock and not a security boundary.
+- `integration open --target <ref> --by <role>:<name> [--task <T-NNN>]
+  [--commit <sha>] [--note <text>]` records `.trellis/integrations.jsonl`. Only
+  one open intent per target is allowed (`INTEGRATION_CONFLICT`); `integration
+  list [--open] [--target <ref>]` and `integration close <I-NNN> --by <role>:<name>
+  --outcome merged|abandoned [--commit <sha>]` manage it. Closing requires
+  human, coordinator, operator or verifier. It makes landing collisions visible
+  but performs no merge.
 
 The measurement guard (shared `target/`, renderer identity) is **not**
 implemented in this version. It is the next execution-constraint module.
@@ -515,7 +534,8 @@ A profile selects required/optional artifacts and the gates that apply.
 `--profile` is optional; the default is `generic`.
 
 `init --empty-tasks` writes no sample task and marks the board `gated`: before
-G2 is passed, `task add` is refused with `TASK_BEFORE_PLAN` (a human may override
+the active gate immediately preceding G3 is passed (G2 in the normal profiles,
+G0 in `solo`), `task add` is refused with `TASK_BEFORE_PLAN` (a human may override
 with `--force`). This is the top-down bootstrap: projects are written one gate at
 a time, and tasks are created at G3 from the approved ROADMAP.
 
@@ -531,6 +551,13 @@ progression but does not create research content.
 | `web-app` | `PROJECT`, `ARCHITECTURE`, `ROADMAP`, `TASKS`, `VERIFICATION`, `OPERATIONS` | `RESEARCH`, `GLOSSARY`, `INVARIANTS` |
 | `library` | `PROJECT`, `ARCHITECTURE`, `ROADMAP`, `TASKS`, `VERIFICATION` | `RESEARCH`, `OPERATIONS`, `GLOSSARY`, `INVARIANTS` |
 | `cli` | same as `library` | `RESEARCH`, `OPERATIONS`, `GLOSSARY`, `INVARIANTS` |
+| `solo` | `PROJECT`, `ROADMAP`, `TASKS`, `VERIFICATION` | `RESEARCH`, `ARCHITECTURE`, `OPERATIONS`, `GLOSSARY`, `INVARIANTS` |
+
+Each profile also names its active `gates`. `generic`, `web-app`, `library` and
+`cli` use G0–G7; `solo` uses **G0, G3, G6 and G7** only (research, architecture,
+ready and per-task review are skipped). A gate not in `profile.gates` reports
+`skipped` in `status`, cannot be approved or waived (`GATE_NOT_IN_PROFILE`), and
+its stage is skipped. `RESEARCH` and `ARCHITECTURE` remain optional artifacts.
 
 A profile is data, not code. Add a profile by adding an entry in
 `src/core/profiles.mjs`; add a template only when the profile needs a new
@@ -541,7 +568,8 @@ artifact.
 1. Files are the source of truth; the ledger is an index.
 2. No task is `done` without passing evidence.
 3. No gate is approved by a role that produced the work.
-4. No two concurrent tasks share a write domain without a dependency.
+4. No two concurrent claims hold the same write domain: the lease, not the task
+   graph check, enforces this at claim time.
 5. A gate cannot be approved out of order.
 6. `unavailable` is never a pass.
 7. Every write command appends an audit entry.
@@ -554,7 +582,7 @@ Implemented through `0.2.x`:
 - `init` on a new or existing project; it creates a fixed
   `<project>/.trellis/`, writes the agent skill once, and never overwrites
   existing files;
-- `generic` (default), `web-app`, `library` and `cli` profiles;
+- `generic` (default), `web-app`, `library`, `cli` and `solo` profiles, including active `profile.gates`;
 - artifact existence, front-matter, required-section and special checks;
 - task table parsing, graph validation, scope-overlap check, status transitions,
   `task add` with the same validation, controlled follow-ups (same milestone,
@@ -570,6 +598,13 @@ Implemented through `0.2.x`:
 - `status`, `check`, `next`, `brief`, `report`, `compact`, `reindex`, `doctor`,
   `help`, an A2A export, JSON envelope and exit codes;
 - a per-project write lock and atomic JSON writes;
+- change-level loop (`changes.jsonl`), numbered acceptance criteria and
+  evidence verification levels, waiver objects with expiry, canonical board
+  root refusal for copied worktree boards, board compaction (`compact --board`),
+  lease heartbeats and `lease reap --observe`, integration intents
+  (`integrations.jsonl`), record task links with `--global`;
+- skill hash tracking in `state.json` and `doctor`, optional managed
+  `AGENTS.md` pointer (`--agents-md`), and a `core` MCP toolset;
 - `TRELLIS_AGENT` attribution and `TRELLIS_STRICT=1`;
 - an MCP server (`bin/trellis-mcp.mjs`): read tools by default, write tools
   behind `TRELLIS_MCP_WRITE=1`, and never gate approval. Every tool carries

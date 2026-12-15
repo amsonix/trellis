@@ -13,6 +13,7 @@ import { loadState, saveState, appendAudit } from './core/store.mjs';
 import { renderStatusPanel } from './core/text.mjs';
 import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
 import { listChanges, getChange } from './core/changes.mjs';
+import { listIntegrations } from './core/integrations.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
 import { searchProject } from './core/search.mjs';
 import { paginate, parseLimit, taskCard, fullTask, recordCard, childrenOf } from './core/page.mjs';
@@ -34,6 +35,8 @@ import {
   addTask,
   addChange,
   archiveChange,
+  openIntegration,
+  closeIntegration,
   askTask,
   answerTask,
   claimTask,
@@ -44,6 +47,7 @@ import {
   waiveGate,
   retractEvidence,
   releaseLease,
+  heartbeatLease,
   compact
 } from './core/mutations.mjs';
 import { parseTasks } from './core/tasks.mjs';
@@ -136,19 +140,22 @@ const VALUE_OPTIONS = new Set([
   'check',
   'verification-level',
   'command',
-  'exit-code'
+  'exit-code',
+  'target',
+  'outcome',
+  'commit'
 ]);
 
-const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full']);
+const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'global', 'agents-md']);
 
 // A flag is only accepted where it means something. Every other flag is a
 // usage error, so `task add --dry-run` cannot silently write a task.
 const GLOBAL_FLAGS = new Set(['json', 'help', 'version', 'session']);
-const INIT_FLAGS = ['empty-tasks'];
+const INIT_FLAGS = ['empty-tasks', 'agents-md'];
 const FLAG_SCOPES = {
   status: ['panel'],
   report: [],
-  compact: ['dry-run'],
+  compact: ['dry-run', 'board'],
   gate: ['approve', 'waive'],
   guard: ['observe', 'staged'],
   scope: ['apply', 'force'],
@@ -163,11 +170,13 @@ const FLAG_SCOPES = {
   'task:show': ['context'],
   next: ['context'],
   'record:list': ['open', 'full'],
-  'record:add': ['severity'],
+  'record:add': ['severity', 'global'],
   'plan:coverage': ['strict'],
   restore: ['force'],
+  'lease:reap': ['observe'],
+  'integration:list': ['open'],
   init: INIT_FLAGS,
-  'skill:sync': ['force'],
+  'skill:sync': ['force', 'agents-md'],
   'board:strip': ['dry-run']
 };
 
@@ -180,7 +189,8 @@ const SUBCOMMANDS = {
   evidence: ['add', 'list', 'retract'],
   record: ['list', 'show', 'add', 'resolve'],
   change: ['list', 'show', 'add', 'archive'],
-  lease: ['status', 'release', 'reap'],
+  lease: ['status', 'release', 'heartbeat', 'reap'],
+  integration: ['open', 'list', 'close'],
   milestone: ['list', 'status', 'close', 'reopen'],
   adr: ['new', 'list', 'status', 'accept', 'reject', 'supersede', 'set-status'],
   doc: ['list', 'show', 'check', 'scaffold'],
@@ -242,7 +252,7 @@ function parseArgv(argv) {
 
   const command = positionals.shift() ?? null;
   let subcommand = null;
-  if (['task', 'evidence', 'lease', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'change', 'skill', 'board', 'a2a'].includes(command)) {
+  if (['task', 'evidence', 'lease', 'integration', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'change', 'skill', 'board', 'a2a'].includes(command)) {
     subcommand = positionals.shift() ?? null;
   }
   validateFlags(command, subcommand, options);
@@ -269,7 +279,7 @@ tasks and evidence. Files are the source of truth; .trellis/ is the index.
 
 Usage:
   trellis skill sync [dir] [--force]
-  trellis init [project-dir] [--profile <generic|web-app|library|cli>] [--name <name>]
+  trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--agents-md]
       (works on an existing project; creates <project>/.trellis/ and, once,
        the agent skill .agents/skills/trellis/SKILL.md; never overwrites;
        profile defaults to generic, name defaults to the directory name)
@@ -318,15 +328,19 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis evidence list [--task <T-NNN>] [--limit <n>] [--dir <dir>] [--json]
   trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--from <T-NNN>] [--limit <n>] [--full]
   trellis record show <R-NNN> [dir] [--json]
-  trellis record add --kind gap|decision --text <text> [--from <T-NNN>] --by <role>:<name>
+  trellis record add --kind gap|decision --text <text> (--from <T-NNN> | --global) --by <role>:<name>
   trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>
   trellis verify <T-NNN> [--dir <dir>] [--json]
   trellis lease status [--dir <dir>] [--json]
   trellis lease release <T-NNN> --by <role>:<name>
-  trellis lease reap --older-than <hours> --by human:<name> [--dir <dir>]
+  trellis lease heartbeat <T-NNN> --by <role>:<name>
+  trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] --by <role>:<name>
+  trellis integration list [dir] [--open] [--target <ref>] [--json]
+  trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned]
+  trellis lease reap --older-than <hours> --by human:<name> [--observe] [--dir <dir>]
   trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
   trellis reindex [dir] [--json]
-  trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--json]
+  trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--json]
   trellis export --a2a [dir] [--json]
   trellis a2a serve [dir] [--port <n>] [--no-cancel]
   trellis backup [dir] --out <directory>
@@ -361,7 +375,7 @@ const HELP_DETAILS = {
 };
 
 const HELP = {
-  init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks]'],
+  init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks] [--agents-md]'],
   status: ['Where the project is: stage, gates, task counts, attention.', 'trellis status [dir] [--panel] [--json]'],
   check: ['Run the structural checks, optionally for one stage.', 'trellis check [dir] [--stage <stage>] [--json]'],
   next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
@@ -376,7 +390,7 @@ const HELP = {
   plan: ['Plan coverage and derivations.', 'trellis plan <coverage> ...'],
   search: ['Find related records and tasks by text.', 'trellis search <query> [--limit <n>] [--dir <dir>] [--json]'],
   board: ['Inspect or trim the task board.', 'trellis board <stats|strip> [dir] [--column <name>] [--dry-run] [--json]'],
-  skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force]'],
+  skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force] [--agents-md]'],
   change: ['Change-level work: a small object for new work after the plan is approved.', 'trellis change <' + subcommandsOf('change') + '> ...'],
   'change:list': ['List changes (optionally only one status).', 'trellis change list [dir] [--status open|archived] [--json]'],
   'change:show': ['Show one change and its linked tasks.', 'trellis change show <C-NNN> [--json]'],
@@ -384,7 +398,7 @@ const HELP = {
   'change:archive': ['Archive a change once its linked tasks are closed.', 'trellis change archive <C-NNN> --by <role>:<name> [--note <text>]'],
   record: ['Persist gaps and decisions so they are not forgotten.', 'trellis record <' + subcommandsOf('record') + '> ...'],
   'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--related <T-NNN>] [--json]'],
-  'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN>] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
+  'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN> | --global] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
   'record:resolve': ['Resolve a record; decisions require a human and --follow-up.', 'trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>'],
   'plan:coverage': ['Map ROADMAP exit criteria to tasks through Source.', 'trellis plan coverage [dir] [--strict] [--json]'],
   milestone: ['Milestone declared status (computed vs declared).', 'trellis milestone <list|status|close|reopen> ...'],
@@ -425,10 +439,15 @@ const HELP = {
   lease: ['Write leases.', 'trellis lease <' + subcommandsOf('lease') + '> ...'],
   'lease:status': ['List held leases.', 'trellis lease status [--json]'],
   'lease:release': ['Release a held lease.', 'trellis lease release <T-NNN> --by <role>:<name>'],
-  'lease:reap': ['Release leases older than a threshold (human only).', 'trellis lease reap --older-than <hours> --by human:<name>'],
+  'lease:reap': ['Release leases older than a threshold (human only), or report with --observe.', 'trellis lease reap --older-than <hours> --by human:<name> [--reason <text>] [--observe]'],
+  integration: ['Integration intent: name who is landing on a target, to avoid two writers on one target.', 'trellis integration <' + subcommandsOf('integration') + '> ...'],
+  'integration:open': ['Open an integration intent on a target branch/ref.', 'trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] [--note <text>] --by <role>:<name>'],
+  'integration:list': ['List integration intents (optionally open ones or one target).', 'trellis integration list [dir] [--open] [--target <ref>] [--json]'],
+  'integration:close': ['Close an integration intent with merged or abandoned.', 'trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned] [--commit <sha>]'],
+  'lease:heartbeat': ['Refresh a held lease after work (holder only).', 'trellis lease heartbeat <T-NNN> --by <role>:<name>'],
   guard: ['Check a set of paths against the task scope and held leases.', 'trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe]'],
   reindex: ['Rebuild state.json from the artifacts.', 'trellis reindex [dir] [--json]'],
-  compact: ['Fold the evidence log and rotate audit.jsonl.', 'trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--json]'],
+  compact: ['Fold the evidence log, rotate audit.jsonl, and optionally compact closed board rows.', 'trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--json]'],
   scope: ['Write-scope helpers.', 'trellis scope suggest --task <T-NNN> [--apply --by <role>:<name>]'],
   'scope:suggest': ['Suggest a file-level scope from commits for the task.', 'trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]'],
   export: ['Read-only projections.', 'trellis export --a2a [dir] [--json]'],
@@ -470,6 +489,7 @@ function gateSymbol(status) {
   if (status === 'passed') return 'PASS';
   if (status === 'waived') return 'WAIVED';
   if (status === 'expired') return 'EXPIRED';
+  if (status === 'skipped') return 'SKIP';
   return 'PENDING';
 }
 
@@ -548,6 +568,9 @@ function printCompact(data) {
   }
   if (data.audit) {
     console.log(`audit: rotated ${data.audit.from} (${data.audit.bytes} B) -> ${data.audit.to}${suffix}`);
+  }
+  if (data.board) {
+    console.log(`board: compacted ${data.board.compacted} done row(s) (${data.board.bytesBefore} B -> ${data.board.bytesAfter} B)${suffix}; archive ${data.board.archiveDir}`);
   }
 }
 
@@ -730,7 +753,7 @@ async function dispatch(args) {
 
   if (command === 'skill') {
     if (subcommand === 'sync') {
-      const data = await syncSkill(dirOf(args), { force: Boolean(options.force) });
+      const data = await syncSkill(dirOf(args), { force: Boolean(options.force), agentsMd: Boolean(options['agents-md']) });
       return {
         data,
         exitCode: 0,
@@ -742,7 +765,7 @@ async function dispatch(args) {
 
   if (command === 'init') {
     const dir = path.resolve(args.positionals[0] || options.dir || process.cwd());
-    const data = await initProject({ dir, name: options.name, profile: options.profile || 'generic', emptyTasks: Boolean(options['empty-tasks']) });
+    const data = await initProject({ dir, name: options.name, profile: options.profile || 'generic', emptyTasks: Boolean(options['empty-tasks']), agentsMd: Boolean(options['agents-md']) });
     return { data, exitCode: 0, print: () => printInit(data) };
   }
 
@@ -953,7 +976,8 @@ async function dispatch(args) {
     if (subcommand === 'add') {
       const data = await addRecord(dirOf(args), {
         kind: options.kind, text: options.text, fromTask: options.from || null,
-        severity: options.severity || 'medium', owner: options.owner || null, by: options.by
+        severity: options.severity || 'medium', owner: options.owner || null, by: options.by,
+        global: Boolean(options.global)
       });
       return { data, exitCode: 0, print: () => console.log(`added ${data.id}: ${data.text}`) };
     }
@@ -1471,10 +1495,20 @@ async function dispatch(args) {
             const last = events.reduce((max, event) => Math.max(max, Date.parse(event.at)), Date.parse(lease.createdAt));
             const idle = Math.max(0, Math.round((Date.now() - last) / 1000));
             const who = lease.agent ? `${lease.actor} (${lease.agent})` : lease.actor;
-            console.log(`${lease.taskId}  ${who}  ${age}s  idle ${idle}s  ${lease.domains.join(', ')}`);
+            const seen = lease.heartbeatAt ?? lease.createdAt;
+            const ttl = Number.parseInt(process.env.TRELLIS_LEASE_TTL_MINUTES ?? '60', 10);
+            const stale = Number.isFinite(ttl) && ttl > 0 && Date.now() - Date.parse(seen) > ttl * 60_000;
+            console.log(`${lease.taskId}  ${who}  ${age}s  idle ${idle}s  seen ${seen}${stale ? '  STALE' : ''}  ${lease.domains.join(', ')}`);
           }
         }
       };
+    }
+    if (subcommand === 'heartbeat') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('lease heartbeat needs a task id');
+      if (!options.by) throw new UsageError('lease heartbeat needs --by <role>:<name>');
+      const lease = await heartbeatLease(dir, taskId, { by: options.by });
+      return { data: lease, exitCode: 0, print: () => console.log(`heartbeat ${taskId} at ${lease.heartbeatAt}`) };
     }
     if (subcommand === 'release') {
       const taskId = args.positionals[0];
@@ -1501,18 +1535,64 @@ async function dispatch(args) {
       const data = await reapLeases(dir, {
         by: options.by,
         olderThanHours: options['older-than'] ?? 24,
-        reason: options.reason ?? null
+        reason: options.reason ?? null,
+        observe: Boolean(options.observe)
       });
       return {
         data,
         exitCode: 0,
         print: () => {
-          console.log(`reaped ${data.count} lease(s) older than ${data.olderThanHours}h`);
+          if (data.observe) {
+            console.log(`would reap ${data.wouldRelease.length} lease(s) older than ${data.olderThanHours}h: ${data.wouldRelease.join(', ') || '-'}`);
+          } else {
+            console.log(`reaped ${data.count} lease(s) older than ${data.olderThanHours}h`);
+          }
           for (const item of data.skipped) console.log(`  skipped ${item.taskId}: ${item.message}`);
         }
       };
     }
     throw new UsageError(`unknown lease subcommand '${subcommand}' (${subcommandsOf('lease')})`);
+  }
+
+  if (command === 'integration') {
+    const dir = dirOf(args);
+    if (subcommand === 'list') {
+      const items = await listIntegrations(dir, {
+        state: options.open ? 'open' : null,
+        target: options.target || null
+      });
+      return {
+        data: { items },
+        exitCode: 0,
+        print: () => {
+          if (items.length === 0) console.log('no integrations');
+          for (const item of items) {
+            console.log(`${item.id} [${item.state}] ${item.target} by ${item.by}${item.taskId ? ` (${item.taskId})` : ''}${item.outcome ? ` -> ${item.outcome}` : ''}`);
+          }
+        }
+      };
+    }
+    if (subcommand === 'open') {
+      const data = await openIntegration(dir, {
+        target: options.target,
+        by: options.by,
+        taskId: options.task || null,
+        commit: options.commit || null,
+        note: options.note || null
+      });
+      return { data, exitCode: 0, print: () => console.log(`integration ${data.id}: ${data.target} by ${data.by}`) };
+    }
+    if (subcommand === 'close') {
+      const id = args.positionals[0];
+      if (!id) throw new UsageError('integration close needs an integration id');
+      const data = await closeIntegration(dir, id, {
+        by: options.by,
+        outcome: options.outcome ?? 'merged',
+        commit: options.commit || null
+      });
+      return { data, exitCode: 0, print: () => console.log(`closed ${data.id} (${data.outcome})`) };
+    }
+    throw new UsageError(`unknown integration subcommand '${subcommand}' (${subcommandsOf('integration')})`);
   }
 
   if (command === 'guard') {
@@ -1693,7 +1773,8 @@ async function dispatch(args) {
     const data = await compact(dirOf(args), {
       dryRun: Boolean(options['dry-run']),
       archiveRetractedDays,
-      logsKeepDays
+      logsKeepDays,
+      board: Boolean(options.board)
     });
     return { data, exitCode: 0, print: () => printCompact(data) };
   }
@@ -1705,7 +1786,7 @@ async function dispatch(args) {
       data,
       exitCode: 0,
       print: () => {
-        for (const profile of data.profiles) console.log(`${profile.id.padEnd(10)} ${profile.title}: ${profile.description}`);
+        for (const profile of data.profiles) console.log(`${profile.id.padEnd(10)} ${profile.title}: ${profile.description} (gates: ${profile.gates.join(', ')})`);
       }
     };
   }

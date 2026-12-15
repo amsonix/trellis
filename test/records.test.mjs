@@ -84,7 +84,7 @@ test('a decision record requires a human to resolve', async () => {
       () => resolveRecord(dir, record.id, { resolution: 'mine', by: 'executor:w1' }),
       (error) => error.code === 'RECORD_RESOLVE_ROLE'
     );
-    await addRecord(dir, { kind: 'gap', text: 'second gap', by: 'executor:w1' });
+    await addRecord(dir, { kind: 'gap', text: 'second gap', by: 'executor:w1', global: true });
 
     await resolveRecord(dir, record.id, { resolution: 'choose B', by: 'human:alice', followUp: 'none' });
     const open = await listRecords(dir, { openOnly: true });
@@ -154,8 +154,7 @@ test('G6 fails when a required decision has no follow-up task', async () => {
     await approveGate(dir, 'G5', { taskId: 'T-001', by: 'reviewer:rita' });
 
     const decision = await addRecord(dir, {
-      kind: 'decision', text: 'add error handling', by: 'human:alice'
-    });
+      kind: 'decision', text: 'add error handling', by: 'human:alice', global: true });
     await resolveRecord(dir, decision.id, {
       resolution: 'yes, add it', by: 'human:alice', followUp: 'required'
     });
@@ -183,8 +182,7 @@ test('G6 passes when a required decision has a follow-up task', async () => {
     await approveGate(dir, 'G5', { taskId: 'T-001', by: 'reviewer:rita' });
 
     const decision = await addRecord(dir, {
-      kind: 'decision', text: 'add error handling', by: 'human:alice'
-    });
+      kind: 'decision', text: 'add error handling', by: 'human:alice', global: true });
     await resolveRecord(dir, decision.id, {
       resolution: 'yes', by: 'human:alice', followUp: 'required'
     });
@@ -212,9 +210,9 @@ test('G6 passes when a required decision has a follow-up task', async () => {
 test('record list filters by status and severity', async () => {
   const dir = await makeProject('generic');
   try {
-    const high = await addRecord(dir, { kind: 'gap', text: 'high gap', severity: 'high', by: 'executor:w1' });
-    await addRecord(dir, { kind: 'gap', text: 'low gap', severity: 'low', by: 'executor:w1' });
-    const decision = await addRecord(dir, { kind: 'decision', text: 'pick one', by: 'executor:w1' });
+    const high = await addRecord(dir, { kind: 'gap', text: 'high gap', severity: 'high', by: 'executor:w1', global: true });
+    await addRecord(dir, { kind: 'gap', text: 'low gap', severity: 'low', by: 'executor:w1', global: true });
+    const decision = await addRecord(dir, { kind: 'decision', text: 'pick one', by: 'executor:w1', global: true });
     await resolveRecord(dir, decision.id, { resolution: 'B', by: 'human:alice', followUp: 'none' });
 
     assert.deepEqual((await listRecords(dir, { status: 'resolved' })).map((r) => r.id), [decision.id]);
@@ -235,10 +233,9 @@ test('a task carries its open records and settled conclusions into next', async 
     ]) await approveGate(dir, gate, { by });
 
     const decision = await addRecord(dir, {
-      kind: 'decision', text: 'T-001 use A or B?', by: 'executor:w1'
-    });
+      kind: 'decision', text: 'T-001 use A or B?', by: 'executor:w1', global: true });
     await resolveRecord(dir, decision.id, { resolution: 'B', by: 'human:alice', followUp: 'none' });
-    const gap = await addRecord(dir, { kind: 'gap', text: 'T-001 error path uncovered', by: 'executor:w1' });
+    const gap = await addRecord(dir, { kind: 'gap', text: 'T-001 error path uncovered', by: 'executor:w1', global: true });
 
     const action = await nextAction(dir);
     assert.equal(action.kind, 'tasks');
@@ -255,8 +252,8 @@ test('a task carries its open records and settled conclusions into next', async 
 test('record list --related finds records that only name the task in their text', async () => {
   const dir = await makeProject('generic');
   try {
-    const named = await addRecord(dir, { kind: 'gap', text: 'T-001 的 error path 未覆盖', by: 'executor:a' });
-    await addRecord(dir, { kind: 'gap', text: 'unrelated work', by: 'executor:a' });
+    const named = await addRecord(dir, { kind: 'gap', text: 'T-001 的 error path 未覆盖', by: 'executor:a', global: true });
+    await addRecord(dir, { kind: 'gap', text: 'unrelated work', by: 'executor:a', global: true });
     const related = await listRecords(dir, { related: 'T-001' });
     assert.deepEqual(related.map((r) => r.id), [named.id]);
     assert.deepEqual(await listRecords(dir, { related: 'T-999' }), []);
@@ -268,7 +265,7 @@ test('record list --related finds records that only name the task in their text'
 test('record show returns one record and refuses an unknown id', async () => {
   const dir = await makeProject('generic');
   try {
-    const record = await addRecord(dir, { kind: 'gap', text: 'x', by: 'executor:a' });
+    const record = await addRecord(dir, { kind: 'gap', text: 'x', by: 'executor:a', global: true });
     assert.equal((await getRecord(dir, record.id)).id, record.id);
     await assert.rejects(
       () => getRecord(dir, 'R-999'),
@@ -283,12 +280,39 @@ test('search matches Chinese bigrams and returns nothing for an absent term', as
   const dir = await makeProject('generic');
   try {
     const record = await addRecord(dir, {
-      kind: 'gap', text: '五项破坏性变更没有覆盖 error path', by: 'executor:a'
-    });
+      kind: 'gap', text: '五项破坏性变更没有覆盖 error path', by: 'executor:a', global: true });
     const hits = await searchProject(dir, '破坏性', { limit: 5 });
     assert.deepEqual(hits.map((hit) => hit.id), [record.id]);
     assert.deepEqual(await searchProject(dir, '完全不存在的词', { limit: 5 }), []);
     assert.deepEqual(await searchProject(dir, '', { limit: 5 }), []);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+import { runCli } from './cli-inproc.mjs';
+
+test('new records must link a task or declare --global', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await assert.rejects(
+      () => addRecord(dir, { kind: 'gap', text: 'unlinked', by: 'executor:a' }),
+      (error) => error.code === 'USAGE' && /--from/.test(error.message)
+    );
+    const global = await addRecord(dir, { kind: 'gap', text: 'project level', by: 'executor:a', global: true });
+    assert.equal(global.fromTask, null);
+    await assert.rejects(
+      () => addRecord(dir, { kind: 'gap', text: 'ghost', fromTask: 'T-404', by: 'executor:a' }),
+      (error) => error.code === 'RECORD_TASK_UNKNOWN'
+    );
+    const linked = await addRecord(dir, { kind: 'gap', text: 'linked', fromTask: 'T-001', by: 'executor:a' });
+    assert.equal(linked.fromTask, 'T-001');
+
+    let result = await runCli(['record', 'add', '--kind', 'gap', '--text', 'cli unlinked', '--by', 'executor:a', '--dir', dir]);
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /--from/);
+    result = await runCli(['record', 'add', '--kind', 'gap', '--text', 'cli global', '--global', '--by', 'executor:a', '--dir', dir]);
+    assert.equal(result.code, 0, result.stderr);
   } finally {
     await cleanup(dir);
   }

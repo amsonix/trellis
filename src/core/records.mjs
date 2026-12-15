@@ -2,6 +2,7 @@ import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError, ProtocolError } from './errors.mjs';
 import { exists, nowIso, parseActor, syncFile, syncDirectory, appendDurable, readText } from './util.mjs';
+import { parseTasks } from './tasks.mjs';
 
 const RECORDS_FILE = `${META_DIR}/records.jsonl`;
 
@@ -91,20 +92,34 @@ function nextId(records) {
   return `R-${String(n).padStart(3, '0')}`;
 }
 
-export async function addRecord(root, { kind, text, fromTask = null, severity = 'medium', owner = null, by }) {
+export async function addRecord(root, { kind, text, fromTask = null, severity = 'medium', owner = null, by, global = false }) {
   if (!KINDS.includes(kind)) throw new UsageError('--kind must be gap or decision');
   if (!text || String(text).trim() === '') throw new UsageError('record needs --text');
   if (!by) throw new UsageError('record needs --by <role>:<name>');
   if (!SEVERITIES.includes(severity)) throw new UsageError('--severity must be high, medium or low');
   parseActor(by);
   if (owner) parseActor(owner);
+  const cleanFrom = fromTask ? String(fromTask).trim() : null;
+  if (!cleanFrom && !global) {
+    throw new UsageError('record add needs --from <T-NNN> (or --global for a project-level record)');
+  }
+  if (cleanFrom) {
+    if (!/^T-\d+$/.test(cleanFrom)) throw new UsageError(`--from '${cleanFrom}' does not look like T-001`);
+    const { tasks } = await parseTasks(root);
+    if (!tasks.some((task) => task.id === cleanFrom)) {
+      throw new RefusedError('RECORD_TASK_UNKNOWN', `task ${cleanFrom} is not on the task board`, {
+        record: cleanFrom,
+        task: cleanFrom
+      });
+    }
+  }
   const records = await loadRecords(root);
   const record = {
     type: 'add',
     id: nextId(records),
     kind,
     text: String(text).trim(),
-    fromTask: fromTask ? String(fromTask).trim() : null,
+    fromTask: cleanFrom,
     severity,
     owner: owner ? String(owner).trim() : null,
     createdAt: nowIso(),

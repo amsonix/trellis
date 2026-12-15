@@ -39,7 +39,8 @@ export function defaultState({ name, profile }) {
     gates,
     taskGates: {},
     audit: [],
-    auditFlushed: 0
+    auditFlushed: 0,
+    skill: null
   };
 }
 

@@ -27,6 +27,7 @@ test('the CLI routes lease reap to the reaper', async () => {
     const file = path.join(dir, '.trellis/leases.json');
     const ledger = JSON.parse(await readFile(file, 'utf8'));
     ledger.items[0].createdAt = '2020-01-01T00:00:00.000Z';
+    ledger.items[0].heartbeatAt = '2020-01-01T00:00:00.000Z';
     await writeFile(file, JSON.stringify(ledger));
 
     const result = await run(['lease', 'reap', '--older-than', '1', '--by', 'human:alice', '--dir', dir, '--json']);
@@ -48,6 +49,7 @@ test('a coordinator may reap a lease with no activity after the claim', async ()
     const file = path.join(dir, '.trellis/leases.json');
     const ledger = JSON.parse(await readFile(file, 'utf8'));
     ledger.items[0].createdAt = '2020-01-01T00:00:00.000Z';
+    ledger.items[0].heartbeatAt = '2020-01-01T00:00:00.000Z';
     await writeFile(file, JSON.stringify(ledger));
 
     const result = await run(['lease', 'reap', '--older-than', '1', '--reason', 'lane exited', '--by', 'coordinator:kim', '--dir', dir, '--json']);
@@ -65,6 +67,7 @@ test('a coordinator cannot reap a lease whose task has activity', async () => {
     const file = path.join(dir, '.trellis/leases.json');
     const ledger = JSON.parse(await readFile(file, 'utf8'));
     ledger.items[0].createdAt = '2020-01-01T00:00:00.000Z';
+    ledger.items[0].heartbeatAt = '2020-01-01T00:00:00.000Z';
     await writeFile(file, JSON.stringify(ledger));
     await addTaskEvidence(dir, { taskId: 'T-001', kind: 'test', uri: 'manual', verdict: 'pass', by: 'executor:w1' });
 

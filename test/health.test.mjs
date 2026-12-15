@@ -13,7 +13,7 @@ const board = (dir) => path.join(dir, '.trellis/docs/TASKS.md');
 test('status reports board and record health', async () => {
   const dir = await makeProject('generic');
   try {
-    await addRecord(dir, { kind: 'gap', text: 'T-001 error path', by: 'executor:a' });
+    await addRecord(dir, { kind: 'gap', text: 'T-001 error path', by: 'executor:a', global: true });
     const status = await projectStatus(dir);
     assert.ok(status.health.board.bytes > 0);
     assert.equal(status.health.board.rows, 1);
@@ -56,13 +56,9 @@ test('status still reports a stale gate after the gate-changes reuse', async () 
       ['G3', 'human:alice']
     ]) await approveGate(dir, gate, { by });
 
-    const file = board(dir);
-    const text = await readFile(file, 'utf8');
-    const rows = text.split('\n');
-    const row = rows.find((line) => line.startsWith('| T-001'));
-    rows.splice(rows.indexOf(row) + 1, 0, row.replace('T-001', 'T-777'));
-    await writeFile(file, rows.join('\n'));
-    clearTaskCache();
+    const roadmap = path.join(dir, '.trellis/docs/ROADMAP.md');
+    const text = await readFile(roadmap, 'utf8');
+    await writeFile(roadmap, text.replace('The README explains how to run the first slice.', 'The README explains how to run the first slice, with an example.'));
 
     const status = await projectStatus(dir);
     assert.ok(

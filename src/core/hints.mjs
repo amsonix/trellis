@@ -17,6 +17,14 @@ export const HINTS = {
   CHANGES_CORRUPT: 'inspect `.trellis/changes.jsonl`, restore it from Git, then run `trellis change list`',
   EVIDENCE_PROVES_UNKNOWN: 'proves must name one or more acceptance ids on the task, e.g. `--proves A1`; `trellis task show <T-NNN>` prints them',
   EVIDENCE_INDEPENDENT_ROLE: 'independent evidence must come from a reviewer, verifier or human; check existing evidence with `trellis evidence list --task <T-NNN>`',
+  LEASE_NOT_HELD: 'that task holds no lease; inspect with `trellis lease status`',
+  LEASE_NOT_HOLDER: 'only the lease holder may heartbeat; check `trellis lease status`',
+  INTEGRATION_CONFLICT: 'that target already has an open integration; inspect with `trellis integration list --open`',
+  INTEGRATION_UNKNOWN: 'no such integration; run `trellis integration list`',
+  INTEGRATION_CLOSED: 'that integration is already closed; run `trellis integration list --open`',
+  INTEGRATION_ROLE: 'only a human, coordinator, operator or verifier may close an integration; `trellis integration list` shows it',
+  INTEGRATIONS_CORRUPT: 'inspect `.trellis/integrations.jsonl`, restore it from Git, then run `trellis integration list`',
+  RECORD_TASK_UNKNOWN: 'the record names a task that does not exist; check `trellis task list`',
   BOARD_NOT_CANONICAL: 'the board belongs to the main checkout; move there or link .trellis: `trellis status --dir <main>` leaves this worktree with a second ledger',
   TASK_UNKNOWN: 'run `trellis task list` to see the ids on this board',
   TASK_TRANSITION: 'run `trellis task show <T-NNN>` to see the current state',
@@ -50,7 +58,6 @@ export const HINTS = {
   RECORD_RESOLVE_ROLE: 'resolve it as a human: `trellis record resolve <R-NNN> --resolution <text> --follow-up none --by human:<name>`',
 
   // Leases
-  LEASE_NOT_HELD: '`trellis lease status` lists held leases',
   LEASE_CONFLICT: 'release the competing lease, or `trellis lease status` to see its holder',
   LEASE_OUT_OF_SCOPE: 'claim with `--paths` inside the task scope, or widen it: `trellis task edit <T-NNN> --scope <paths> --by <role>:<name>`',
   LEASE_LIMIT: 'release one with `trellis lease release <T-NNN> --by <actor>`',
@@ -60,6 +67,7 @@ export const HINTS = {
   GATE_OUT_OF_ORDER: 'approve the earlier gate first; `trellis next` names it',
   GATE_APPROVER: 'approve with a role that did not produce the work; `trellis brief` lists the approver',
   GATE_BLOCKED: 'run `trellis check` to see the failing checks, then fix them',
+  GATE_NOT_IN_PROFILE: 'that gate is skipped by this profile; inspect `trellis profile list` for its active gates',
 
   // Board and artifacts
   TASKS_TABLE_MISSING: 'restore the Markdown table in `.trellis/docs/TASKS.md`, then `trellis check`',

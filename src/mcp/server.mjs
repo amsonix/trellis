@@ -414,11 +414,13 @@ const writeTools = [
       from: text('Source task id.'),
       severity: text('high, medium or low.'),
       owner: text('Actor responsible.'),
+      global: { type: 'boolean', description: 'Create a project-level record instead of linking a task.' },
       by: text('Actor as role:name.')
     }, ['kind', 'text', 'by']),
     run: (args) => addRecord(dirOf(args), {
       kind: args.kind, text: args.text, fromTask: args.from ?? null,
-      severity: args.severity ?? 'medium', owner: args.owner ?? null, by: args.by
+      severity: args.severity ?? 'medium', owner: args.owner ?? null, by: args.by,
+      global: args.global === true
     })
   },
   {
@@ -636,9 +638,24 @@ const hinted = (list, readOnlyHint) =>
       : { readOnlyHint: false, destructiveHint: true, idempotentHint: false })
   }));
 
-const tools = WRITE_ENABLED
+// Optional smaller surface for hosts with a tight tool budget. Progressive
+// discovery is the MCP recommendation; the core set is the reading loop plus
+// the writes needed to claim, record evidence and close a task.
+const CORE_TOOLS = new Set([
+  'trellis_status', 'trellis_check', 'trellis_next', 'trellis_brief', 'trellis_report',
+  'trellis_task_list', 'trellis_task_show', 'trellis_evidence_list',
+  'trellis_record_list', 'trellis_record_show', 'trellis_verify',
+  'trellis_lease_status', 'trellis_search',
+  'trellis_task_add', 'trellis_task_edit', 'trellis_task_claim', 'trellis_task_finish',
+  'trellis_task_report', 'trellis_task_ask', 'trellis_task_answer',
+  'trellis_evidence_add', 'trellis_record_add', 'trellis_record_resolve',
+  'trellis_lease_release'
+]);
+const TOOLSET = process.env.TRELLIS_MCP_TOOLSET === 'core' ? 'core' : 'all';
+const allTools = WRITE_ENABLED
   ? [...hinted(readTools, true), ...hinted(writeTools, false)]
   : hinted(readTools, true);
+const tools = TOOLSET === 'core' ? allTools.filter((tool) => CORE_TOOLS.has(tool.name)) : allTools;
 
 function ok(id, result) {
   return { jsonrpc: '2.0', id, result };

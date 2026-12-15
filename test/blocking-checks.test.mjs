@@ -512,7 +512,7 @@ test('an open gap blocks G6', async () => {
     await approveGate(dir, 'G2', { by: 'architect:ann' });
     await approveGate(dir, 'G3', { by: 'human:alice' });
     await approveGate(dir, 'G4', { by: 'coordinator:kim' });
-    await addRecord(dir, { kind: 'gap', text: 'left open', severity: 'high', by: 'executor:w1' });
+    await addRecord(dir, { kind: 'gap', text: 'left open', severity: 'high', by: 'executor:w1', global: true });
     const { loadState } = await import('../src/core/store.mjs');
     const { parseTasks } = await import('../src/core/tasks.mjs');
     const { getProfile } = await import('../src/core/profiles.mjs');

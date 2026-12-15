@@ -40,7 +40,15 @@ malicious process.
   the ledgers directly. `guard` is advisory and commit-time only; there is no
   file-level enforcement or OS sandbox.
 - **Forged identity.** `--by role:name` is self-declared. `TRELLIS_AGENT` is
-  attribution, not authentication; there are no signed actors.
+  attribution, not authentication; approvals and waivers record an `identity`
+  metadata block with `mode: asserted`, the declaring name, OS user, agent and
+  session, but there are no signed actors or credentials.
+- **Long-lived exceptions.** A waiver may carry `--until` and expires with a
+  failing `GATE_WAIVER_EXPIRED` check, but a waiver without `--until` does not
+  expire; grant one only with that trade-off in mind.
+- **A second board in a worktree.** Mutating commands refuse a linked worktree
+  with its own `.trellis` (`BOARD_NOT_CANONICAL`); a process that writes files
+  directly bypasses that check like every other guard.
 - **Multi-tenant or remote use.** The A2A endpoint has no authentication or TLS.
   Do not expose it beyond localhost.
 - **Confidentiality.** Artifacts are plain Markdown/JSON on disk; encryption at

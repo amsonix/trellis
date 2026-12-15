@@ -149,3 +149,16 @@ test('write tools appear only with TRELLIS_MCP_WRITE=1 and claim tasks', async (
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('TRELLIS_MCP_TOOLSET=core offers a smaller reading/writing surface', async () => {
+  await withClient({ TRELLIS_MCP_TOOLSET: 'core', TRELLIS_MCP_WRITE: '1' }, async (client) => {
+    const list = await client.request('tools/list');
+    const names = list.result.tools.map((tool) => tool.name);
+    assert.ok(names.length < 30, `core toolset is still ${names.length} tools`);
+    assert.ok(names.includes('trellis_status'));
+    assert.ok(names.includes('trellis_next'));
+    assert.ok(names.includes('trellis_task_claim'));
+    assert.ok(!names.includes('trellis_adr_new'), 'rarely used write tools stay out of core');
+    assert.ok(!names.includes('trellis_export_a2a'));
+  });
+});

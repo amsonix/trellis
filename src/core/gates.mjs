@@ -54,11 +54,15 @@ export async function gateDigest(root, gateId, { legacy = false } = {}) {
   for (const artifactId of dependencies) {
     let text = 'MISSING';
     if (artifactId === 'TASKS') {
-      // The content digest covers prose (title, acceptance, verification); the
-      // structure digest covers only what changes the plan: ids, milestones,
-      // roles, scopes and dependencies. Status churn is execution, not plan.
+      // G3 is the plan shape: the board's rows are execution detail validated
+      // at add/edit (and G4 covers the ready graph). Adding a task inside an
+      // approved milestone must not make the human re-approve the plan.
+      const planPresence = gateId === 'G3';
       const parsed = await parseTasks(root);
-      if (!parsed.error) {
+      if (planPresence) {
+        text = parsed.error ? 'MISSING' : 'TASKS-PRESENT';
+        structures.TASKS = crypto.createHash('sha256').update(text).digest('hex');
+      } else if (!parsed.error) {
         // Canonical order makes moving a row between board sections a no-op.
         // `legacy` preserves arrival order so approvals made before this rule
         // do not go stale on the upgrade.
@@ -182,25 +186,43 @@ export function isWaiverExpired(record, now = Date.now()) {
   return at <= now;
 }
 
+function gateSet(state) {
+  const profile = getProfile(state?.project?.profile ?? 'generic');
+  const configured = Array.isArray(profile.gates) ? profile.gates : [];
+  return new Set(configured.length > 0 ? configured : Object.keys(GATE_DEFS));
+}
+
+export function gateActive(state, gateId) {
+  return gateSet(state).has(gateId);
+}
+
+export function activeProjectGates(state) {
+  const set = gateSet(state);
+  return PROJECT_GATES.filter((id) => set.has(id));
+}
+
 export function gateSatisfied(state, gateId) {
+  if (!gateActive(state, gateId)) return true;
   const gate = state.gates?.[gateId];
   if (gate?.status === 'passed') return true;
   return gate?.status === 'waived' && !isWaiverExpired(gate);
 }
 
 export function taskGateSatisfied(state, taskId) {
+  if (!gateActive(state, 'G5')) return true;
   const gate = state.taskGates?.[taskId];
   return gate?.status === 'passed' || gate?.status === 'waived';
 }
 
 export function firstUnsatisfiedProjectGate(state) {
-  return PROJECT_GATES.find((id) => !gateSatisfied(state, id)) ?? null;
+  return activeProjectGates(state).find((id) => !gateSatisfied(state, id)) ?? null;
 }
 
 function previousGatePending(state, gateId) {
-  if (gateId === 'G5' || !PROJECT_GATES.includes(gateId)) return null;
-  const index = PROJECT_GATES.indexOf(gateId);
-  for (const id of PROJECT_GATES.slice(0, index)) {
+  const active = activeProjectGates(state);
+  const index = active.indexOf(gateId);
+  if (index < 0) return null;
+  for (const id of active.slice(0, index)) {
     if (!gateSatisfied(state, id)) return id;
   }
   return null;
@@ -209,25 +231,26 @@ function previousGatePending(state, gateId) {
 export function computeStage(state, tasks) {
   if (gateSatisfied(state, 'G7')) return 'maintained';
   if (gateSatisfied(state, 'G6')) return 'releasing';
-  if (gateSatisfied(state, 'G4')) {
-    if (tasks.length > 0 && tasks.every((task) => task.status === 'done')) return 'integrating';
-    return 'executing';
+  const active = activeProjectGates(state);
+  for (const id of ['G0', 'G1', 'G2', 'G3']) {
+    if (active.includes(id) && !gateSatisfied(state, id)) return GATE_DEFS[id].stage;
   }
-  for (const id of ['G0', 'G1', 'G2', 'G3', 'G4']) {
-    if (!gateSatisfied(state, id)) return GATE_DEFS[id].stage;
-  }
-  return 'ready';
+  if (active.includes('G4') && !gateSatisfied(state, 'G4')) return GATE_DEFS.G4.stage;
+  if (tasks.length > 0 && tasks.every((task) => task.status === 'done')) return 'integrating';
+  return 'executing';
 }
 
 export function gateSummary(state) {
   const summary = {};
   for (const id of Object.keys(GATE_DEFS)) {
     const gate = state.gates?.[id];
-    const expired = gate?.status === 'waived' && isWaiverExpired(gate);
+    const active = gateActive(state, id);
+    const expired = active && gate?.status === 'waived' && isWaiverExpired(gate);
     summary[id] = {
       id,
       title: GATE_DEFS[id].title,
-      status: expired ? 'expired' : gate?.status ?? 'pending',
+      active,
+      status: !active ? 'skipped' : expired ? 'expired' : gate?.status ?? 'pending',
       approvedBy: gate?.approvedBy ?? null,
       at: gate?.at ?? null,
       note: gate?.note ?? null,
@@ -388,6 +411,12 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
 
   const state = await loadState(root);
   const profile = getProfile(state.project.profile);
+  if (!gateActive(state, gateId)) {
+    throw new RefusedError('GATE_NOT_IN_PROFILE', `${gateId} is not part of profile ${state.project.profile}`, {
+      gate: gateId,
+      profile: state.project.profile
+    });
+  }
   const stale = await staleGates(root, state);
 
   if (gateId === 'G5') {
@@ -504,6 +533,12 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null, until
   }
 
   const state = await loadState(root);
+  if (!gateActive(state, gateId)) {
+    throw new RefusedError('GATE_NOT_IN_PROFILE', `${gateId} is not part of profile ${state.project.profile}`, {
+      gate: gateId,
+      profile: state.project.profile
+    });
+  }
   const identity = identityMetadata(actor);
   const waiver = {
     check: cleanCheck,

@@ -66,7 +66,7 @@ test('report lists a stale gate as a high gap', async () => {
   }
 });
 
-test('task status churn does not stale the plan gates, a new task does', async () => {
+test('task status churn and coordinator additions do not stale the plan gates; an executor addition does', async () => {
   const dir = await makeProject('generic');
   try {
     for (const [gate, by] of [
@@ -88,11 +88,11 @@ test('task status churn does not stale the plan gates, a new task does', async (
       scope: 'docs',
       acceptance: 'the docs describe the new work',
       verification: 'manual review',
-      by: 'coordinator:kim'
+      by: 'executor:w2'
     });
     checks = await runChecks(dir);
     const stale = checks.checks.filter((check) => check.code === 'GATE_STALE').map((check) => check.gate);
-    assert.deepEqual(stale.sort(), ['G3', 'G4']);
+    assert.deepEqual(stale.sort(), ['G4']);
   } finally {
     await cleanup(dir);
   }
@@ -122,13 +122,9 @@ test('two stale plan gates are re-approved in order, not blocked by each other',
     ]) {
       await approveGate(dir, gate, { by });
     }
-    await addTask(dir, {
-      title: 'Later work',
-      scope: 'docs',
-      acceptance: 'the docs say it',
-      verification: 'manual review',
-      by: 'coordinator:kim'
-    });
+    const roadmap = path.join(dir, '.trellis/docs/ROADMAP.md');
+    const text = await readFile(roadmap, 'utf8');
+    await writeFile(roadmap, text.replace('- [ ] Build, test and lint pass on a clean checkout.', '- [ ] Build, test and lint pass on a clean checkout, twice.'));
     assert.deepEqual((await projectStatus(dir)).staleGates.map((item) => item.gate).sort(), ['G3', 'G4']);
 
     await approveGate(dir, 'G3', { by: 'human:alice' });
@@ -151,7 +147,7 @@ test('next keeps listing claimable work while a stale plan gate waits', async ()
       await approveGate(dir, gate, { by });
     }
     await addTask(dir, {
-      title: 'Later work', scope: 'docs', acceptance: 'done', verification: 'manual', by: 'coordinator:kim'
+      title: 'Later work', scope: 'docs', acceptance: 'done', verification: 'manual', by: 'executor:w2'
     });
 
     const next = await nextAction(dir, 'executor');

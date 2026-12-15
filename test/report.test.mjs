@@ -79,6 +79,7 @@ test('a lease older than the threshold is a gap', async () => {
     const leases = path.join(dir, '.trellis', 'leases.json');
     const ledger = JSON.parse(await readFile(leases, 'utf8'));
     ledger.items[0].createdAt = new Date(Date.now() - 30 * 3_600_000).toISOString();
+    ledger.items[0].heartbeatAt = new Date(Date.now() - 30 * 3_600_000).toISOString();
     await writeFile(leases, JSON.stringify(ledger, null, 2));
 
     const report = await projectReport(dir);

@@ -25,9 +25,10 @@ import {
   waiveGate as waiveGateUnlocked
 } from './project.mjs';
 import { addEvidence as addEvidenceUnlocked, retractEvidence as retractEvidenceUnlocked } from './evidence.mjs';
-import { acquireLease as acquireLeaseUnlocked, releaseLease as releaseLeaseUnlocked } from './lease.mjs';
+import { acquireLease as acquireLeaseUnlocked, heartbeatLease as heartbeatLeaseUnlocked, releaseLease as releaseLeaseUnlocked } from './lease.mjs';
 import { compact as compactUnlocked } from './compact.mjs';
 import { addChange as addChangeUnlocked, archiveChange as archiveChangeUnlocked } from './changes.mjs';
+import { openIntegration as openIntegrationUnlocked, closeIntegration as closeIntegrationUnlocked } from './integrations.mjs';
 
 const locked = (fn) => (root, ...args) => withLock(root, () => fn(root, ...args));
 
@@ -51,6 +52,9 @@ export const retractEvidence = locked(retractEvidenceUnlocked);
 export const releaseLease = locked(releaseLeaseUnlocked);
 export const addEvidence = locked(addEvidenceUnlocked);
 export const acquireLease = locked(acquireLeaseUnlocked);
+export const heartbeatLease = locked(heartbeatLeaseUnlocked);
 export const compact = locked(compactUnlocked);
 export const addChange = locked(addChangeUnlocked);
 export const archiveChange = locked(archiveChangeUnlocked);
+export const openIntegration = locked(openIntegrationUnlocked);
+export const closeIntegration = locked(closeIntegrationUnlocked);
