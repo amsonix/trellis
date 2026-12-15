@@ -34,6 +34,12 @@
 
 票据 02 让我抽查 `TASK_BLOCKED_BY_DEPENDENCY` 是否 "钉住"——**它不是阻塞检查码**：只在 `project.mjs:1157` 抛 `RefusedError`，没有 `makeCheck` 站点；`negative-controls --code --run` 输出 `blocking codes: 0`。所以样本是 2 RED + 1 N/A。**我在写验证票时把拒绝码当成了检查码。**
 
+## 三之二、第七轮整改（0.9.84）
+
+- 新增 `test/hint-trigger-states.test.mjs`：5 条严格方向 hint 各有一个**触发状态测试**——构造错误，照 hint 动作做，断言错误被清除（加 pass、撤失败证据、清依赖、改板子行）。
+- 33 个死导出全部收回 `export`（内部仍用）；health 棘轮到 **0** 死导出。
+- 399 测试。
+
 ## 四、仍未消除
 
 - 文档测试仍是**字面断言**（"不含 blocks the task"），不是行为断言；hint 严格方向也没有自动化测试（靠人工构造触发状态验证）。
