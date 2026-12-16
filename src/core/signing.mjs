@@ -70,11 +70,15 @@ export async function loadSigningKey() {
 
 /** Return a copy of the gate record with an Ed25519 proof attached. */
 export function withProof(record, signingKey) {
-  if (!signingKey) return record;
+  // Re-approving or re-waiving without a key must not leave an old signature
+  // attached to a record whose content changed.
+  const clean = { ...record };
+  delete clean.proof;
+  if (!signingKey) return clean;
   const value = crypto
-    .sign(null, Buffer.from(proofPayload(record), 'utf8'), signingKey.privateKey)
+    .sign(null, Buffer.from(proofPayload(clean), 'utf8'), signingKey.privateKey)
     .toString('base64');
-  return { ...record, proof: { alg: 'ed25519', keyId: signingKey.keyId, value } };
+  return { ...clean, proof: { alg: 'ed25519', keyId: signingKey.keyId, value } };
 }
 
 export function identityForSigning(actor, signingKey = null) {
@@ -148,7 +152,7 @@ function verifyRecordProof(record, trustedKeys) {
   const proof = record?.proof;
   if (!proof) return { status: 'unsigned' };
   if (proof.alg !== 'ed25519' || !proof.keyId || !proof.value) return { status: 'invalid' };
-  const role = roleOf(record.approvedBy);
+  const role = roleOf(record.approvedBy ?? record.producedBy);
   const candidates = trustedKeys.filter((key) => key.keyId === proof.keyId && (!role || key.role === role));
   if (candidates.length === 0) return { status: 'untrusted', keyId: proof.keyId, role };
   const payload = Buffer.from(proofPayload(record), 'utf8');

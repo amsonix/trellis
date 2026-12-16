@@ -337,10 +337,12 @@ export async function runChecks(root, stage = null, { changes = null } = {}) {
   try {
     const trustedKeys = await listTrustedKeys(root);
     let evidenceItems = [];
-    try {
-      evidenceItems = await listEvidence(root);
-    } catch {
-      // Evidence corruption is reported by the evidence checks; gates still verify.
+    if (trustedKeys.length > 0) {
+      try {
+        evidenceItems = await listEvidence(root);
+      } catch {
+        // Evidence corruption is reported by the evidence checks; gates still verify.
+      }
     }
     const sig = signatureSummary(state, trustedKeys, evidenceItems);
     if (sig.invalid.length > 0) {

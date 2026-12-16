@@ -192,3 +192,44 @@ test('gate --waive --permanent is reachable from the CLI', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('re-approving a gate without a signing key clears its old proof', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-sign-'));
+  const keyDir = await mkdtemp(path.join(os.tmpdir(), 'pp-keys-'));
+  try {
+    await initProject({ dir, name: 'signing', profile: 'generic' });
+    const { privatePath } = await keys(keyDir);
+    await withSigningKey(privatePath, () => approveGate(dir, 'G0', { by: 'human:alice' }));
+    assert.ok((await loadState(dir)).gates.G0.proof);
+    const project = path.join(dir, '.trellis/PROJECT.md');
+    await writeFile(project, `${await readFile(project, 'utf8')}\n\nchanged after approval\n`);
+    await approveGate(dir, 'G0', { by: 'human:alice' });
+    const state = await loadState(dir);
+    assert.equal(state.gates.G0.proof, undefined);
+    assert.equal(state.gates.G0.identity.mode, 'asserted');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(keyDir, { recursive: true, force: true });
+  }
+});
+
+test('evidence verification matches the trusted key role to producedBy', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-sign-'));
+  const keyDir = await mkdtemp(path.join(os.tmpdir(), 'pp-keys-'));
+  try {
+    await initProject({ dir, name: 'signing', profile: 'generic' });
+    const { privatePath, publicPath } = await keys(keyDir);
+    await addTrustedKey(dir, { role: 'human', keyPath: publicPath, by: 'human:alice' });
+    await withSigningKey(privatePath, () => addTaskEvidence(dir, {
+      taskId: 'T-001', kind: 'test', uri: 'manual', verdict: 'pass', by: 'executor:w1'
+    }));
+    let checks = await runChecks(dir);
+    assert.ok(checks.checks.some((check) => check.code === 'SIGNATURE_UNTRUSTED' && check.severity === 'warn'));
+    await addTrustedKey(dir, { role: 'executor', keyPath: publicPath, by: 'human:alice' });
+    checks = await runChecks(dir);
+    assert.ok(checks.checks.some((check) => check.code === 'SIGNATURE_OK' && check.severity === 'pass'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(keyDir, { recursive: true, force: true });
+  }
+});

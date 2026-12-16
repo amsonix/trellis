@@ -437,8 +437,9 @@ trellis trust add --role <role> --key <public-key.pem> --by human:<name>
 trellis trust list [dir] [--json]
 ```
 
-`check` and `doctor` verify the `proof` against a key trusted for the approval's
-role: `SIGNATURE_OK` (pass), `SIGNATURE_UNTRUSTED` (warn; signature present,
+`check` and `doctor` verify the `proof` against a key trusted for the record's
+role. To keep read commands cheap, `check` reads evidence signatures only when
+at least one trusted key exists; `doctor` always verifies evidence: `SIGNATURE_OK` (pass), `SIGNATURE_UNTRUSTED` (warn; signature present,
 key not trusted), `SIGNATURE_INVALID` (fail; tampered or wrong key) and
 `TRUST_CORRUPT` (fail; unreadable trust store). Unsigned approvals remain valid
 under the asserted model. Only a human may trust a key; the key registry does

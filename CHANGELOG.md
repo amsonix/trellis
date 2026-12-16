@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.1] - 2026-12-16
+
+### Fixed
+
+- Re-approving or re-waiving a gate without `TRELLIS_SIGNING_KEY` now removes
+  any old `proof`; previously the spread record could carry a stale signature.
+- Evidence signature verification now matches the trusted key's role against
+  `producedBy` (not a missing `approvedBy`).
+- `check` only loads evidence for signature verification when at least one
+  trusted key exists, avoiding an evidence scan on every status/check.
+
+### Added
+
+- 480 `node:test` cases.
+
 ## [0.12.0] - 2026-12-16
 
 ### Added
@@ -1756,3 +1771,4 @@ All notable changes to this project are recorded here. The format follows
 [0.10.0]: https://github.com/amsonix/trellis/releases/tag/v0.10.0
 [0.11.0]: https://github.com/amsonix/trellis/releases/tag/v0.11.0
 [0.12.0]: https://github.com/amsonix/trellis/releases/tag/v0.12.0
+[0.12.1]: https://github.com/amsonix/trellis/releases/tag/v0.12.1
