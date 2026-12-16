@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] - 2026-12-16
+
+### Added
+
+- `compact --board` truncates `done` rows' titles longer than 120 characters
+  (full title remains in the archive) and appends each archive to
+  `.trellis/reports/board/index.jsonl`; `columns` includes `Title`.
+- `report.metrics` adds `staleGateAges` and `oldestStaleApprovalAgeHours`
+  (age is measured from the gate's last approval/waiver time).
+- 478 `node:test` cases.
+
 ## [0.11.0] - 2026-12-16
 
 ### Added
@@ -1744,3 +1755,4 @@ All notable changes to this project are recorded here. The format follows
 [0.9.99]: https://github.com/amsonix/trellis/releases/tag/v0.9.99
 [0.10.0]: https://github.com/amsonix/trellis/releases/tag/v0.10.0
 [0.11.0]: https://github.com/amsonix/trellis/releases/tag/v0.11.0
+[0.12.0]: https://github.com/amsonix/trellis/releases/tag/v0.12.0

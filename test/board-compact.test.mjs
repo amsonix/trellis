@@ -62,6 +62,8 @@ test('compact --board moves done-row prose into reports and keeps the graph', as
 
     const archive = await readFile(path.join(dir, '.trellis/reports/board/T-002.md'), 'utf8');
     assert.ok(archive.includes(long));
+    const index = await readFile(path.join(dir, '.trellis/reports/board/index.jsonl'), 'utf8');
+    assert.match(index, /"taskId":"T-002"/);
 
     const status = await projectStatus(dir);
     assert.deepEqual(status.staleGates, [], 'prose compaction is content drift, not a stale plan gate');
@@ -120,6 +122,36 @@ test('compact --board is available from the CLI', async () => {
     const result = await runCli(['compact', '--board', '--dry-run', '--dir', dir]);
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /board: compacted 1 done row\(s\)/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('compactBoard truncates a long done title and archives the full text', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-board-'));
+  try {
+    const docs = path.join(dir, '.trellis/docs');
+    await mkdir(docs, { recursive: true });
+    const header = '| ID | Milestone | Title | Role | Scope | Depends on | Acceptance | Verification | Status | Priority |';
+    const separator = '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |';
+    const title = `Long title ${'segment '.repeat(30)}`.trim();
+    await writeFile(path.join(docs, 'TASKS.md'), [
+      '# Tasks', '', header, separator,
+      `| T-001 | M0 | ${title} | executor | src | - | acceptance | verification | done | medium |`, ''
+    ].join('\n'));
+    const result = await compactBoard(dir);
+    assert.equal(result.compacted, 1);
+    assert.ok(result.columns.includes('Title'));
+    const { splitTableRow } = await import('../src/core/util.mjs');
+    const line = (await readFile(path.join(docs, 'TASKS.md'), 'utf8')).split('\n').find((row) => row.startsWith('| T-001 |'));
+    const cell = splitTableRow(line)[2];
+    assert.equal(cell.length, 121);
+    assert.ok(cell.endsWith('…'));
+    const archive = await readFile(path.join(dir, '.trellis/reports/board/T-001.md'), 'utf8');
+    assert.ok(archive.includes(title));
+    const again = await compactBoard(dir);
+    assert.equal(again.compacted, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

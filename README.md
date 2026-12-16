@@ -413,8 +413,8 @@ trellis help [command] [subcommand]
 and task counts, per-milestone progress derived from the task board, blocking
 checks, blocked tasks, tasks marked done without passing evidence, and leases
 older than 24 hours. `metrics` summarises the audit log: gate approvals per 100
-added task rows, waiver ratio, stale gates, digest refreshes and G5 review
-coverage.
+added task rows, waiver ratio, stale gates, stale gate approval ages, digest
+refreshes and G5 review coverage.
 
 Task IDs are sequential `T-001` by default. `trellis init --task-id-mode hash`
 stores `state.taskIdMode = "hash"` and allocates `T-<8 lowercase hex>` IDs (for
@@ -485,7 +485,10 @@ cannot be combined.
 New records must link a task (`--from T-NNN`); a project-level record is
 explicit with `--global`. `compact --board` keeps every task row and graph field
 but moves the prose of `done` rows (and unknown columns such as provenance) to
-`.trellis/reports/board/T-NNN.md`, leaving a pointer in those cells.
+`.trellis/reports/board/T-NNN.md` (indexed in
+`.trellis/reports/board/index.jsonl`), leaving a pointer in those cells and
+truncating titles longer than 120 characters; the full title stays in the
+archive.
 
 Exit codes are part of the contract:
 

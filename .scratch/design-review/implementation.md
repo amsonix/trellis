@@ -43,6 +43,12 @@ This file maps the review's recommendations to shipped changes.
 - Evidence records are Ed25519-signed when `TRELLIS_SIGNING_KEY` is set and verified by `check`/`doctor` alongside gate records.
 - 476 tests.
 
+## 0.12.0
+
+- `compact --board` truncates long done-row titles and indexes archives.
+- `report.metrics` adds stale gate approval ages.
+- 478 tests.
+
 ## Not done in this pass
 
 - ~~Adoption metric in `report`~~ — shipped in 0.9.98: `report.metrics` (gate approvals per 100 task rows, waiver ratio, stale gates, digest refreshes, G5 coverage; stale-lifetime not computed).

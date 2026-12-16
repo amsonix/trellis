@@ -984,6 +984,15 @@ async function adoptionMetrics(root, state, status, tasks) {
   const gateDecisions = counts.gatePassed + counts.gateWaived;
   const doneTasks = tasks.filter((task) => task.status === 'done');
   const reviewed = doneTasks.filter((task) => taskGateSatisfied(state, task.id)).length;
+  const now = Date.now();
+  const staleGateAges = status.staleGates.map((item) => {
+    const at = state.gates?.[item.gate]?.at ? Date.parse(state.gates[item.gate].at) : NaN;
+    return {
+      gate: item.gate,
+      approvalAgeHours: Number.isFinite(at) ? Math.round((now - at) / 36000) / 100 : null
+    };
+  });
+  const ages = staleGateAges.map((item) => item.approvalAgeHours).filter((value) => value !== null);
   return {
     totals: counts,
     gateDecisions,
@@ -992,6 +1001,8 @@ async function adoptionMetrics(root, state, status, tasks) {
       : null,
     waiverRatio: gateDecisions > 0 ? Math.round((counts.gateWaived / gateDecisions) * 10000) / 100 : null,
     staleGates: status.staleGates.length,
+    staleGateAges,
+    oldestStaleApprovalAgeHours: ages.length > 0 ? Math.max(...ages) : null,
     g5Coverage: doneTasks.length > 0 ? Math.round((reviewed / doneTasks.length) * 10000) / 100 : null
   };
 }

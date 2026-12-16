@@ -111,3 +111,20 @@ test('report exposes adoption metrics from the audit log', async () => {
     await cleanup(dir);
   }
 });
+
+
+test('report exposes approval age for stale gates', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await approveGate(dir, 'G0', { by: 'human:alice' });
+    const project = path.join(dir, '.trellis/PROJECT.md');
+    await writeFile(project, `${await readFile(project, 'utf8')}\n\nStale change.\n`);
+    const report = await projectReport(dir);
+    assert.equal(report.metrics.staleGates, 1);
+    assert.equal(report.metrics.staleGateAges[0].gate, 'G0');
+    assert.equal(typeof report.metrics.staleGateAges[0].approvalAgeHours, 'number');
+    assert.equal(typeof report.metrics.oldestStaleApprovalAgeHours, 'number');
+  } finally {
+    await cleanup(dir);
+  }
+});

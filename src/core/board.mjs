@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
-import { ensureDir, nowIso, parseMarkdownTable, readText, writeText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
+import { appendDurable, ensureDir, nowIso, parseMarkdownTable, readText, writeText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
 import { TASKS_FILE, isTaskId } from './tasks.mjs';
 
 // Thresholds from the board-scaling research: a 1 MB board costs about 100 ms
@@ -163,7 +163,10 @@ export async function compactBoard(root, { dryRun = false } = {}) {
     if (GRAPH_HEADERS.has(key) || key === 'title') continue;
     compactColumns.push(col);
   }
+  const TITLE_LIMIT = 120;
   const archiveRel = `${META_DIR}/reports/board`;
+  const archiveIndex = `${archiveRel}/index.jsonl`;
+  const titleIndex = normalized.indexOf('title');
   const bytesBefore = Buffer.byteLength(text);
   let compacted = 0;
   let skipped = 0;
@@ -179,15 +182,19 @@ export async function compactBoard(root, { dryRun = false } = {}) {
       const value = (cells[col] ?? '').trim();
       return value !== '' && value !== pointer;
     });
-    if (changed.length === 0) {
+    const titleBefore = titleIndex >= 0 ? (cells[titleIndex] ?? '') : '';
+    const titleAfter = titleBefore.length > TITLE_LIMIT ? `${titleBefore.slice(0, TITLE_LIMIT)}…` : titleBefore;
+    const titleChanged = titleAfter !== titleBefore;
+    if (changed.length === 0 && !titleChanged) {
       skipped += 1;
       continue;
     }
+    const at = nowIso();
     const archiveLines = [
       `# Board archive ${taskId}`,
       '',
       `- task: ${taskId}`,
-      `- archivedAt: ${nowIso()}`,
+      `- archivedAt: ${at}`,
       `- source: ${META_DIR}/${TASKS_FILE}`,
       '',
       'Original row columns:'
@@ -199,11 +206,21 @@ export async function compactBoard(root, { dryRun = false } = {}) {
     if (!dryRun) {
       const dir = path.join(root, archiveRel);
       await ensureDir(dir);
-      await writeText(path.join(dir, `${taskId}.md`), `${archiveLines.join('\n').trimEnd()}\n`);
-      await syncFile(path.join(dir, `${taskId}.md`));
+      const archiveFile = path.join(dir, `${taskId}.md`);
+      const body = `${archiveLines.join('\n').trimEnd()}\n`;
+      await writeText(archiveFile, body);
+      await syncFile(archiveFile);
       await syncDirectory(dir);
+      await appendDurable(path.join(dir, 'index.jsonl'), `${JSON.stringify({
+        type: 'compact',
+        taskId,
+        path: `${archiveRel}/${taskId}.md`,
+        archivedAt: at,
+        bytes: Buffer.byteLength(body)
+      })}\n`);
     }
     for (const col of changed) cells[col] = pointer;
+    if (titleChanged) cells[titleIndex] = titleAfter;
     lines[i] = `| ${cells.map(escapeCell).join(' | ')} |`;
     compacted += 1;
   }
@@ -223,6 +240,7 @@ export async function compactBoard(root, { dryRun = false } = {}) {
     bytesAfter,
     bytesSaved: bytesBefore - bytesAfter,
     archiveDir: archiveRel,
-    columns: compactColumns.map((col) => headers[col])
+    archiveIndex,
+    columns: [...compactColumns, ...(titleIndex >= 0 ? [titleIndex] : [])].map((col) => headers[col])
   };
 }
