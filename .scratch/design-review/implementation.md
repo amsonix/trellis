@@ -27,7 +27,7 @@ This file maps the review's recommendations to shipped changes.
 | Item | Shipped | Evidence |
 |---|---|---|
 | Active `profile.gates` + solo | `profile.gates` enforced; `solo` = G0/G3/G6/G7 with PROJECT/ROADMAP/TASKS/VERIFICATION; inactive gates skipped, `GATE_NOT_IN_PROFILE`; empty board gates on the active pre-G3 gate | `test/solo-profile.test.mjs` |
-| Skill tracking + AGENTS pointer | `state.skill` version/sha256; `doctor` `SKILL_OK/DRIFT/MISSING/UNTRACKED/UNREADABLE`; `init --agents-md` / `skill sync --agents-md` managed block with markers, no duplication | `test/skill-agents.test.mjs` |
+| Skill tracking + AGENTS pointer | `state.skill` version/sha256; `doctor` `SKILL_OK/DRIFT/MISSING/UNTRACKED/UNREADABLE`; `init`/`skill sync` create AGENTS.md pointer when absent, existing file untouched unless `--agents-md` | `test/skill-agents.test.mjs` |
 | MCP budget | `TRELLIS_MCP_TOOLSET=core` = 13 read + 11 write vs 40 full | `test/mcp.test.mjs` |
 | Docs alignment | SPEC lock stale 20 s; profiles/gates table; board/lease/integration/record docs; AGENTS/SKILL updates; 464 tests | `npm test`, `npm run coverage`, `npm run health` |
 

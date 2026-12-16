@@ -375,7 +375,7 @@ const HELP_DETAILS = {
 };
 
 const HELP = {
-  init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks] [--agents-md]'],
+  init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks] [--agents-md] (AGENTS.md pointer is created when absent; --agents-md also updates an existing one)'],
   status: ['Where the project is: stage, gates, task counts, attention.', 'trellis status [dir] [--panel] [--json]'],
   check: ['Run the structural checks, optionally for one stage.', 'trellis check [dir] [--stage <stage>] [--json]'],
   next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
@@ -390,7 +390,7 @@ const HELP = {
   plan: ['Plan coverage and derivations.', 'trellis plan <coverage> ...'],
   search: ['Find related records and tasks by text.', 'trellis search <query> [--limit <n>] [--dir <dir>] [--json]'],
   board: ['Inspect or trim the task board.', 'trellis board <stats|strip> [dir] [--column <name>] [--dry-run] [--json]'],
-  skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force] [--agents-md]'],
+  skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force] [--agents-md] (pointer is created when AGENTS.md is absent; --agents-md also updates an existing one)'],
   change: ['Change-level work: a small object for new work after the plan is approved.', 'trellis change <' + subcommandsOf('change') + '> ...'],
   'change:list': ['List changes (optionally only one status).', 'trellis change list [dir] [--status open|archived] [--json]'],
   'change:show': ['Show one change and its linked tasks.', 'trellis change show <C-NNN> [--json]'],
@@ -753,7 +753,7 @@ async function dispatch(args) {
 
   if (command === 'skill') {
     if (subcommand === 'sync') {
-      const data = await syncSkill(dirOf(args), { force: Boolean(options.force), agentsMd: Boolean(options['agents-md']) });
+      const data = await syncSkill(dirOf(args), { force: Boolean(options.force), agentsMd: options['agents-md'] ? true : 'auto' });
       return {
         data,
         exitCode: 0,
@@ -765,7 +765,7 @@ async function dispatch(args) {
 
   if (command === 'init') {
     const dir = path.resolve(args.positionals[0] || options.dir || process.cwd());
-    const data = await initProject({ dir, name: options.name, profile: options.profile || 'generic', emptyTasks: Boolean(options['empty-tasks']), agentsMd: Boolean(options['agents-md']) });
+    const data = await initProject({ dir, name: options.name, profile: options.profile || 'generic', emptyTasks: Boolean(options['empty-tasks']), agentsMd: options['agents-md'] ? true : 'auto' });
     return { data, exitCode: 0, print: () => printInit(data) };
   }
 

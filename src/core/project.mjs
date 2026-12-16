@@ -83,7 +83,7 @@ function skillMetadata(skill) {
 }
 
 /** Add or refresh the managed Trellis pointer in AGENTS.md; never touches other text. */
-async function syncAgentsPointer(root) {
+async function syncAgentsPointer(root, { createOnly = false } = {}) {
   const file = path.join(root, 'AGENTS.md');
   let text = null;
   try {
@@ -95,6 +95,9 @@ async function syncAgentsPointer(root) {
     await writeText(file, `${AGENTS_BLOCK}\n`);
     return { path: 'AGENTS.md', created: true, changed: true };
   }
+  // Auto mode creates the pointer for a new file only; an existing AGENTS.md
+  // may be hand-written by the team and is changed only with --agents-md.
+  if (createOnly) return { path: 'AGENTS.md', created: false, changed: false, skipped: true };
   const start = text.indexOf(AGENTS_BEGIN);
   const end = text.indexOf(AGENTS_END);
   let next;
@@ -108,7 +111,7 @@ async function syncAgentsPointer(root) {
   return { path: 'AGENTS.md', created: false, changed: true };
 }
 
-export async function syncSkill(root, { force = false, agentsMd = false } = {}) {
+export async function syncSkill(root, { force = false, agentsMd = 'auto' } = {}) {
   const target = path.join(root, '.agents', 'skills', 'trellis', 'SKILL.md');
   let skill = null;
   try {
@@ -125,7 +128,7 @@ export async function syncSkill(root, { force = false, agentsMd = false } = {}) 
     const current = await readText(target);
     if (current === skill) {
       let agents = null;
-      if (agentsMd) agents = await syncAgentsPointer(root);
+      if (agentsMd !== false) agents = await syncAgentsPointer(root, { createOnly: agentsMd !== true });
       const meta = skillMetadata(skill);
       if (state.skill?.sha256 !== meta.sha256 || state.skill?.version !== meta.version) {
         state.skill = meta;
@@ -142,11 +145,11 @@ export async function syncSkill(root, { force = false, agentsMd = false } = {}) 
   state.skill = skillMetadata(skill);
   appendAudit(state, 'skill.synced', null, { path: SKILL_REL, force });
   await saveState(root, state);
-  const agents = agentsMd ? await syncAgentsPointer(root) : null;
+  const agents = agentsMd !== false ? await syncAgentsPointer(root, { createOnly: agentsMd !== true }) : null;
   return { path: SKILL_REL, changed: existed, created: !existed, agents };
 }
 
-export async function initProject({ dir, name = null, profile: profileId = 'generic', emptyTasks = false, agentsMd = false }) {
+export async function initProject({ dir, name = null, profile: profileId = 'generic', emptyTasks = false, agentsMd = 'auto' }) {
   const root = path.resolve(dir);
   await assertCanonicalBoard(root);
   const profile = getProfile(profileId);
@@ -223,8 +226,8 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
     }
   }
   let agents = null;
-  if (agentsMd) {
-    agents = await syncAgentsPointer(root);
+  if (agentsMd !== false) {
+    agents = await syncAgentsPointer(root, { createOnly: agentsMd !== true });
     if (agents.created) created.push('AGENTS.md');
   }
   if (state.skill) await saveState(root, state);

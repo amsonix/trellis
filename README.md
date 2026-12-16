@@ -144,10 +144,12 @@ and never approve a gate for work you produced. The same brief is available from
 the CLI: `trellis brief --role <role>`.
 
 `init` stores the skill's version and sha256 in `state.json`; `doctor` reports
-`SKILL_OK`, `SKILL_DRIFT`, `SKILL_MISSING` or `SKILL_UNTRACKED`. Pass
-`init --agents-md` (or `skill sync --agents-md`) to add a small managed pointer
-between `<!-- trellis:begin -->` and `<!-- trellis:end -->` in `AGENTS.md`; an
-existing `AGENTS.md` keeps its other text and the block is not duplicated.
+`SKILL_OK`, `SKILL_DRIFT`, `SKILL_MISSING` or `SKILL_UNTRACKED`. `init` and
+`skill sync` create a small managed pointer between `<!-- trellis:begin -->` and
+`<!-- trellis:end -->` in `AGENTS.md` when that file is absent. An existing
+`AGENTS.md` is left untouched by default; pass `init --agents-md` (or
+`skill sync --agents-md`) to add or refresh the pointer in it without touching
+other text or duplicating the block.
 
 To make it available in every project, install it at the user level:
 

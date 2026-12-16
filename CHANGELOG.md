@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.9.99] - 2026-12-16
+
+### Changed
+
+- `init` and `skill sync` now create the managed `AGENTS.md` pointer by default
+  when `AGENTS.md` is absent. An existing `AGENTS.md` is left untouched by
+  default (it may be hand-written by the team); `--agents-md` adds or refreshes
+  the pointer block inside an existing file without duplicating it.
+- 466 `node:test` cases.
+
 ## [0.9.98] - 2026-12-16
 
 ### Added
@@ -1700,3 +1710,4 @@ All notable changes to this project are recorded here. The format follows
 [0.9.96]: https://github.com/amsonix/trellis/releases/tag/v0.9.96
 [0.9.97]: https://github.com/amsonix/trellis/releases/tag/v0.9.97
 [0.9.98]: https://github.com/amsonix/trellis/releases/tag/v0.9.98
+[0.9.99]: https://github.com/amsonix/trellis/releases/tag/v0.9.99

@@ -64,3 +64,27 @@ test('doctor reports an unreadable skill as a failing check', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('init creates the AGENTS pointer by default only when the file is absent', async () => {
+  const fresh = await mkdtemp(path.join(os.tmpdir(), 'pp-agents-'));
+  const existing = await mkdtemp(path.join(os.tmpdir(), 'pp-agents-'));
+  try {
+    let result = await runCli(['init', fresh, '--name', 'agents-default']);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(await readFile(path.join(fresh, 'AGENTS.md'), 'utf8'), /trellis next/);
+
+    await writeFile(path.join(existing, 'AGENTS.md'), '# Hand-written team rules\n');
+    result = await runCli(['init', existing, '--name', 'agents-existing']);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(await readFile(path.join(existing, 'AGENTS.md'), 'utf8'), '# Hand-written team rules\n');
+
+    result = await runCli(['skill', 'sync', '--agents-md', '--dir', existing]);
+    assert.equal(result.code, 0, result.stderr);
+    const text = await readFile(path.join(existing, 'AGENTS.md'), 'utf8');
+    assert.ok(text.startsWith('# Hand-written team rules'));
+    assert.match(text, /trellis next/);
+  } finally {
+    await rm(fresh, { recursive: true, force: true });
+    await rm(existing, { recursive: true, force: true });
+  }
+});
