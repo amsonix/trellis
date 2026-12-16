@@ -6,7 +6,7 @@ import { clampText } from './page.mjs';
 import { makeCheck, summarize, hasBlocking, exitCodeFor } from './checks.mjs';
 import { getProfile, listProfiles } from './profiles.mjs';
 import { checkAllArtifacts, readArtifact, ARTIFACTS } from './artifacts.mjs';
-import { parseTasks, validateTasks, milestonesFromRoadmap, taskById, readyTasks, updateTaskStatus, updateTaskScope, updateTaskFields, appendTask, nextTaskId } from './tasks.mjs';
+import { parseTasks, validateTasks, milestonesFromRoadmap, taskById, readyTasks, updateTaskStatus, updateTaskScope, updateTaskFields, appendTask, nextTaskId, isTaskId } from './tasks.mjs';
 import {
   approveGate,
   waiveGate,
@@ -34,6 +34,7 @@ import { taskReportSummary, saveTaskReport } from './reports.mjs';
 import { boardWarnings } from './board.mjs';
 import { getChange, listChanges, isChangeTask } from './changes.mjs';
 import { acceptanceCoverage, parseAcceptanceCriteria } from './acceptance.mjs';
+import { listTrustedKeys, signatureSummary } from './signing.mjs';
 import { defaultState, loadState, saveState, appendAudit } from './store.mjs';
 import { RefusedError, UnavailableError, UsageError } from './errors.mjs';
 import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeText, writeTextExclusive, ensureDir, listDirStrict, readText, covers, overlaps, normalizeSource, exists, statIfExists, removeFile, sha256 } from './util.mjs';
@@ -149,11 +150,12 @@ export async function syncSkill(root, { force = false, agentsMd = 'auto' } = {})
   return { path: SKILL_REL, changed: existed, created: !existed, agents };
 }
 
-export async function initProject({ dir, name = null, profile: profileId = 'generic', emptyTasks = false, agentsMd = 'auto' }) {
+export async function initProject({ dir, name = null, profile: profileId = 'generic', emptyTasks = false, agentsMd = 'auto', taskIdMode = 'seq' }) {
   const root = path.resolve(dir);
   await assertCanonicalBoard(root);
   const profile = getProfile(profileId);
   const projectName = name || path.basename(root) || 'project';
+  if (!['seq', 'hash'].includes(taskIdMode)) throw new UsageError('--task-id-mode must be seq or hash');
   if (!root || root === '/') throw new UsageError('refusing to initialise the filesystem root');
 
   // The management directory is fixed: <project>/.trellis/.
@@ -191,6 +193,7 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
     await writeText(tasksFile, text.split('\n').filter((line) => !line.startsWith('| T-')).join('\n'));
   }
   const state = defaultState({ name: projectName, profile: profile.id });
+  state.taskIdMode = taskIdMode;
   if (emptyTasks) state.taskBoard = 'gated';
   appendAudit(state, 'project.init', null, {
     dir: root,
@@ -328,6 +331,36 @@ export async function runChecks(root, stage = null, { changes = null } = {}) {
         { stage: GATE_DEFS[item.gate]?.stage, gate: item.gate, changed: item.changed }
       )
     );
+  }
+
+  const signatureStage = computeStage(state, parsed.tasks ?? []);
+  try {
+    const trustedKeys = await listTrustedKeys(root);
+    const sig = signatureSummary(state, trustedKeys);
+    if (sig.invalid.length > 0) {
+      checks.push(makeCheck(
+        'SIGNATURE_INVALID',
+        'fail',
+        `signed gate record(s) failed verification: ${sig.invalid.join(', ')}`,
+        { stage: signatureStage, gates: sig.invalid }
+      ));
+    } else if (sig.untrusted.length > 0) {
+      checks.push(makeCheck(
+        'SIGNATURE_UNTRUSTED',
+        'warn',
+        `signed gate record(s) use a key not trusted in .trellis/trust.json: ${sig.untrusted.join(', ')}`,
+        { stage: signatureStage, gates: sig.untrusted }
+      ));
+    } else if (sig.verified > 0) {
+      checks.push(makeCheck('SIGNATURE_OK', 'pass', `${sig.verified} signed gate record(s) verified`, {
+        stage: signatureStage
+      }));
+    }
+  } catch (error) {
+    if (error.code !== 'TRUST_CORRUPT') throw error;
+    checks.push(makeCheck('TRUST_CORRUPT', 'fail', `trust keys cannot be read: ${error.message}`, {
+      stage: signatureStage
+    }));
   }
 
   for (const gateId of Object.keys(GATE_DEFS)) {
@@ -723,7 +756,7 @@ async function projectHealth(root, board) {
   const records = await listRecords(root);
   const total = records.length;
   const fromTask = records.filter((record) => record.fromTask).length;
-  const linkable = records.filter((record) => /T-\d+/.test(record.text ?? '')).length;
+  const linkable = records.filter((record) => /T-(?:\d+|[0-9a-f]{8})/.test(record.text ?? '')).length;
   return {
     board: {
       bytes: board?.bytes ?? 0,
@@ -1399,8 +1432,8 @@ export async function addTask(
     }
   }
   const milestones = await milestonesFromRoadmap(root);
-  const taskId = id ? String(id).trim() : nextTaskId(tasks);
-  if (!/^T-\d+$/.test(taskId)) throw new UsageError(`task id '${taskId}' does not look like T-001`);
+  const taskId = id ? String(id).trim() : nextTaskId(tasks, state.taskIdMode === 'hash' ? 'hash' : 'seq');
+  if (!isTaskId(taskId)) throw new UsageError(`task id '${taskId}' does not look like T-001 or T-<8 hex>`);
   if (tasks.some((task) => task.id === taskId)) {
     throw new RefusedError('TASK_ID_DUPLICATE', `task ${taskId} is already on the board`, { task: taskId });
   }

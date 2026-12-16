@@ -12,7 +12,7 @@ import { loadState, saveState, appendAudit } from './store.mjs';
 import { getProfile } from './profiles.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
 import { nowIso, parseActor, readText, listDirStrict } from './util.mjs';
-import { identityMetadata } from './identity.mjs';
+import { identityForSigning, loadSigningKey, withProof } from './signing.mjs';
 
 export const GATE_DEPENDENCIES = {
   G0: ['PROJECT'],
@@ -475,7 +475,8 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
     );
   }
 
-  const identity = identityMetadata(actor);
+  const signingKey = await loadSigningKey();
+  const identity = identityForSigning(actor, signingKey);
   if (gateId === 'G5') {
     const producers = new Set(
       (await listEvidence(root, taskId))
@@ -483,7 +484,7 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
         .map((item) => item.producedBy)
         .filter(Boolean)
     );
-    state.taskGates[taskId] = {
+    state.taskGates[taskId] = withProof({
       id: 'G5',
       taskId,
       status: 'passed',
@@ -492,9 +493,9 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
       note,
       identity,
       independent: !producers.has(actor.raw)
-    };
+    }, signingKey);
   } else {
-    state.gates[gateId] = {
+    state.gates[gateId] = withProof({
       ...state.gates[gateId],
       status: 'passed',
       approvedBy: actor.raw,
@@ -504,7 +505,7 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
       waiver: null,
       identity,
       digest: await gateDigest(root, gateId)
-    };
+    }, signingKey);
   }
   appendAudit(state, `gate.${gateId}.passed`, actor, { note, taskId });
   await saveState(root, state);
@@ -539,7 +540,8 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null, until
       profile: state.project.profile
     });
   }
-  const identity = identityMetadata(actor);
+  const signingKey = await loadSigningKey();
+  const identity = identityForSigning(actor, signingKey);
   const waiver = {
     check: cleanCheck,
     until: cleanUntil,
@@ -552,7 +554,7 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null, until
   };
   if (gateId === 'G5') {
     if (!taskId) throw new UsageError('G5 is a per-task gate; pass --task <T-NNN>');
-    state.taskGates[taskId] = {
+    state.taskGates[taskId] = withProof({
       id: 'G5',
       taskId,
       status: 'waived',
@@ -561,9 +563,9 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null, until
       reason,
       identity,
       waiver
-    };
+    }, signingKey);
   } else {
-    state.gates[gateId] = {
+    state.gates[gateId] = withProof({
       ...state.gates[gateId],
       status: 'waived',
       approvedBy: actor.raw,
@@ -571,7 +573,7 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null, until
       reason,
       identity,
       waiver
-    };
+    }, signingKey);
   }
   appendAudit(state, `gate.${gateId}.waived`, actor, {
     reason,

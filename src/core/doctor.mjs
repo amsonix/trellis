@@ -11,6 +11,7 @@ import { parseTasks } from './tasks.mjs';
 import { readEvidenceEvents } from './evidence.mjs';
 import { makeCheck, summarize } from './checks.mjs';
 import { isWritable, readText, sha256, statIfExists } from './util.mjs';
+import { listTrustedKeys, signatureSummary } from './signing.mjs';
 
 export async function doctor(root) {
   const checks = [];
@@ -76,6 +77,26 @@ export async function doctor(root) {
     }
   } catch (error) {
     add('LOCK_UNREADABLE', 'fail', error.message);
+  }
+
+  if (state) {
+    try {
+      const sig = signatureSummary(state, await listTrustedKeys(root));
+      if (sig.invalid.length > 0) {
+        add('SIGNATURE_INVALID', 'fail', `signed gate record(s) failed verification: ${sig.invalid.join(', ')}`, {
+          gates: sig.invalid
+        });
+      } else if (sig.untrusted.length > 0) {
+        add('SIGNATURE_UNTRUSTED', 'warn', `signed gate record(s) use an untrusted key: ${sig.untrusted.join(', ')}`, {
+          gates: sig.untrusted
+        });
+      } else if (sig.verified > 0) {
+        add('SIGNATURE_OK', 'pass', `${sig.verified} signed gate record(s) verified`);
+      }
+    } catch (error) {
+      if (error.code !== 'TRUST_CORRUPT') throw error;
+      add('TRUST_CORRUPT', 'fail', `trust keys cannot be read: ${error.message}`);
+    }
   }
 
   if (await isWritable(root)) add('WRITABLE_OK', 'pass', 'project directory is writable');

@@ -336,7 +336,7 @@ stales G2.
 ## Commands
 
 ```text
-trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--empty-tasks] [--agents-md]
+trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--empty-tasks] [--agents-md] [--task-id-mode seq|hash]
 trellis status [dir] [--panel] [--json]
 trellis check [dir] [--stage <stage>] [--json]
 trellis next [dir] [--role <role>] [--limit <n>] [--json]
@@ -396,6 +396,8 @@ trellis lease reap --older-than <hours> --by human:<name> [--observe]
 trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] --by <role>:<name>
 trellis integration list [dir] [--open] [--target <ref>] [--json]
 trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned]
+trellis trust add --role <role> --key <public-key.pem> --by human:<name>
+trellis trust list [dir] [--json]
 trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
 trellis reindex [dir] [--json]
 trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--json]
@@ -413,6 +415,19 @@ checks, blocked tasks, tasks marked done without passing evidence, and leases
 older than 24 hours. `metrics` summarises the audit log: gate approvals per 100
 added task rows, waiver ratio, stale gates, digest refreshes and G5 review
 coverage.
+
+Task IDs are sequential `T-001` by default. `trellis init --task-id-mode hash`
+stores `state.taskIdMode = "hash"` and allocates `T-<8 lowercase hex>` IDs (for
+example `T-1a2b3c4d`) for new tasks so two copied boards cannot allocate the same
+ID; older sequential IDs remain readable and accepted by every command.
+
+Approvals and waivers can be signed with an Ed25519 key. Set
+`TRELLIS_SIGNING_KEY` to the private key PEM (or a path to it); the gate record
+gets a `proof` and `identity.mode = "signed"`. A human registers trusted public
+keys with `trellis trust add --role <role> --key <public-key.pem> --by
+human:<name>` (`.trellis/trust.json`); `check` and `doctor` report
+`SIGNATURE_OK`, `SIGNATURE_UNTRUSTED`, `SIGNATURE_INVALID` or `TRUST_CORRUPT`
+instead of silently trusting them. Unsigned approvals keep the asserted model.
 
 New requirements and bug reports go in through `trellis task add`: it validates
 the milestone, role, acceptance, verification and write scope (relative paths

@@ -206,7 +206,12 @@ Special checks:
 
 Rules:
 
-1. `ID` is unique and should look like `T-001`.
+1. `ID` is unique. The default sequential mode uses `T-001`; a project
+   initialized with `trellis init --task-id-mode hash` allocates
+   `T-<8 lowercase hex>` instead (for example `T-1a2b3c4d`). Both forms are
+   accepted on existing rows and by every command; hash mode is meant to avoid
+   merge collisions between copied boards. `state.taskIdMode` records the
+   mode (`seq` default, `hash`).
 2. `Milestone` must match a `## M...` section in `ROADMAP.md`.
 3. `Role` is one of `human`, `coordinator`, `architect`, `executor`, `reviewer`,
    `verifier`, `operator`.
@@ -415,6 +420,27 @@ It does **not** yet enforce file-level writes on disk. The guard is a
 commit-time check; a writer can still edit a file by hand. That is a known
 boundary, not a claim of sandboxing.
 
+### Signed approvals and waivers
+
+Set `TRELLIS_SIGNING_KEY` to an Ed25519 private key (PEM text or a path to a
+PEM file) to sign every gate approval and waiver. The record gains `proof:
+{alg: 'ed25519', keyId, value}` and `identity.mode` is `signed`; without the
+variable it remains `asserted` and unsigned. Trusted public keys live in
+`.trellis/trust.json` and are added by a human:
+
+```text
+trellis trust add --role <role> --key <public-key.pem> --by human:<name>
+trellis trust list [dir] [--json]
+```
+
+`check` and `doctor` verify the `proof` against a key trusted for the approval's
+role: `SIGNATURE_OK` (pass), `SIGNATURE_UNTRUSTED` (warn; signature present,
+key not trusted), `SIGNATURE_INVALID` (fail; tampered or wrong key) and
+`TRUST_CORRUPT` (fail; unreadable trust store). Unsigned approvals remain valid
+under the asserted model. Only a human may trust a key; the key registry does
+not by itself authenticate an actor unless the private key is held separately
+from the agent.
+
 ## 10. Commands and exit codes
 
 The CLI is the reference integration surface. The JSON envelope is:
@@ -598,6 +624,8 @@ Implemented through `0.2.x`:
 - `status`, `check`, `next`, `brief`, `report`, `compact`, `reindex`, `doctor`,
   `help`, an A2A export, JSON envelope and exit codes;
 - a per-project write lock and atomic JSON writes;
+- optional hash task IDs (`--task-id-mode hash`) and Ed25519-signed approvals;
+- `trust add/list` with `.trellis/trust.json` and signature checks in `check`/`doctor`;
 - change-level loop (`changes.jsonl`), numbered acceptance criteria and
   evidence verification levels, waiver objects with expiry, canonical board
   root refusal for copied worktree boards, board compaction (`compact --board`),

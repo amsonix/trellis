@@ -25,6 +25,8 @@ export const HINTS = {
   INTEGRATION_ROLE: 'only a human, coordinator, operator or verifier may close an integration; `trellis integration list` shows it',
   INTEGRATIONS_CORRUPT: 'inspect `.trellis/integrations.jsonl`, restore it from Git, then run `trellis integration list`',
   RECORD_TASK_UNKNOWN: 'the record names a task that does not exist; check `trellis task list`',
+  TRUST_ROLE: 'only a human may trust a signing key; run `trellis trust list` to see trusted keys',
+  TRUST_CORRUPT: 'inspect `.trellis/trust.json`, restore it, then run `trellis trust list`',
   BOARD_NOT_CANONICAL: 'the board belongs to the main checkout; move there or link .trellis: `trellis status --dir <main>` leaves this worktree with a second ledger',
   TASK_UNKNOWN: 'run `trellis task list` to see the ids on this board',
   TASK_TRANSITION: 'run `trellis task show <T-NNN>` to see the current state',

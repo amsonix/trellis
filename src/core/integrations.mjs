@@ -8,6 +8,7 @@ import path from 'node:path';
 import { STATE_DIR } from './constants.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
 import { appendText, ensureDir, exists, nowIso, parseActor, readText } from './util.mjs';
+import { isTaskId } from './tasks.mjs';
 
 const INTEGRATIONS_FILE = `${STATE_DIR}/integrations.jsonl`;
 const OUTCOMES = ['merged', 'abandoned'];
@@ -71,7 +72,7 @@ export async function openIntegration(root, { target, by, taskId = null, commit 
   if (/[|\n\r]/.test(cleanTarget)) throw new UsageError('--target must not contain "|" or a newline');
   if (cleanTarget.length > 200) throw new UsageError('--target is too long (max 200)');
   const cleanTask = taskId === null || taskId === undefined || String(taskId).trim() === '' ? null : String(taskId).trim();
-  if (cleanTask && !/^T-\d+$/.test(cleanTask)) throw new UsageError(`--task '${cleanTask}' does not look like T-001`);
+  if (cleanTask && !isTaskId(cleanTask)) throw new UsageError(`--task '${cleanTask}' does not look like T-001 or T-<8 hex>`);
   const cleanCommit = commit === null || commit === undefined || String(commit).trim() === '' ? null : String(commit).trim();
   if (cleanCommit && !/^[0-9a-f]{7,40}$/i.test(cleanCommit)) throw new UsageError('--commit must be a commit id (7-40 hex characters)');
   const cleanNote = note === null || note === undefined ? null : String(note);

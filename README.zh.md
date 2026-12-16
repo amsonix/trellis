@@ -116,7 +116,7 @@ agent 运行时如何操作本项目的 skill（见 [Agent skill](#agent-skill)�
 | `cli` | 命令行工具 | 核心五项加 `RESEARCH`；`OPERATIONS` 可选 |
 | `solo` | 单人 agent 项目（活跃 gate：G0、G3、G6、G7） | `PROJECT`、`ROADMAP`、`TASKS`、`VERIFICATION`；架构/调研可选 |
 
-`--name` 也是可选的，默认取项目目录名。
+`--name` 也是可选的，默认取项目目录名。`--task-id-mode hash` 让新任务使用 `T-<8位小写十六进制>`（默认 `seq` 仍用 `T-001`）。审批/waiver 可用 `TRELLIS_SIGNING_KEY` 的 Ed25519 私钥签名，人类用 `trellis trust add --role <role> --key <公钥.pem> --by human:<name>` 登记受信公钥，`check`/`doctor` 报告 `SIGNATURE_OK`、`SIGNATURE_UNTRUSTED`、`SIGNATURE_INVALID` 或 `TRUST_CORRUPT`。
 
 ---
 
@@ -251,7 +251,7 @@ gate 只能由 **人类豁免（waive）**，且必须给出理由，豁免会�
 ## 命令
 
 ```text
-trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--agents-md]
+trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--agents-md] [--task-id-mode seq|hash]
 trellis status [dir] [--json]
 trellis check [dir] [--stage <stage>] [--json]
 trellis next [dir] [--role <role>] [--limit <n>] [--json]

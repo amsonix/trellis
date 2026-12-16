@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-16
+
+### Added
+
+- **Optional hash task IDs**: `trellis init --task-id-mode hash` stores
+  `state.taskIdMode = "hash"` and allocates `T-<8 hex>` IDs (e.g.
+  `T-1a2b3c4d`) rather than sequential `T-NNN`; both forms are accepted by
+  every command. Default remains sequential for compatibility.
+- **Signed approvals and waivers**: when `TRELLIS_SIGNING_KEY` names an Ed25519
+  private key (PEM text or path), gate records carry an Ed25519 `proof` and
+  `identity.mode = "signed"`. Humans register trusted public keys in
+  `.trellis/trust.json` with `trellis trust add --role <role> --key <pem> --by
+  human:<name>`; `trellis trust list` shows them. `check`/`doctor` verify
+  signatures: `SIGNATURE_OK` pass, `SIGNATURE_UNTRUSTED` warn,
+  `SIGNATURE_INVALID` fail, `TRUST_CORRUPT` fail.
+- 473 `node:test` cases.
+
 ## [0.9.99] - 2026-12-16
 
 ### Changed
@@ -1711,3 +1728,4 @@ All notable changes to this project are recorded here. The format follows
 [0.9.97]: https://github.com/amsonix/trellis/releases/tag/v0.9.97
 [0.9.98]: https://github.com/amsonix/trellis/releases/tag/v0.9.98
 [0.9.99]: https://github.com/amsonix/trellis/releases/tag/v0.9.99
+[0.10.0]: https://github.com/amsonix/trellis/releases/tag/v0.10.0

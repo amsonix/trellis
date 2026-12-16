@@ -2,6 +2,7 @@ import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError, ProtocolError } from './errors.mjs';
 import { appendDurable, ensureDir, exists, fileSha256, nowIso, parseActor, readText, syncDirectory, syncFile, writeText } from './util.mjs';
+import { isTaskId } from './tasks.mjs';
 
 const REPORTS_DIR = `${META_DIR}/reports`;
 const REPORT_INDEX = `${META_DIR}/reports/index.jsonl`;
@@ -59,7 +60,7 @@ function nextId(reports) {
 }
 
 export async function saveTaskReport(root, { taskId, text = null, sourcePath = null, actor, title = null, supersedes = null }) {
-  if (!taskId || !/^T-\d+$/.test(taskId)) throw new UsageError('task report needs a task id like T-001');
+  if (!taskId || !isTaskId(taskId)) throw new UsageError('task report needs a task id like T-001 or T-<8 hex>');
   if ((!text || String(text).trim() === '') && !sourcePath) {
     throw new UsageError('task report needs --text or --file');
   }

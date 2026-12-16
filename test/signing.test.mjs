@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { initProject, runChecks } from '../src/core/project.mjs';
+import { approveGate, waiveGate } from '../src/core/gates.mjs';
+import { loadState, saveState } from '../src/core/store.mjs';
+import { doctor } from '../src/core/doctor.mjs';
+import { addTrustedKey } from '../src/core/signing.mjs';
+import { verifyTaskEvidence } from '../src/core/evidence.mjs';
+import { runCli } from './cli-inproc.mjs';
+
+async function keys(root) {
+  const pair = crypto.generateKeyPairSync('ed25519');
+  const privatePath = path.join(root, 'signing.pem');
+  const publicPath = path.join(root, 'signing.pub.pem');
+  await writeFile(privatePath, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+  await writeFile(publicPath, pair.publicKey.export({ type: 'spki', format: 'pem' }));
+  return { privatePath, publicPath };
+}
+
+async function withSigningKey(value, fn) {
+  const previous = process.env.TRELLIS_SIGNING_KEY;
+  process.env.TRELLIS_SIGNING_KEY = value;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env.TRELLIS_SIGNING_KEY;
+    else process.env.TRELLIS_SIGNING_KEY = previous;
+  }
+}
+
+test('a signed approval verifies after a human trusts the key and fails after tampering', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-sign-'));
+  const keyDir = await mkdtemp(path.join(os.tmpdir(), 'pp-keys-'));
+  try {
+    await initProject({ dir, name: 'signing', profile: 'generic' });
+    const { privatePath, publicPath } = await keys(keyDir);
+    await withSigningKey(privatePath, () => approveGate(dir, 'G0', { by: 'human:alice' }));
+
+    let state = await loadState(dir);
+    assert.equal(state.gates.G0.identity.mode, 'signed');
+    assert.equal(state.gates.G0.proof.alg, 'ed25519');
+    assert.match(state.gates.G0.proof.keyId, /^[0-9a-f]{16}$/);
+
+    let checks = await runChecks(dir);
+    assert.ok(checks.checks.some((check) => check.code === 'SIGNATURE_UNTRUSTED' && check.severity === 'warn'));
+
+    let result = await runCli(['trust', 'add', '--role', 'human', '--key', publicPath, '--by', 'human:alice', '--dir', dir]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /trusted for human/);
+    result = await runCli(['trust', 'list', '--dir', dir]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /human/);
+    assert.match(result.stdout, /human:alice/);
+
+    checks = await runChecks(dir);
+    assert.ok(checks.checks.some((check) => check.code === 'SIGNATURE_OK' && check.severity === 'pass'));
+    assert.equal(checks.checks.some((check) => check.code === 'SIGNATURE_UNTRUSTED'), false);
+    assert.ok((await doctor(dir)).checks.some((check) => check.code === 'SIGNATURE_OK'));
+
+    state = await loadState(dir);
+    state.gates.G0.note = 'tampered';
+    await saveState(dir, state);
+    checks = await runChecks(dir);
+    const invalid = checks.checks.find((check) => check.code === 'SIGNATURE_INVALID');
+    assert.ok(invalid, 'tampering invalidates the signature');
+    assert.equal(invalid.severity, 'fail');
+    assert.equal(checks.exitCode, 3);
+    assert.ok((await doctor(dir)).checks.some((check) => check.code === 'SIGNATURE_INVALID' && check.severity === 'fail'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(keyDir, { recursive: true, force: true });
+  }
+});
+
+test('a signed waiver carries the proof too', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-sign-'));
+  const keyDir = await mkdtemp(path.join(os.tmpdir(), 'pp-keys-'));
+  try {
+    await initProject({ dir, name: 'signing', profile: 'generic' });
+    const { privatePath, publicPath } = await keys(keyDir);
+    await withSigningKey(privatePath, () => waiveGate(dir, 'G1', {
+      by: 'human:alice', reason: 'not needed', until: new Date(Date.now() + 86400000).toISOString()
+    }));
+    const state = await loadState(dir);
+    assert.equal(state.gates.G1.identity.mode, 'signed');
+    assert.equal(state.gates.G1.proof.alg, 'ed25519');
+    await addTrustedKey(dir, { role: 'human', keyPath: publicPath, by: 'human:alice' });
+    const checks = await runChecks(dir);
+    assert.ok(checks.checks.some((check) => check.code === 'SIGNATURE_OK'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(keyDir, { recursive: true, force: true });
+  }
+});
+
+test('trust add is human-only, rejects bad keys, and a corrupt trust file fails check', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-sign-'));
+  const keyDir = await mkdtemp(path.join(os.tmpdir(), 'pp-keys-'));
+  try {
+    await initProject({ dir, name: 'signing', profile: 'generic' });
+    const { publicPath } = await keys(keyDir);
+    await assert.rejects(
+      () => addTrustedKey(dir, { role: 'human', keyPath: publicPath, by: 'executor:w1' }),
+      (error) => error.code === 'TRUST_ROLE'
+    );
+    const bad = path.join(keyDir, 'bad.pem');
+    await writeFile(bad, 'not a key\n');
+    await assert.rejects(
+      () => addTrustedKey(dir, { role: 'human', keyPath: bad, by: 'human:alice' }),
+      (error) => error.code === 'USAGE'
+    );
+    await writeFile(path.join(dir, '.trellis/trust.json'), '{not json');
+    const checks = await runChecks(dir);
+    assert.ok(checks.checks.some((check) => check.code === 'TRUST_CORRUPT' && check.severity === 'fail'));
+    assert.equal(checks.exitCode, 3);
+    assert.ok((await doctor(dir)).checks.some((check) => check.code === 'TRUST_CORRUPT' && check.severity === 'fail'));
+    let result = await runCli(['trust', 'add', '--role', 'human', '--key', publicPath, '--by', 'human:alice', '--dir', dir]);
+    assert.equal(result.code, 3);
+    assert.match(result.stderr, /TRUST_CORRUPT/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(keyDir, { recursive: true, force: true });
+  }
+});
+
+test('the signing key env must be an Ed25519 private key', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-sign-'));
+  const keyDir = await mkdtemp(path.join(os.tmpdir(), 'pp-keys-'));
+  try {
+    await initProject({ dir, name: 'signing', profile: 'generic' });
+    const { publicPath } = await keys(keyDir);
+    await withSigningKey(publicPath, async () => {
+      await assert.rejects(
+        () => approveGate(dir, 'G0', { by: 'human:alice' }),
+        (error) => error.code === 'USAGE'
+      );
+    });
+    const state = await loadState(dir);
+    assert.equal(state.gates.G0.identity, undefined, 'a failed signing key does not write an approval');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(keyDir, { recursive: true, force: true });
+  }
+});

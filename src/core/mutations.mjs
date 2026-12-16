@@ -29,6 +29,7 @@ import { acquireLease as acquireLeaseUnlocked, heartbeatLease as heartbeatLeaseU
 import { compact as compactUnlocked } from './compact.mjs';
 import { addChange as addChangeUnlocked, archiveChange as archiveChangeUnlocked } from './changes.mjs';
 import { openIntegration as openIntegrationUnlocked, closeIntegration as closeIntegrationUnlocked } from './integrations.mjs';
+import { addTrustedKey as addTrustedKeyUnlocked } from './signing.mjs';
 
 const locked = (fn) => (root, ...args) => withLock(root, () => fn(root, ...args));
 
@@ -58,3 +59,4 @@ export const addChange = locked(addChangeUnlocked);
 export const archiveChange = locked(archiveChangeUnlocked);
 export const openIntegration = locked(openIntegrationUnlocked);
 export const closeIntegration = locked(closeIntegrationUnlocked);
+export const addTrustedKey = locked(addTrustedKeyUnlocked);

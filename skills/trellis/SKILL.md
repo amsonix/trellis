@@ -306,6 +306,7 @@ trellis reindex [dir] [--json]
 trellis compact [dir] [--dry-run] [--board] [--json]
 trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]
 trellis profile list [--json]
+trellis trust list [dir] --json
 trellis skill sync [--force] [--agents-md]
 trellis doctor [dir] [--json]
 trellis help [command] [subcommand]

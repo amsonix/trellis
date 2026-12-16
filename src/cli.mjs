@@ -13,6 +13,7 @@ import { loadState, saveState, appendAudit } from './core/store.mjs';
 import { renderStatusPanel } from './core/text.mjs';
 import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
 import { listChanges, getChange } from './core/changes.mjs';
+import { listTrustedKeys } from './core/signing.mjs';
 import { listIntegrations } from './core/integrations.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
 import { searchProject } from './core/search.mjs';
@@ -37,6 +38,7 @@ import {
   archiveChange,
   openIntegration,
   closeIntegration,
+  addTrustedKey,
   askTask,
   answerTask,
   claimTask,
@@ -138,10 +140,12 @@ const VALUE_OPTIONS = new Set([
   'spec',
   'until',
   'check',
+  'task-id-mode',
   'verification-level',
   'command',
   'exit-code',
   'target',
+  'key',
   'outcome',
   'commit'
 ]);
@@ -191,6 +195,7 @@ const SUBCOMMANDS = {
   change: ['list', 'show', 'add', 'archive'],
   lease: ['status', 'release', 'heartbeat', 'reap'],
   integration: ['open', 'list', 'close'],
+  trust: ['add', 'list'],
   milestone: ['list', 'status', 'close', 'reopen'],
   adr: ['new', 'list', 'status', 'accept', 'reject', 'supersede', 'set-status'],
   doc: ['list', 'show', 'check', 'scaffold'],
@@ -252,7 +257,7 @@ function parseArgv(argv) {
 
   const command = positionals.shift() ?? null;
   let subcommand = null;
-  if (['task', 'evidence', 'lease', 'integration', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'change', 'skill', 'board', 'a2a'].includes(command)) {
+  if (['task', 'evidence', 'lease', 'integration', 'trust', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'change', 'skill', 'board', 'a2a'].includes(command)) {
     subcommand = positionals.shift() ?? null;
   }
   validateFlags(command, subcommand, options);
@@ -267,7 +272,7 @@ function dirOf(args, positionalIndex = 0) {
   // Every id shape the CLI accepts must be listed here, or the id is mistaken
   // for a directory and the command reports "unknown" instead of "wrong root".
   const looksLikeId =
-    typeof candidate === 'string' && /^(EV-[A-Za-z0-9-]+|T-\d+|Q-\d+|R-\d+|RP-\d+|C-\d+)$/.test(candidate);
+    typeof candidate === 'string' && /^(EV-[A-Za-z0-9-]+|T-(?:\d+|[0-9a-f]{8})|Q-\d+|R-\d+|RP-\d+|C-\d+)$/.test(candidate);
   return path.resolve(looksLikeId ? process.cwd() : candidate || process.cwd());
 }
 
@@ -337,6 +342,8 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] --by <role>:<name>
   trellis integration list [dir] [--open] [--target <ref>] [--json]
   trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned]
+  trellis trust add --role <role> --key <public-key.pem> --by human:<name>
+  trellis trust list [dir] [--json]
   trellis lease reap --older-than <hours> --by human:<name> [--observe] [--dir <dir>]
   trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
   trellis reindex [dir] [--json]
@@ -375,7 +382,7 @@ const HELP_DETAILS = {
 };
 
 const HELP = {
-  init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks] [--agents-md] (AGENTS.md pointer is created when absent; --agents-md also updates an existing one)'],
+  init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks] [--agents-md] [--task-id-mode seq|hash] (AGENTS.md pointer is created when absent; --agents-md also updates an existing one)'],
   status: ['Where the project is: stage, gates, task counts, attention.', 'trellis status [dir] [--panel] [--json]'],
   check: ['Run the structural checks, optionally for one stage.', 'trellis check [dir] [--stage <stage>] [--json]'],
   next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
@@ -444,6 +451,9 @@ const HELP = {
   'integration:open': ['Open an integration intent on a target branch/ref.', 'trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] [--note <text>] --by <role>:<name>'],
   'integration:list': ['List integration intents (optionally open ones or one target).', 'trellis integration list [dir] [--open] [--target <ref>] [--json]'],
   'integration:close': ['Close an integration intent with merged or abandoned.', 'trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned] [--commit <sha>]'],
+  trust: ['Trusted Ed25519 public keys for signed approvals and waivers.', 'trellis trust <' + subcommandsOf('trust') + '> ...'],
+  'trust:add': ['Trust an Ed25519 public key for one role (human only).', 'trellis trust add --role <role> --key <public-key.pem> --by human:<name>'],
+  'trust:list': ['List trusted public keys.', 'trellis trust list [dir] [--json]'],
   'lease:heartbeat': ['Refresh a held lease after work (holder only).', 'trellis lease heartbeat <T-NNN> --by <role>:<name>'],
   guard: ['Check a set of paths against the task scope and held leases.', 'trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe]'],
   reindex: ['Rebuild state.json from the artifacts.', 'trellis reindex [dir] [--json]'],
@@ -765,7 +775,12 @@ async function dispatch(args) {
 
   if (command === 'init') {
     const dir = path.resolve(args.positionals[0] || options.dir || process.cwd());
-    const data = await initProject({ dir, name: options.name, profile: options.profile || 'generic', emptyTasks: Boolean(options['empty-tasks']), agentsMd: options['agents-md'] ? true : 'auto' });
+    const data = await initProject({
+      dir, name: options.name, profile: options.profile || 'generic',
+      emptyTasks: Boolean(options['empty-tasks']),
+      agentsMd: options['agents-md'] ? true : 'auto',
+      taskIdMode: options['task-id-mode'] || 'seq'
+    });
     return { data, exitCode: 0, print: () => printInit(data) };
   }
 
@@ -1552,6 +1567,34 @@ async function dispatch(args) {
       };
     }
     throw new UsageError(`unknown lease subcommand '${subcommand}' (${subcommandsOf('lease')})`);
+  }
+
+  if (command === 'trust') {
+    const dir = dirOf(args);
+    if (subcommand === 'list') {
+      const keys = await listTrustedKeys(dir);
+      const data = keys.map(({ publicKey, ...rest }) => rest);
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          if (data.length === 0) console.log('no trusted keys');
+          for (const key of data) console.log(`${key.keyId}  ${key.role}  added by ${key.addedBy} at ${key.addedAt}`);
+        }
+      };
+    }
+    if (subcommand === 'add') {
+      if (!options.role) throw new UsageError('trust add needs --role <role>');
+      if (!options.key) throw new UsageError('trust add needs --key <public-key-file>');
+      if (!options.by) throw new UsageError('trust add needs --by human:<name>');
+      const data = await addTrustedKey(dir, { role: options.role, keyPath: options.key, by: options.by });
+      return {
+        data,
+        exitCode: 0,
+        print: () => console.log(`${data.keyId} trusted for ${data.role}${data.duplicate ? ' (already present)' : ''}`)
+      };
+    }
+    throw new UsageError(`unknown trust subcommand '${subcommand}' (${subcommandsOf('trust')})`);
   }
 
   if (command === 'integration') {

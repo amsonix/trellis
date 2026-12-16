@@ -31,6 +31,12 @@ This file maps the review's recommendations to shipped changes.
 | MCP budget | `TRELLIS_MCP_TOOLSET=core` = 13 read + 11 write vs 40 full | `test/mcp.test.mjs` |
 | Docs alignment | SPEC lock stale 20 s; profiles/gates table; board/lease/integration/record docs; AGENTS/SKILL updates; 464 tests | `npm test`, `npm run coverage`, `npm run health` |
 
+## 0.10.0 (next design step)
+
+- **Optional hash task IDs**: `init --task-id-mode hash` allocates `T-<8 hex>`; default `seq` remains `T-NNN`. `isTaskId` and all ID validators accept both.
+- **Signed approvals/waivers**: `TRELLIS_SIGNING_KEY` Ed25519 private key adds `proof` + `identity.mode = signed`; `trust add/list` manages `.trellis/trust.json`; `check`/`doctor` report `SIGNATURE_OK/UNTRUSTED/INVALID` and `TRUST_CORRUPT`.
+- 473 tests.
+
 ## Not done in this pass
 
 - ~~Adoption metric in `report`~~ — shipped in 0.9.98: `report.metrics` (gate approvals per 100 task rows, waiver ratio, stale gates, digest refreshes, G5 coverage; stale-lifetime not computed).

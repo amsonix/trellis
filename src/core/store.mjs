@@ -40,7 +40,8 @@ export function defaultState({ name, profile }) {
     taskGates: {},
     audit: [],
     auditFlushed: 0,
-    skill: null
+    skill: null,
+    taskIdMode: 'seq'
   };
 }
 

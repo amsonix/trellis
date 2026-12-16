@@ -2,7 +2,7 @@ import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError, ProtocolError } from './errors.mjs';
 import { exists, nowIso, parseActor, syncFile, syncDirectory, appendDurable, readText } from './util.mjs';
-import { parseTasks } from './tasks.mjs';
+import { parseTasks, isTaskId } from './tasks.mjs';
 
 const RECORDS_FILE = `${META_DIR}/records.jsonl`;
 
@@ -70,7 +70,8 @@ async function loadRecords(root) {
 // `fromTask`. Both are the same claim, so both count.
 function namesTask(record, taskId) {
   if (record.fromTask === taskId) return true;
-  return new RegExp(`(^|[^A-Za-z0-9-])${taskId}([^0-9]|$)`).test(record.text ?? '');
+  const escaped = String(taskId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^A-Za-z0-9-])${escaped}(?![A-Za-z0-9-])`).test(record.text ?? '');
 }
 
 export async function listRecords(root, { openOnly = false, kind = null, fromTask = null, status = null, severity = null, related = null } = {}) {
@@ -104,7 +105,7 @@ export async function addRecord(root, { kind, text, fromTask = null, severity = 
     throw new UsageError('record add needs --from <T-NNN> (or --global for a project-level record)');
   }
   if (cleanFrom) {
-    if (!/^T-\d+$/.test(cleanFrom)) throw new UsageError(`--from '${cleanFrom}' does not look like T-001`);
+    if (!isTaskId(cleanFrom)) throw new UsageError(`--from '${cleanFrom}' does not look like T-001 or T-<8 hex>`);
     const { tasks } = await parseTasks(root);
     if (!tasks.some((task) => task.id === cleanFrom)) {
       throw new RefusedError('RECORD_TASK_UNKNOWN', `task ${cleanFrom} is not on the task board`, {

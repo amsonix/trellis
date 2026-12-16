@@ -312,8 +312,8 @@ export function validateTasks(tasks, { milestones = [] } = {}) {
         }
       }
     }
-    if (!/^T-\d+$/.test(task.id)) {
-      add('TASK_ID_FORMAT', 'warn', `task id '${task.id}' does not look like T-001`, { task: task.id });
+    if (!isTaskId(task.id)) {
+      add('TASK_ID_FORMAT', 'warn', `task id '${task.id}' does not look like T-001 or T-<8 hex>`, { task: task.id });
     }
     if (!ROLES.includes(task.role)) {
       add('TASK_ROLE_INVALID', 'fail', `task ${task.id} has unknown role '${task.role}'`, { task: task.id });
@@ -456,7 +456,19 @@ export function readyTasks(tasks, role) {
     });
 }
 
-export function nextTaskId(tasks) {
+export function isTaskId(value) {
+  return /^T-(?:\d+|[0-9a-f]{8})$/.test(String(value ?? ''));
+}
+
+export function nextTaskId(tasks, mode = 'seq') {
+  if (mode === 'hash') {
+    const used = new Set(tasks.map((task) => task.id));
+    for (let attempt = 0; attempt < 1000; attempt += 1) {
+      const id = `T-${crypto.randomBytes(4).toString('hex')}`;
+      if (!used.has(id)) return id;
+    }
+    throw new Error('could not allocate a unique task id');
+  }
   const highest = tasks
     .map((task) => /^T-(\d+)$/.exec(task.id))
     .filter(Boolean)

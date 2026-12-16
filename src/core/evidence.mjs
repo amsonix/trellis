@@ -8,7 +8,7 @@ import { STATE_DIR } from './constants.mjs';
 import { currentAgent, currentSession } from './identity.mjs';
 import { gitInfo, headCommit } from './git.mjs';
 import { acceptanceCoverage, parseAcceptanceCriteria, parseProvesIds } from './acceptance.mjs';
-import { parseTasks, taskById } from './tasks.mjs';
+import { parseTasks, taskById, isTaskId } from './tasks.mjs';
 
 export const EVIDENCE_DIR = `${STATE_DIR}/evidence`;
 export const EVIDENCE_ARCHIVE_DIR = `${STATE_DIR}/evidence/archive`;
@@ -176,7 +176,7 @@ export async function listEvidence(root, taskId = null) {
 
 export async function addEvidence(root, { taskId, kind, uri, verdict, by, note = null, proves = null, supersedes = null, verificationLevel = 'asserted', command = null, exitCode = null }) {
   if (!taskId) throw new UsageError('evidence add needs --task <T-NNN>');
-  if (!/^T-\d+$/.test(taskId)) throw new UsageError(`task id '${taskId}' does not look like T-001`);
+  if (!isTaskId(taskId)) throw new UsageError(`task id '${taskId}' does not look like T-001 or T-<8 hex>`);
   if (!EVIDENCE_KINDS.includes(kind)) {
     throw new UsageError(`--kind must be one of: ${EVIDENCE_KINDS.join(', ')}`);
   }

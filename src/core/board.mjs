@@ -2,7 +2,7 @@ import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
 import { ensureDir, nowIso, parseMarkdownTable, readText, writeText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
-import { TASKS_FILE } from './tasks.mjs';
+import { TASKS_FILE, isTaskId } from './tasks.mjs';
 
 // Thresholds from the board-scaling research: a 1 MB board costs about 100 ms
 // of parsing per command, 8 MB about 1.2 s. They are warnings, not rules.
@@ -173,7 +173,7 @@ export async function compactBoard(root, { dryRun = false } = {}) {
     if (cells.length <= Math.max(idIndex, statusIndex)) continue;
     if (cells[statusIndex].trim().toLowerCase() !== 'done') continue;
     const taskId = cells[idIndex].trim();
-    if (!/^T-\d+$/.test(taskId)) continue;
+    if (!isTaskId(taskId)) continue;
     const pointer = `see ${archiveRel}/${taskId}.md`;
     const changed = compactColumns.filter((col) => {
       const value = (cells[col] ?? '').trim();
