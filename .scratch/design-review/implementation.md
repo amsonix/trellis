@@ -1,5 +1,7 @@
 # Design review — implementation status (P0–P2)
 
+> 0.12.1 之后的功能设计复评见 [design-review-2/report.md](../design-review-2/report.md)。
+
 Baseline review: `.scratch/design-review/report.md` (v0.9.95, design score 3.4/5).
 This file maps the review's recommendations to shipped changes.
 
@@ -52,8 +54,8 @@ This file maps the review's recommendations to shipped changes.
 ## Not done in this pass
 
 - ~~Adoption metric in `report`~~ — shipped in 0.9.98: `report.metrics` (gate approvals per 100 task rows, waiver ratio, stale gates, digest refreshes, G5 coverage; stale-lifetime not computed).
-- True external identity verification: approvals record `mode: asserted`; there is no signature/credential or CI attestation integration.
+- External identity is opt-in: Ed25519 approval/evidence signatures and `.trellis/trust.json` exist, but there is no required-proof policy, actor-bound key, revocation/rotation, or CI attestation integration; the default remains `asserted`.
 - Actual merge/landing execution: `integration` records intent only (as designed).
 - Real-agent behavior and cross-project measurement remain unmeasured.
-- Board compaction does not shrink `Title` (only prose/unknown columns); good enough for the measured `出处` column, but not every column.
+- Board compaction now truncates `Title` >120 characters and writes `.trellis/reports/board/index.jsonl` (0.12.0); the full title stays in the archive.
 - `mote`'s existing 4 copied worktree boards are not migrated/cleaned; new commands refuse them, but old copies remain until removed.
