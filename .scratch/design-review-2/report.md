@@ -99,4 +99,5 @@
 - 旧评估：[report.md](../design-review/report.md)
 - 实现映射：[implementation.md](../design-review/implementation.md)
 - 本次票据：[P0–P2 归因复核](issues/01-closure-audit.md)、[新机制风险复核](issues/02-new-mechanism-review.md)、[功能设计复评与下一轮建议](issues/03-design-rescore.md)
+- 试点执行方案：[pilot-plan.md](pilot-plan.md)
 - 本地只读抽查：mote @ 2026-12-16，主库 state schema 3、profile library、G4 waived，`TASKS.md` 4,607,943 B，`/private/tmp/t1466-wt` 自带 `.trellis`；未写入 mote。
