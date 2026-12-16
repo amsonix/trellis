@@ -37,6 +37,12 @@ This file maps the review's recommendations to shipped changes.
 - **Signed approvals/waivers**: `TRELLIS_SIGNING_KEY` Ed25519 private key adds `proof` + `identity.mode = signed`; `trust add/list` manages `.trellis/trust.json`; `check`/`doctor` report `SIGNATURE_OK/UNTRUSTED/INVALID` and `TRUST_CORRUPT`.
 - 473 tests.
 
+## 0.11.0
+
+- Waivers default to `TRELLIS_WAIVER_DEFAULT_DAYS` (30) with `defaulted: true`; `--permanent` is the explicit no-expiry choice.
+- Evidence records are Ed25519-signed when `TRELLIS_SIGNING_KEY` is set and verified by `check`/`doctor` alongside gate records.
+- 476 tests.
+
 ## Not done in this pass
 
 - ~~Adoption metric in `report`~~ — shipped in 0.9.98: `report.metrics` (gate approvals per 100 task rows, waiver ratio, stale gates, digest refreshes, G5 coverage; stale-lifetime not computed).

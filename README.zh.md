@@ -259,7 +259,7 @@ trellis brief [dir] [--role <role>] [--json]
 trellis report [dir] [--json]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
-trellis gate <G0..G7> --waive   --by human:<name> --reason <text> [--task <T-NNN>]
+trellis gate <G0..G7> --waive   --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date> | --permanent]
 
 trellis task list [dir] [--json]
 trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text> \

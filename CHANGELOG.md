@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-16
+
+### Added
+
+- **Evidence signatures**: when `TRELLIS_SIGNING_KEY` is set, `evidence add`
+  (including evidence recorded by `task finish`) attaches an Ed25519 `proof`;
+  `check` and `doctor` verify signed evidence together with signed gates
+  (`SIGNATURE_OK/UNTRUSTED/INVALID`).
+- **Waiver default expiry**: a gate waiver without `--until` now defaults to
+  `TRELLIS_WAIVER_DEFAULT_DAYS` (30) and records `defaulted: true`; `--permanent`
+  is the explicit no-expiry choice. `--until` and `--permanent` cannot be
+  combined.
+- 476 `node:test` cases.
+
 ## [0.10.0] - 2026-12-16
 
 ### Added
@@ -1729,3 +1743,4 @@ All notable changes to this project are recorded here. The format follows
 [0.9.98]: https://github.com/amsonix/trellis/releases/tag/v0.9.98
 [0.9.99]: https://github.com/amsonix/trellis/releases/tag/v0.9.99
 [0.10.0]: https://github.com/amsonix/trellis/releases/tag/v0.10.0
+[0.11.0]: https://github.com/amsonix/trellis/releases/tag/v0.11.0

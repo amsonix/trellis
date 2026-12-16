@@ -133,11 +133,13 @@ Rules:
     still covers the graph fields of non-change tasks, but a coordinator or
     human `task add` refreshes it (`gate.digest.refreshed`).
 11. A waiver is an object: the gate, an optional check code, the digest at
-    waiver time, the granting identity, a reason, and an optional `until`
-    date. Once `until` passes the gate stops being satisfied, `status` shows
-    `expired`, `check` reports `GATE_WAIVER_EXPIRED` (fail), later gates are
-    refused and the gate must be approved or waived again. Waivers without an
-    `until` do not expire.
+    waiver time, the granting identity, a reason, and an `until` date. A waiver
+    without `--until` defaults to `TRELLIS_WAIVER_DEFAULT_DAYS` (default 30)
+    from now and records `defaulted: true`; `--permanent` is the explicit
+    no-expiry choice (`permanent: true`). Once `until` passes the gate stops
+    being satisfied, `status` shows `expired`, `check` reports
+    `GATE_WAIVER_EXPIRED` (fail), later gates are refused and the gate must be
+    approved or waived again.
 
 ## 6. Artifacts
 
@@ -359,7 +361,8 @@ over (`task.taken_over`) without rewriting the status, and
   "proves": "A1,A2 (acceptance criterion ids when the task numbers them)",
   "verificationLevel": "asserted | machine | independent",
   "command": "optional re-runnable command for machine evidence",
-  "exitCode": 0
+  "exitCode": 0,
+  "proof": "optional Ed25519 signature when TRELLIS_SIGNING_KEY is set"
 }
 ```
 
@@ -420,12 +423,13 @@ It does **not** yet enforce file-level writes on disk. The guard is a
 commit-time check; a writer can still edit a file by hand. That is a known
 boundary, not a claim of sandboxing.
 
-### Signed approvals and waivers
+### Signed approvals, waivers and evidence
 
 Set `TRELLIS_SIGNING_KEY` to an Ed25519 private key (PEM text or a path to a
-PEM file) to sign every gate approval and waiver. The record gains `proof:
-{alg: 'ed25519', keyId, value}` and `identity.mode` is `signed`; without the
-variable it remains `asserted` and unsigned. Trusted public keys live in
+PEM file) to sign every gate approval, waiver and evidence record. A gate
+record gains `proof: {alg: 'ed25519', keyId, value}` and `identity.mode` is
+`signed`; evidence gains `proof`. Without the variable records remain
+`asserted` and unsigned. Trusted public keys live in
 `.trellis/trust.json` and are added by a human:
 
 ```text

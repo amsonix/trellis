@@ -344,7 +344,7 @@ trellis brief [dir] [--role <role>] [--json]
 trellis report [dir] [--json]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
-trellis gate <G0..G7> --waive   --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date>] [--check <CODE>]
+trellis gate <G0..G7> --waive   --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date> | --permanent] [--check <CODE>]
 
 trellis change list [dir] [--status open|archived] [--json]
 trellis change add --title <text> --scope <paths> --acceptance <text> [--spec <text>] --by <role>:<name>
@@ -421,13 +421,14 @@ stores `state.taskIdMode = "hash"` and allocates `T-<8 lowercase hex>` IDs (for
 example `T-1a2b3c4d`) for new tasks so two copied boards cannot allocate the same
 ID; older sequential IDs remain readable and accepted by every command.
 
-Approvals and waivers can be signed with an Ed25519 key. Set
-`TRELLIS_SIGNING_KEY` to the private key PEM (or a path to it); the gate record
-gets a `proof` and `identity.mode = "signed"`. A human registers trusted public
-keys with `trellis trust add --role <role> --key <public-key.pem> --by
-human:<name>` (`.trellis/trust.json`); `check` and `doctor` report
-`SIGNATURE_OK`, `SIGNATURE_UNTRUSTED`, `SIGNATURE_INVALID` or `TRUST_CORRUPT`
-instead of silently trusting them. Unsigned approvals keep the asserted model.
+Approvals, waivers and evidence records can be signed with an Ed25519 key. Set
+`TRELLIS_SIGNING_KEY` to the private key PEM (or a path to it); a gate record
+gets a `proof` and `identity.mode = "signed"`, and an evidence record gets a
+`proof`. A human registers trusted public keys with `trellis trust add --role
+<role> --key <public-key.pem> --by human:<name>` (`.trellis/trust.json`);
+`check` and `doctor` report `SIGNATURE_OK`, `SIGNATURE_UNTRUSTED`,
+`SIGNATURE_INVALID` or `TRUST_CORRUPT` instead of silently trusting them.
+Unsigned approvals and evidence keep the asserted model.
 
 New requirements and bug reports go in through `trellis task add`: it validates
 the milestone, role, acceptance, verification and write scope (relative paths
@@ -475,6 +476,11 @@ Lease liveness: `lease heartbeat` refreshes the holder's heartbeat; `lease reap`
 measures age from it and `--observe` reports would-be reaps without changing a
 lease. `integration open/list/close` records who is landing on a branch; one
 open intent per target, and closing requires a human/coordinator/operator/verifier.
+
+A waiver without `--until` defaults to 30 days (`TRELLIS_WAIVER_DEFAULT_DAYS`
+overrides; set `0` for no default expiry). `--permanent` is the explicit
+no-expiry choice and is recorded on the waiver; `--until` and `--permanent`
+cannot be combined.
 
 New records must link a task (`--from T-NNN`); a project-level record is
 explicit with `--global`. `compact --board` keeps every task row and graph field

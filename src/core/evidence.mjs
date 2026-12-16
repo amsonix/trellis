@@ -9,6 +9,7 @@ import { currentAgent, currentSession } from './identity.mjs';
 import { gitInfo, headCommit } from './git.mjs';
 import { acceptanceCoverage, parseAcceptanceCriteria, parseProvesIds } from './acceptance.mjs';
 import { parseTasks, taskById, isTaskId } from './tasks.mjs';
+import { loadSigningKey, withProof } from './signing.mjs';
 
 export const EVIDENCE_DIR = `${STATE_DIR}/evidence`;
 export const EVIDENCE_ARCHIVE_DIR = `${STATE_DIR}/evidence/archive`;
@@ -305,7 +306,9 @@ export async function addEvidence(root, { taskId, kind, uri, verdict, by, note =
     dirty: git.dirty,
     worktree: git.worktree
   };
-  await appendEvent(shardPath(root, taskId), record);
+  const signingKey = await loadSigningKey();
+  const sealed = withProof(record, signingKey);
+  await appendEvent(shardPath(root, taskId), sealed);
   for (const id of superseded) {
     await appendEvent(shardPath(root, taskId), {
       type: 'retract',
@@ -316,7 +319,7 @@ export async function addEvidence(root, { taskId, kind, uri, verdict, by, note =
       supersedes: record.id
     });
   }
-  const { type, ...rest } = record;
+  const { type, ...rest } = sealed;
   return { ...rest, superseded };
 }
 

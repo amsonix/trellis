@@ -336,7 +336,13 @@ export async function runChecks(root, stage = null, { changes = null } = {}) {
   const signatureStage = computeStage(state, parsed.tasks ?? []);
   try {
     const trustedKeys = await listTrustedKeys(root);
-    const sig = signatureSummary(state, trustedKeys);
+    let evidenceItems = [];
+    try {
+      evidenceItems = await listEvidence(root);
+    } catch {
+      // Evidence corruption is reported by the evidence checks; gates still verify.
+    }
+    const sig = signatureSummary(state, trustedKeys, evidenceItems);
     if (sig.invalid.length > 0) {
       checks.push(makeCheck(
         'SIGNATURE_INVALID',

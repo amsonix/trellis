@@ -8,7 +8,7 @@ import path from 'node:path';
 import { loadState } from './store.mjs';
 import { STATE_DIR } from './constants.mjs';
 import { parseTasks } from './tasks.mjs';
-import { readEvidenceEvents } from './evidence.mjs';
+import { listEvidence, readEvidenceEvents } from './evidence.mjs';
 import { makeCheck, summarize } from './checks.mjs';
 import { isWritable, readText, sha256, statIfExists } from './util.mjs';
 import { listTrustedKeys, signatureSummary } from './signing.mjs';
@@ -81,7 +81,13 @@ export async function doctor(root) {
 
   if (state) {
     try {
-      const sig = signatureSummary(state, await listTrustedKeys(root));
+      let evidenceItems = [];
+      try {
+        evidenceItems = await listEvidence(root);
+      } catch {
+        // EVIDENCE_BROKEN is already reported above; gate signatures still verify.
+      }
+      const sig = signatureSummary(state, await listTrustedKeys(root), evidenceItems);
       if (sig.invalid.length > 0) {
         add('SIGNATURE_INVALID', 'fail', `signed gate record(s) failed verification: ${sig.invalid.join(', ')}`, {
           gates: sig.invalid

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { initProject, runChecks } from '../src/core/project.mjs';
 import { approveGate, waiveGate } from '../src/core/gates.mjs';
+import { addTaskEvidence } from '../src/core/mutations.mjs';
 import { loadState, saveState } from '../src/core/store.mjs';
 import { doctor } from '../src/core/doctor.mjs';
 import { addTrustedKey } from '../src/core/signing.mjs';
@@ -144,5 +145,50 @@ test('the signing key env must be an Ed25519 private key', async () => {
   } finally {
     await rm(dir, { recursive: true, force: true });
     await rm(keyDir, { recursive: true, force: true });
+  }
+});
+
+test('signed evidence is verified by check and tampering fails', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-sign-'));
+  const keyDir = await mkdtemp(path.join(os.tmpdir(), 'pp-keys-'));
+  try {
+    await initProject({ dir, name: 'signing', profile: 'generic' });
+    const { privatePath, publicPath } = await keys(keyDir);
+    await addTrustedKey(dir, { role: 'executor', keyPath: publicPath, by: 'human:alice' });
+    await withSigningKey(privatePath, () => addTaskEvidence(dir, {
+      taskId: 'T-001', kind: 'test', uri: 'manual', verdict: 'pass', by: 'executor:w1'
+    }));
+    const evidenceFile = path.join(dir, '.trellis/evidence/T-001.jsonl');
+    const raw = await readFile(evidenceFile, 'utf8');
+    assert.match(raw, /"proof"/);
+    let checks = await runChecks(dir);
+    assert.ok(checks.checks.some((check) => check.code === 'SIGNATURE_OK' && check.severity === 'pass'));
+
+    const lines = raw.trimEnd().split('\n');
+    const event = JSON.parse(lines[0]);
+    event.verdict = 'fail';
+    lines[0] = JSON.stringify(event);
+    await writeFile(evidenceFile, `${lines.join('\n')}\n`);
+    checks = await runChecks(dir);
+    assert.ok(checks.checks.some((check) => check.code === 'SIGNATURE_INVALID' && check.severity === 'fail'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(keyDir, { recursive: true, force: true });
+  }
+});
+
+test('gate --waive --permanent is reachable from the CLI', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-sign-'));
+  try {
+    await initProject({ dir, name: 'signing', profile: 'generic' });
+    let result = await runCli(['gate', 'G0', '--approve', '--by', 'human:alice', '--dir', dir]);
+    assert.equal(result.code, 0, result.stderr);
+    result = await runCli(['gate', 'G1', '--waive', '--by', 'human:alice', '--reason', 'sole owner', '--permanent', '--dir', dir]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal((await loadState(dir)).gates.G1.waiver.permanent, true);
+    result = await runCli(['gate', 'G1', '--approve', '--by', 'architect:ann', '--permanent', '--dir', dir]);
+    assert.equal(result.code, 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

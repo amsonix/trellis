@@ -300,7 +300,7 @@ trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned
 trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
-trellis gate <G0..G7> --waive --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date>] [--check <CODE>]
+trellis gate <G0..G7> --waive --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date> | --permanent] [--check <CODE>]
 
 trellis reindex [dir] [--json]
 trellis compact [dir] [--dry-run] [--board] [--json]

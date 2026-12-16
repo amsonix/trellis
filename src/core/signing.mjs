@@ -29,7 +29,7 @@ function canonical(value) {
   if (value && typeof value === 'object') {
     const out = {};
     for (const key of Object.keys(value).sort()) {
-      if (key === 'proof') continue;
+      if (key === 'proof' || key === 'type' || key === 'retracted') continue;
       out[key] = canonical(value[key]);
     }
     return out;
@@ -168,13 +168,16 @@ function verifyRecordProof(record, trustedKeys) {
  * Summarise the signatures on approved/waived gates and per-task G5 gates.
  * `unsigned` counts those statuses without a proof.
  */
-export function signatureSummary(state, trustedKeys = []) {
+export function signatureSummary(state, trustedKeys = [], evidence = []) {
   const records = [];
   for (const [gateId, gate] of Object.entries(state.gates ?? {})) {
     if (['passed', 'waived'].includes(gate?.status)) records.push({ name: `gate ${gateId}`, record: gate });
   }
   for (const [taskId, gate] of Object.entries(state.taskGates ?? {})) {
     if (['passed', 'waived'].includes(gate?.status)) records.push({ name: `G5 ${taskId}`, record: gate });
+  }
+  for (const item of evidence) {
+    if (item?.proof) records.push({ name: `evidence ${item.id}`, record: item });
   }
   const summary = { signed: 0, verified: 0, invalid: [], untrusted: [], unsigned: 0 };
   for (const { name, record } of records) {

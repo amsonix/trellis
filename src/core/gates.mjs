@@ -512,7 +512,7 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
   return { gate: gateId, taskId, status: 'passed', approvedBy: actor.raw, checks };
 }
 
-export async function waiveGate(root, gateId, { by, reason, taskId = null, until = null, check = null }) {
+export async function waiveGate(root, gateId, { by, reason, taskId = null, until = null, check = null, permanent = false }) {
   const definition = GATE_DEFS[gateId];
   if (!definition) throw new UsageError(`unknown gate '${gateId}'`);
   const actor = parseActor(by);
@@ -521,11 +521,24 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null, until
   }
   if (!reason) throw new UsageError('a waiver needs --reason "<why>"');
   let cleanUntil = null;
-  if (until !== null && until !== undefined && String(until).trim() !== '') {
+  let defaulted = false;
+  const hasUntil = until !== null && until !== undefined && String(until).trim() !== '';
+  if (permanent && hasUntil) throw new UsageError('--until and --permanent cannot both be given');
+  if (hasUntil) {
     const parsed = Date.parse(String(until));
     if (!Number.isFinite(parsed)) throw new UsageError('--until must be an ISO date such as 2026-12-31');
     if (parsed <= Date.now()) throw new UsageError('--until must be in the future');
     cleanUntil = new Date(parsed).toISOString();
+  } else if (!permanent) {
+    const rawDefault = process.env.TRELLIS_WAIVER_DEFAULT_DAYS;
+    const defaultDays = rawDefault === undefined || rawDefault === '' ? 30 : Number.parseInt(rawDefault, 10);
+    if (!Number.isInteger(defaultDays) || defaultDays < 0) {
+      throw new UsageError('TRELLIS_WAIVER_DEFAULT_DAYS must be a non-negative integer');
+    }
+    if (defaultDays > 0) {
+      cleanUntil = new Date(Date.now() + defaultDays * 24 * 60 * 60 * 1000).toISOString();
+      defaulted = true;
+    }
   }
   let cleanCheck = null;
   if (check !== null && check !== undefined && String(check).trim() !== '') {
@@ -545,6 +558,8 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null, until
   const waiver = {
     check: cleanCheck,
     until: cleanUntil,
+    defaulted,
+    permanent: Boolean(permanent),
     grantedAt: nowIso(),
     grantedBy: actor.raw,
     reason,
@@ -582,5 +597,8 @@ export async function waiveGate(root, gateId, { by, reason, taskId = null, until
     check: cleanCheck
   });
   await saveState(root, state);
-  return { gate: gateId, taskId, status: 'waived', approvedBy: actor.raw, reason, until: cleanUntil, check: cleanCheck };
+  return {
+    gate: gateId, taskId, status: 'waived', approvedBy: actor.raw, reason,
+    until: cleanUntil, check: cleanCheck, permanent: Boolean(permanent)
+  };
 }

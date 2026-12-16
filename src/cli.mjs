@@ -150,7 +150,7 @@ const VALUE_OPTIONS = new Set([
   'commit'
 ]);
 
-const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'global', 'agents-md']);
+const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'global', 'agents-md', 'permanent']);
 
 // A flag is only accepted where it means something. Every other flag is a
 // usage error, so `task add --dry-run` cannot silently write a task.
@@ -160,7 +160,7 @@ const FLAG_SCOPES = {
   status: ['panel'],
   report: [],
   compact: ['dry-run', 'board'],
-  gate: ['approve', 'waive'],
+  gate: ['approve', 'waive', 'permanent'],
   guard: ['observe', 'staged'],
   scope: ['apply', 'force'],
   export: ['a2a'],
@@ -297,7 +297,7 @@ Usage:
   trellis brief [dir] [--role <role>] [--json]
   trellis report [dir] [--json]
   trellis gate <G0|G1|G2|G3|G4|G5|G6|G7> --approve|--waive --by <role>:<name>
-                              [--task <T-NNN>] [--note <text>|--reason <text>] [--until <ISO date>] [--check <CODE>] [--dir <dir>]
+                              [--task <T-NNN>] [--note <text>|--reason <text>] [--until <ISO date>|--permanent] [--check <CODE>] [--dir <dir>]
   trellis change <list|show|add|archive> ...   (a change is a unit of new work; its tasks are excluded from plan digests)
   trellis task list [dir] [--json]
   trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text>
@@ -388,7 +388,7 @@ const HELP = {
   next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
   brief: ['The gate brief: read set, write set, prohibitions, next commands.', 'trellis brief [dir] [--role <role>] [--json]'],
   report: ['Progress and gaps: gates, tasks, stale gates, questions, leases.', 'trellis report [dir] [--json]'],
-  gate: ['Approve or waive a gate.', 'trellis gate <G0..G7> (--approve|--waive) --by <role>:<name> [--task T-NNN] [--note <t>] [--reason <why>] [--until <ISO date>] [--check <CODE>]'],
+  gate: ['Approve or waive a gate.', 'trellis gate <G0..G7> (--approve|--waive) --by <role>:<name> [--task T-NNN] [--note <t>] [--reason <why>] [--until <ISO date> | --permanent] [--check <CODE>]'],
   doc: ['Inspect and scaffold the project documents.', 'trellis doc <list|show|check|scaffold> ...'],
   'doc:list': ['List the document artifacts, their paths and existence.', 'trellis doc list [dir] [--json]'],
   'doc:show': ['Print one document (or its path/metadata with --json).', 'trellis doc show <ID> [dir] [--json]'],
@@ -872,12 +872,14 @@ async function dispatch(args) {
     const dir = path.resolve(options.dir || args.positionals[1] || process.cwd());
     if (!options.approve && !options.waive) throw new UsageError('gate needs --approve or --waive');
     if (!options.by) throw new UsageError('gate needs --by <role>:<name>');
+    if (options.permanent && !options.waive) throw new UsageError('--permanent is only valid with --waive');
     let data;
     if (options.waive) {
       if (!options.reason) throw new UsageError('gate --waive needs --reason "<why>"');
       data = await waiveGate(dir, gateId, {
         by: options.by, reason: options.reason, taskId: options.task || null,
-        until: options.until || null, check: options.check || null
+        until: options.until || null, check: options.check || null,
+        permanent: Boolean(options.permanent)
       });
     } else {
       data = await approveGate(dir, gateId, { by: options.by, note: options.note || null, taskId: options.task || null });

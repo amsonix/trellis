@@ -99,3 +99,49 @@ test('waiver --until must be in the future', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('a waiver defaults to 30 days, honors the env default, and --permanent has no expiry', async () => {
+  const one = await mkdtemp(path.join(os.tmpdir(), 'pp-identity-'));
+  const two = await mkdtemp(path.join(os.tmpdir(), 'pp-identity-'));
+  const three = await mkdtemp(path.join(os.tmpdir(), 'pp-identity-'));
+  try {
+    for (const dir of [one, two, three]) {
+      await initProject({ dir, name: 'identity', profile: 'generic' });
+      await approveGate(dir, 'G0', { by: 'human:alice' });
+    }
+    const before = Date.now();
+    await waiveGate(one, 'G1', { by: 'human:alice', reason: 'temporary' });
+    let waiver = (await loadState(one)).gates.G1.waiver;
+    assert.equal(waiver.defaulted, true);
+    assert.equal(waiver.permanent, false);
+    const days = (Date.parse(waiver.until) - before) / 86_400_000;
+    assert.ok(days > 29.9 && days < 30.1, `expected ~30 days, got ${days}`);
+
+    const previous = process.env.TRELLIS_WAIVER_DEFAULT_DAYS;
+    process.env.TRELLIS_WAIVER_DEFAULT_DAYS = '7';
+    try {
+      await waiveGate(two, 'G1', { by: 'human:alice', reason: 'week' });
+    } finally {
+      if (previous === undefined) delete process.env.TRELLIS_WAIVER_DEFAULT_DAYS;
+      else process.env.TRELLIS_WAIVER_DEFAULT_DAYS = previous;
+    }
+    waiver = (await loadState(two)).gates.G1.waiver;
+    assert.equal(waiver.defaulted, true);
+    const weekDays = (Date.parse(waiver.until) - before) / 86_400_000;
+    assert.ok(weekDays > 6.9 && weekDays < 7.1, `expected ~7 days, got ${weekDays}`);
+
+    await waiveGate(three, 'G1', { by: 'human:alice', reason: 'forever', permanent: true });
+    waiver = (await loadState(three)).gates.G1.waiver;
+    assert.equal(waiver.defaulted, false);
+    assert.equal(waiver.permanent, true);
+    assert.equal(waiver.until, null);
+    await assert.rejects(
+      () => waiveGate(three, 'G2', { by: 'human:alice', reason: 'x', permanent: true, until: new Date(Date.now() + 60_000).toISOString() }),
+      (error) => error.code === 'USAGE'
+    );
+  } finally {
+    await rm(one, { recursive: true, force: true });
+    await rm(two, { recursive: true, force: true });
+    await rm(three, { recursive: true, force: true });
+  }
+});
