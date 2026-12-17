@@ -34,7 +34,7 @@
 | 核心状态机与不变量 | **低** | gate/task/evidence/lease/change 各有独立状态和验证；没有两套 gate 或两套 evidence 引擎 |
 | 记录与任务流接口 | **中** | `task ask/answer` 与 `record add/resolve` 操作同一记录；`task report --state done` 与 `task finish` 都能走向 done；`task derive` 与 `task add --parent/--follow-up-of` 重叠；`board strip` 与 `compact --board` 都是板列收缩路径 |
 | 读出视图 | **中** | `status`、`check`、`report`、`brief`、`next`、`doctor` 六者都投影检查/下一动作，字段和触发场景重叠；各有消费者，暂不建议合并，但应减少重复字段和入口 |
-| 方法与指令 | **高** | 5 companion skills 与 G0–G7 guides 大量复述；G2 domain modeling、G5 review/debug、G1 research 的执行规则在 guide 与 skill 各写一遍；主 SKILL 又保留账号规则摘要 |
+| 方法与指令 | **高** | 5 companion skills 与 G0–G7 guides 大量复述；G2 domain modeling、G5 review/debug、G1 research 的执行规则在 guide 与 skill 各写一遍；主 SKILL 又保留硬规则摘要 |
 | 安装/漂移维护 | **中高** | `state.skill` 同时维护 `references`（8）和 `companions`（5），doctor 有 `GUIDE_*` 与 `COMPANION_*` 两套码；本质上是同一问题“skill 包内文件是否匹配” |
 | 文档/入口 | **高** | 主 SKILL、8 guides、5 companions、templates、README、README.zh、SPEC、AGENTS 都重复“先读 guide”“方法落现有产物”“无自审批”等规则；改动一条规则需多处同步 |
 
@@ -52,7 +52,7 @@
    - 两个入口做相近的“从现有任务派生”，派生还有一套数量和深度规则。建议保留一个高层入口，另一个作为内部/兼容。
 
 4. **`board strip` vs `compact --board`**
-   - 都是处理板列：strip 删列，compact 把 done 行内容搬到追档并留指针。`strip` 更具有破坏性且不在主要流程里；建议标 expert/legacy 或从普通帮助里隐藏。
+   - 都是处理板列：strip 删列，compact 把 done 行内容搬到归档并留指针。`strip` 更具有破坏性且不在主要流程里；建议标 expert/legacy 或从普通帮助里隐藏。
 
 5. **5 companion skills 与 8 gate guides**
    - `trellis-research` 的执行段落与 `g1-research.md` 的 “Executing the loop” 重复；
@@ -82,7 +82,7 @@
 
 1. 标记 legacy：`task report --state done`、`task derive`、`board strip` 的文档路径标为 expert/legacy，给出 canonical 路径。
 2. 合并 skill 文件追踪为单一 manifest（兼容旧字段）。
-3. 为 `br ief/status/report/next/check` 定一个清晰分工；只裁掉重复字段/教程，不合并命令。
+3. 为 `brief/status/report/next/check` 定一个清晰分工；只裁掉重复字段/教程，不合并命令。
 4. 不让 README/SPEC/AGENTS/主 SKILL 重复罗列 5 个 companion 的完整表；改为指向一个注册表/的单一位置。
 
 ### P2：验证收益
