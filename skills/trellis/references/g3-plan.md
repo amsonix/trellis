@@ -43,6 +43,9 @@ contract, not a calendar.
 
 ## Vertical slices and blocking edges
 
+When a plan trade-off needs a person, use `trellis-inquiry` to run a human
+decision round rather than guessing.
+
 Create tracer-bullet tasks: each slice is a narrow, complete path through the
 layers, demoable or verifiable in one fresh context, not a horizontal layer
 ("build the API", then "build the UI"). Put prefactoring before the slice it

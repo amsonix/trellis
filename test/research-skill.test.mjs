@@ -17,9 +17,24 @@ test('init installs the trellis-research skill, tracks it, and doctor reports it
     assert.match(text, /RESEARCH\.md/);
     assert.match(text, /trellis guide G1/);
     const state = await loadState(dir);
-    assert.equal(state.skill.companions.length, 1);
-    assert.equal(state.skill.companions[0].path, '.agents/skills/trellis-research/SKILL.md');
-    assert.match(state.skill.companions[0].sha256, /^[0-9a-f]{64}$/);
+    assert.equal(state.skill.companions.length, 5);
+    assert.deepEqual(state.skill.companions.map((item) => item.path), [
+      '.agents/skills/trellis-research/SKILL.md',
+      '.agents/skills/trellis-inquiry/SKILL.md',
+      '.agents/skills/trellis-domain/SKILL.md',
+      '.agents/skills/trellis-review/SKILL.md',
+      '.agents/skills/trellis-debug/SKILL.md'
+    ]);
+    for (const companion of state.skill.companions) assert.match(companion.sha256, /^[0-9a-f]{64}$/);
+    for (const [name, marker] of [
+      ['trellis-inquiry', /PROJECT\.md/],
+      ['trellis-domain', /GLOSSARY\.md/],
+      ['trellis-review', /two axes/i],
+      ['trellis-debug', /red-capable/i]
+    ]) {
+      const file = path.join(dir, `.agents/skills/${name}/SKILL.md`);
+      assert.match(await readFile(file, 'utf8'), marker);
+    }
     const checks = (await doctor(dir)).checks;
     assert.ok(checks.some((check) => check.code === 'COMPANION_OK' && check.severity === 'pass'));
     const again = await syncSkill(dir);
@@ -65,7 +80,7 @@ test('projects with old skill metadata get COMPANION_UNTRACKED until synced', as
     assert.ok(checks.some((check) => check.code === 'COMPANION_UNTRACKED' && check.severity === 'warn'));
     await syncSkill(dir, { force: true });
     const repaired = await loadState(dir);
-    assert.equal(repaired.skill.companions.length, 1);
+    assert.equal(repaired.skill.companions.length, 5);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

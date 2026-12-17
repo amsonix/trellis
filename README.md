@@ -115,8 +115,8 @@ is `generic`.
 It also writes `.agents/skills/trellis/SKILL.md` once, outside `.trellis/`: the
 agent skill that tells a runtime how to operate this project (see
 [Agent skill](#agent-skill)). The same skill directory carries the method guides
-`.agents/skills/trellis/references/g0-project.md` … `g7-release.md`, and the
-companion G1 workflow `.agents/skills/trellis-research/SKILL.md`.
+`.agents/skills/trellis/references/g0-project.md` … `g7-release.md`, and five
+companion method skills under `.agents/skills/trellis-{research,inquiry,domain,review,debug}/`.
 
 | Profile | Use | Required artifacts |
 |---|---|---|
@@ -172,14 +172,23 @@ reference is installed, includes its path in `read`; `next --context` carries it
 through. `state.skill.references` tracks each guide's sha256; `doctor` reports
 `GUIDE_OK`, `GUIDE_DRIFT`, `GUIDE_MISSING` or `GUIDE_UNTRACKED`.
 
-`trellis-research` is a separate, model-invoked companion skill installed at
-`.agents/skills/trellis-research/SKILL.md`. It runs the G1 loop using the host's
-own web/search/fetch and subagent tools (Trellis core has no network or LLM) and
-writes cited results only into `.trellis/docs/RESEARCH.md`. Human decisions stay global
-`record`s; G1 approval stays with the architect/human. Its hash is tracked in
+Five model-invoked companion skills are installed beside the main skill. Each
+uses host tools and writes its results only into existing Trellis artifacts or
+ledgers:
+
+| Companion skill | Use | Writes into |
+|---|---|---|
+| `trellis-research` | G1 external research from primary sources | `RESEARCH.md` |
+| `trellis-inquiry` | human decision tree/frontier rounds | target artifact + global `record` |
+| `trellis-domain` | sharpen terms, invariants, ADRs | `GLOSSARY.md`, `INVARIANTS.md`, `ARCHITECTURE.md`, ADRs |
+| `trellis-review` | G5/G6 two-axis Standards/Spec review | evidence, records, task reports |
+| `trellis-debug` | red-capable loop for a bug-fix task | evidence ledger, task report, records |
+
+They rely on the host's own web/search/fetch, file and subagent tools; Trellis
+core remains offline and contains no LLM. Their hashes are tracked in
 `state.skill.companions`; `doctor` reports `COMPANION_OK`, `COMPANION_DRIFT`,
 `COMPANION_MISSING` or `COMPANION_UNTRACKED`. After upgrading Trellis, run
-`trellis skill sync --force` to refresh both skills and the guides in an existing
+`trellis skill sync --force` to refresh all skills and guides in an existing
 project.
 
 To make it available in every project, install it at the user level:

@@ -4,6 +4,22 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] - 2026-12-17
+
+### Added
+
+- Four further model-invoked companion skills, installed beside
+  `trellis-research`: `trellis-inquiry` (human design-tree/frontier rounds),
+  `trellis-domain` (terms, invariants, ADRs), `trellis-review` (G5/G6
+  Standards/Spec two-axis review) and `trellis-debug` (red-capable feedback
+  loop for bug-fix tasks). Each writes only into existing Trellis artifacts,
+  records, evidence or task reports; no companion creates a parallel document.
+- `state.skill.companions` now tracks all five skills and `doctor` verifies all
+  of them (`COMPANION_OK/DRIFT/MISSING/UNTRACKED`).
+- G0–G5/G7 guides point at the relevant companion skills and the existing
+  artifact each one writes into.
+- 488 `node:test` cases.
+
 ## [0.14.0] - 2026-12-17
 
 ### Added
@@ -1836,3 +1852,4 @@ All notable changes to this project are recorded here. The format follows
 [0.12.2]: https://github.com/amsonix/trellis/releases/tag/v0.12.2
 [0.13.0]: https://github.com/amsonix/trellis/releases/tag/v0.13.0
 [0.14.0]: https://github.com/amsonix/trellis/releases/tag/v0.14.0
+[0.15.0]: https://github.com/amsonix/trellis/releases/tag/v0.15.0

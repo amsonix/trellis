@@ -40,8 +40,9 @@ evidence and review are accepted.
 
 ## Two review axes
 
-Review the change against two axes and keep the reports separate, preferably
-with parallel fresh-context reviewers when the host supports them:
+The installed `trellis-review` companion skill runs this review; `trellis-debug`
+runs the bug-fix loop below. Keep the reports separate, preferably with parallel
+fresh-context reviewers when the host supports them:
 
 - **Standards**: written project rules (AGENTS.md, docs, style) plus
   judgement-based smells. Cite the rule; mark a smell as a judgement call, not

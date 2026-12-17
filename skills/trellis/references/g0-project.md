@@ -42,6 +42,8 @@ problem and the proposed solution separate.
 
 When the scope or acceptance is still fuzzy, run the human decision loop:
 
+The installed `trellis-inquiry` companion skill runs this loop when available.
+
 - List which choices are actually open (scope boundary, non-goals, acceptance,
   constraints) and what each one depends on.
 - Ask only the questions whose prerequisites are already settled. Number them,

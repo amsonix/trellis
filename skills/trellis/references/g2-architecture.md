@@ -38,6 +38,9 @@ project-specific meaning.
 
 ## Domain language and decisions
 
+The installed `trellis-domain` companion skill runs this discipline when
+available; `trellis-inquiry` covers unresolved human trade-offs.
+
 Use the project's domain model as a working instrument, not a glossary of
 synonyms:
 

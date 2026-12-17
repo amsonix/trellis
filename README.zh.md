@@ -129,10 +129,12 @@ agent 运行时如何操作本项目的 skill（见 [Agent skill](#agent-skill)�
 `trellis guide G1`（或 `trellis guide RESEARCH`）读取，`brief` 会给出当前阶段的 guide
 并把已安装的路径放进 `read`。guide 只是建议，不新增内容阻塞检查。
 
-`init` 还会安装独立 companion skill `.agents/skills/trellis-research/SKILL.md`：
-它在 G1 使用宿主自己的网页搜索/抓取与子 agent 能力（Trellis core 不联网、不含 LLM），
-把带引用的结果只写入 `.trellis/docs/RESEARCH.md`，不另造调研文档或 map；human
-决策仍走全局 record，G1 仍由 architect/human 审批。它的哈希记在
+`init` 还会安装五个 model-invoked companion skill：`trellis-research`（G1 外部
+调研 → `RESEARCH.md`）、`trellis-inquiry`（人类决策树 → 现有产物 + 全局 record）、
+`trellis-domain`（术语/不变量/ADR → GLOSSARY/INVARIANTS/ARCHITECTURE/ADR）、
+`trellis-review`（G5/G6 两轴评审 → 证据/记录/任务报告）、`trellis-debug`（bug
+任务先造红循环 → 证据账本/任务报告）。它们使用宿主自己的联网/文件/子 agent
+工具（Trellis core 不联网、不含 LLM），不另造文档；哈希记在
 `state.skill.companions`，`doctor` 报 `COMPANION_OK/DRIFT/MISSING/UNTRACKED`。
 
 skill 里是真正要紧的规则：先 claim 任务再写它的写域；`done` 报告之前先记录通过

@@ -21,11 +21,15 @@ returns a `guide` object and, when installed, puts its path in `read`. The guide
 is the method and review checklist; it is advisory. `doc check` remains the
 structural contract, and a human/architect still approves content.
 
-At G1, use the companion `trellis-research` skill when the host supports
-skills: it runs the research loop with the host's own web/search tools and
-writes cited results only into `.trellis/docs/RESEARCH.md` (never a separate
-research map). It does not replace the G1 approval; no agent may approve its
-own gate or resolve a human `record`.
+Companion method skills are installed beside this skill and all share one rule:
+their results go into existing Trellis artifacts or ledgers, never a parallel
+document. Use `trellis-research` for G1 external research (host web/search
+tools; writes `RESEARCH.md`), `trellis-inquiry` for human decision rounds
+(writes the target artifact/global records), `trellis-domain` for glossary,
+invariant and ADR work, `trellis-review` for G5/G6 two-axis review (evidence,
+records, task reports), and `trellis-debug` for a bug-fix feedback loop
+(evidence ledger/task report). They do not replace gate approval; no agent may
+approve its own gate or resolve a human `record`.
 
 ## Bootstrapping a new project
 

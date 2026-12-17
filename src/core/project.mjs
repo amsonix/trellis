@@ -45,7 +45,6 @@ import { assertCanonicalBoard } from './canonical.mjs';
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const TEMPLATE_DIR = path.join(PACKAGE_ROOT, 'templates');
 const SKILL_SOURCE = path.join(PACKAGE_ROOT, 'skills', 'trellis', 'SKILL.md');
-const RESEARCH_SKILL_SOURCE = path.join(PACKAGE_ROOT, 'skills', 'trellis-research', 'SKILL.md');
 
 export const TEMPLATE_MAP = {
   'README.md': 'README.md',
@@ -64,7 +63,7 @@ export const TEMPLATE_MAP = {
 export { listProfiles };
 
 const SKILL_REL = '.agents/skills/trellis/SKILL.md';
-const RESEARCH_SKILL_REL = '.agents/skills/trellis-research/SKILL.md';
+const COMPANION_SKILLS = ['trellis-research', 'trellis-inquiry', 'trellis-domain', 'trellis-review', 'trellis-debug'];
 const AGENTS_BEGIN = '<!-- trellis:begin -->';
 const AGENTS_END = '<!-- trellis:end -->';
 const AGENTS_BLOCK = [
@@ -111,13 +110,19 @@ async function readSkillReferences() {
 }
 
 async function readCompanionSkills() {
-  let text = null;
-  try {
-    text = await readText(RESEARCH_SKILL_SOURCE);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+  const companions = [];
+  for (const name of COMPANION_SKILLS) {
+    let text = null;
+    try {
+      text = await readText(path.join(PACKAGE_ROOT, 'skills', name, 'SKILL.md'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (text !== null) {
+      companions.push({ path: `.agents/skills/${name}/SKILL.md`, text });
+    }
   }
-  return text === null ? [] : [{ path: RESEARCH_SKILL_REL, text }];
+  return companions;
 }
 
 async function writeReferenceFiles(root, references, { overwrite = false } = {}) {

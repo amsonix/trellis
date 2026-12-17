@@ -62,10 +62,13 @@ When you use this protocol on a real project:
    (or `brief.guide`) names the method and approver checklist. Guides are
    advisory; `doc check` is structural. A question that needs a human decision
    at G1 uses a global `record`, not a task (the board is gated before G3).
-4d. **Use `trellis-research` for G1 external research.** It uses the host's
-   search/fetch and subagent tools and writes only into `.trellis/docs/RESEARCH.md`;
-   do not create a second research file/map. Never resolve human decisions or
-   approve G1 for your own work.
+4d. **Use companion skills for their method, and write into existing artifacts.**
+   `trellis-research` (G1 host web research → `RESEARCH.md`), `trellis-inquiry`
+   (human decision rounds → target artifact/global records), `trellis-domain`
+   (terms/invariants/ADRs), `trellis-review` (G5/G6 two-axis review → evidence,
+   records, task reports), `trellis-debug` (red loop → evidence ledger/task
+   report). Never create a second research/review/domain document, resolve a
+   human decision, or approve your own gate.
 5. **Ask one concrete question when blocked.** Use `task ask`, which records the
    question as a decision record without changing the task's status; only a
    human answers it.

@@ -211,17 +211,30 @@ at G1 can use the guide's question map (`Q#`), findings (`F#`) and source
 register (`S#`); questions that need a human decision use a global record, not
 a task (the board is gated before G3).
 
-The companion `trellis-research` skill (`skills/trellis-research/SKILL.md`,
-installed at `.agents/skills/trellis-research/SKILL.md`) implements that G1
-loop. It is model-invoked, uses the host's own web/search/fetch and subagent
-tools (Trellis core has no network or LLM), lets one fresh-context background
-agent answer each independent `desk` question without re-invoking research,
-and writes the cited result only into `.trellis/docs/RESEARCH.md`. The main
-session is the single writer; a background result or staging note is not a
-second artifact. Human decisions use global records and only a human resolves
-them; G1 approval remains with the architect or human. `state.skill.companions`
-tracks the companion skill hash and `doctor` reports `COMPANION_OK`,
-`COMPANION_DRIFT`, `COMPANION_MISSING` or `COMPANION_UNTRACKED`.
+Five companion skills are installed beside the main skill, each writing its
+results only into existing artifacts or ledgers:
+
+- `trellis-research` (G1) uses the host's web/search/fetch and subagent tools,
+  lets one fresh-context background agent answer each independent `desk`
+  question without re-invoking research, and writes cited results only into
+  `.trellis/docs/RESEARCH.md`; the main session is the single writer. Human
+  decisions use global records and only a human resolves them; G1 approval
+  remains with the architect or human.
+- `trellis-inquiry` runs design-tree/frontier rounds with a human and writes
+  resolved choices into the target artifact, leaving unresolved ones as global
+  decision records.
+- `trellis-domain` sharpens terms and invariants against concrete scenarios and
+  the code, writing `GLOSSARY.md`, `INVARIANTS.md`, `ARCHITECTURE.md` and ADRs.
+- `trellis-review` reviews G5/G6 on separate Standards and Spec axes and routes
+  findings to evidence, records and task reports; it never creates a separate
+  review file.
+- `trellis-debug` finds a red-capable feedback loop before changing code, uses
+  the evidence ledger (including reviewer/verifier retraction) and records the
+  root cause in a task report.
+
+They are model-invoked and rely on host tools; Trellis core has no network or
+LLM. `state.skill.companions` tracks their hashes and `doctor` reports
+`COMPANION_OK`, `COMPANION_DRIFT`, `COMPANION_MISSING` or `COMPANION_UNTRACKED`.
 - A rendered diagram or a link that does not resolve is a warning, not a
   failure, until a renderer/link checker is wired in.
 
@@ -670,8 +683,9 @@ Implemented through `0.2.x`:
 - skill hash tracking in `state.json` and `doctor`, optional managed
   `AGENTS.md` pointer (`--agents-md`), native G0–G7 reference guides with
   `trellis guide`, `brief.guide`, guide tracking in `state.skill.references`,
-  the model-invoked `trellis-research` companion skill tracked in
-  `state.skill.companions`, and a `core` MCP toolset including `trellis_guide`;
+  five model-invoked companion skills tracked in `state.skill.companions`
+  (`trellis-research`, `trellis-inquiry`, `trellis-domain`, `trellis-review`,
+  `trellis-debug`), and a `core` MCP toolset including `trellis_guide`;
 - `TRELLIS_AGENT` attribution and `TRELLIS_STRICT=1`;
 - an MCP server (`bin/trellis-mcp.mjs`): read tools by default, write tools
   behind `TRELLIS_MCP_WRITE=1`, and never gate approval. Every tool carries
