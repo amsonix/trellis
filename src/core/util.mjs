@@ -373,6 +373,9 @@ function normalizeOneSource(value) {
     const [milestone, criterion] = match[2].split('/');
     return `ROADMAP#${milestone.toUpperCase()}${criterion ? `/${criterion.toLowerCase()}` : ''}`;
   }
+  if (artifact === 'PROJECT' && /^AC-[1-9]\d*$/i.test(match[2].trim())) {
+    return `PROJECT#${match[2].trim().toUpperCase()}`;
+  }
   if (artifact === 'RECORD') return `RECORD#${match[2].trim().toUpperCase()}`;
   if (artifact === 'CHANGE') return `CHANGE#${match[2].trim().toUpperCase()}`;
   return `${artifact}#${match[2].trim()}`;

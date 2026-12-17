@@ -18,4 +18,4 @@ task may write. `Depends on` is a comma-separated list of task ids, or `-`.
 
 | ID | Milestone | Title | Role | Scope | Depends on | Acceptance | Verification | Status | Priority | Created | Parent | Source |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| T-001 | M0 | Bootstrap the project | executor | src, test, package.json, README.md | - | Build, test, and lint pass | `npm test` and CI | todo | medium | {{DATE}} | - | ROADMAP#M0/exit-1 |
+| T-001 | M0 | Bootstrap the project | executor | src, test, package.json, README.md | - | Build, test, and lint pass | `npm test` and CI | todo | medium | {{DATE}} | - | ROADMAP#M0/exit-1,PROJECT#AC-1,PROJECT#AC-2 |

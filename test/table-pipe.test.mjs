@@ -19,7 +19,7 @@ test('an escaped pipe stays inside its cell and preserves status/source', async 
     const { tasks } = await parseTasks(dir);
     assert.equal(tasks[0].acceptance, 'acceptance with a | pipe');
     assert.equal(tasks[0].status, 'todo');
-    assert.equal(tasks[0].source, 'ROADMAP#M0/exit-1');
+    assert.equal(tasks[0].source, 'ROADMAP#M0/exit-1,PROJECT#AC-1,PROJECT#AC-2');
     assert.equal(tasks[0].rowMisaligned, false);
 
     const reported = await reportTask(dir, 'T-001', { state: 'ready', by: 'coordinator:kim' });

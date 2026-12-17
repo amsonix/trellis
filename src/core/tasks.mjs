@@ -228,7 +228,7 @@ export async function milestonesFromRoadmap(root) {
     });
 }
 
-export function validateTasks(tasks, { milestones = [] } = {}) {
+export function validateTasks(tasks, { milestones = [], projectAcceptanceIds = null } = {}) {
   const checks = [];
   const add = (code, severity, message, extra = {}) => {
     checks.push(makeCheck(code, severity, message, { stage: 'ready', ...extra }));
@@ -293,6 +293,14 @@ export function validateTasks(tasks, { milestones = [] } = {}) {
         } else if (match[1] === 'CHANGE') {
           if (!/^C-\d+$/.test(match[2])) {
             add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no change`, { task: task.id });
+          }
+        } else if (match[1] === 'PROJECT' && /^AC-/i.test(match[2])) {
+          const id = match[2].toUpperCase();
+          if (!/^AC-[1-9]\d*$/.test(id) || (projectAcceptanceIds && !projectAcceptanceIds.has(id))) {
+            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no PROJECT acceptance criterion`, {
+              task: task.id,
+              source: part
+            });
           }
         } else if (match[1] === 'RECORD') {
           if (!/^R-\d+$/.test(match[2])) {

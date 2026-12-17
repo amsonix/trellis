@@ -500,6 +500,13 @@ parent's scope, depends on it, and does **not** re-open G3/G4. It is capped at
 three follow-ups per task and two levels deep; anything else still stales the
 plan gates and needs a human.
 
+Project-level acceptance uses stable `AC-N` IDs in `PROJECT.md`. Tasks that
+implement one link it with `PROJECT#AC-N` in `Source`; `plan coverage --strict`
+and G3 verify that each numbered project acceptance reaches a task. This is
+distinct from task-local `A1/A2` acceptance, which `evidence --proves` verifies.
+Legacy unnumbered project acceptance stays readable and is reported as
+untracked until migrated.
+
 New work after the plan is approved uses a **change**: `trellis change add
 --title ... --scope ... --acceptance ... --by ...` opens `C-NNN`; `task add
 --change C-NNN` links tasks to it, and those tasks are excluded from the G3/G4

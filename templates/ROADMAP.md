@@ -32,5 +32,5 @@ Exit criteria:
 **Goal:** one user can complete the core task end to end.
 
 Exit criteria:
-- [ ] The acceptance criteria in `PROJECT.md` are covered by tests or recorded evidence.
+- [ ] Each numbered PROJECT acceptance (`PROJECT#AC-N`) is linked from at least one task Source.
 - [ ] A reviewer can reproduce the result from the README.

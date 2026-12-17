@@ -5,7 +5,7 @@ import { makeCheck, summarize } from './checks.mjs';
 import { checkArtifact, readArtifact, ARTIFACTS } from './artifacts.mjs';
 import { validateTasks, milestonesFromRoadmap, taskById, parseTasks } from './tasks.mjs';
 import { listEvidence, verifyTaskEvidence } from './evidence.mjs';
-import { coverageFor } from './coverage.mjs';
+import { coverageFor, projectAcceptanceFromMarkdown } from './coverage.mjs';
 import { listRecords } from './records.mjs';
 import { isChangeTask } from './changes.mjs';
 import { loadState, saveState, appendAudit } from './store.mjs';
@@ -285,7 +285,9 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
   }
 
   if (gateId === 'G3') {
-    const coverage = coverageFor(tasks, await milestonesFromRoadmap(root));
+    const project = await readArtifact(root, 'PROJECT');
+    const acceptance = project.missing ? null : projectAcceptanceFromMarkdown(project.text);
+    const coverage = coverageFor(tasks, await milestonesFromRoadmap(root), acceptance);
     for (const report of coverage.milestones) {
       if (report.uncovered.length === 0) continue;
       const started = report.declared === 'active';
@@ -298,11 +300,46 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
         )
       );
     }
+    if (coverage.projectAcceptance.untracked.length > 0) {
+      checks.push(makeCheck(
+        'PROJECT_ACCEPTANCE_UNTRACKED',
+        'warn',
+        `${coverage.projectAcceptance.untracked.length} PROJECT acceptance item(s) have no AC-N id and cannot be traced to tasks`,
+        { gate: 'G3', count: coverage.projectAcceptance.untracked.length }
+      ));
+    }
+    if (coverage.totals.projectAcceptanceUncovered > 0) {
+      checks.push(makeCheck(
+        'PROJECT_ACCEPTANCE_UNCOVERED',
+        'fail',
+        `${coverage.totals.projectAcceptanceUncovered} PROJECT acceptance item(s) have no task Source reference`,
+        { gate: 'G3', criteria: coverage.projectAcceptance.uncovered }
+      ));
+    }
+    if (coverage.totals.invalidProjectRefs > 0) {
+      checks.push(makeCheck(
+        'PROJECT_ACCEPTANCE_SOURCE_INVALID',
+        'fail',
+        `${coverage.totals.invalidProjectRefs} task Source reference(s) name no PROJECT acceptance id`,
+        { gate: 'G3', references: coverage.projectAcceptance.invalidRefs }
+      ));
+    }
+    if (coverage.totals.duplicateProjectAcceptanceIds > 0) {
+      checks.push(makeCheck(
+        'PROJECT_ACCEPTANCE_ID_DUPLICATE',
+        'fail',
+        `PROJECT repeats acceptance id(s): ${coverage.projectAcceptance.duplicates.join(', ')}`,
+        { gate: 'G3', ids: coverage.projectAcceptance.duplicates }
+      ));
+    }
   }
 
   if (gateId === 'G4') {
     const milestones = await milestonesFromRoadmap(root);
-    checks.push(...validateTasks(tasks, { milestones }));
+    const project = await readArtifact(root, 'PROJECT');
+    const acceptance = project.missing ? null : projectAcceptanceFromMarkdown(project.text);
+    const projectAcceptanceIds = new Set((acceptance?.criteria ?? []).map((criterion) => criterion.id));
+    checks.push(...validateTasks(tasks, { milestones, projectAcceptanceIds }));
   }
 
   if (gateId === 'G5') {

@@ -145,3 +145,13 @@
 指向 `trellis next`。大型 realistic fixture 上 `status --json`：31,976 → 21,075 B（约 -34%）。
 JSON 消费者若读取 `status.next.tasks` 需迁移到 `next.tasks`；这是有意收窄 public shape。
 核心候选集契约不变。测试 494/494。
+
+
+## 0.20.0（2026-12-18）
+
+补上首条可验证的纵向追溯边：PROJECT 使用稳定 `AC-N`，任务 `Source` 引用
+`PROJECT#AC-N`，同时保留 `ROADMAP#M.../exit-N`；`plan coverage --strict` 与 G3
+校验每个编号的 PROJECT acceptance 至少有一个 task Source，错 ID/重复 ID 会红。
+旧项目未编号的 Acceptance 仍可读，G3 给迁移 warning。Task-local `A1/A2` 仍专用于
+Evidence `--proves`。没有新建 TaskSpec 文档/账本；此轮只连接 G0→G3/Task→Evidence，
+G1/G2 decision refs 和 G6/G7 release/outcome links 尚未实现。测试 499/499。

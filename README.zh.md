@@ -327,6 +327,11 @@ trellis help [command] [subcommand]
 记一条 `task.added`。如果和未完成任务写域重叠，用 `--depends-on` 声明依赖，而
 不是扩大自己的 scope。
 
+G0 的项目验收用稳定 `AC-N` 编号。实现它的任务在 `Source` 中引用
+`PROJECT#AC-N`；`plan coverage --strict` 和 G3 会检查每个编号的项目验收都至少连到
+一个任务。这与任务自身的 `A1/A2` 验收不同：后者由 `evidence --proves` 逐项证明。
+旧项目没有编号的验收仍可读，但会显示为未追溯，需逐步迁移。
+
 失败证据可以由 human、reviewer 或 verifier 带理由撤回：`evidence retract <EV-id>
 --reason "..."`。记录仍留在该任务的 shard 里并标为 `retracted`，但不再阻塞
 `done`，所以 bug 流程是真实的：先记录失败的复现，修好后撤回失败证据，再补一条

@@ -1,4 +1,6 @@
 import { milestonesFromRoadmap, parseTasks } from './tasks.mjs';
+import { readArtifact } from './artifacts.mjs';
+import { getSection, splitSections } from './util.mjs';
 
 const CLOSED = ['done', 'canceled'];
 
@@ -17,11 +19,36 @@ export function sourceMap(tasks) {
   return new Map(tasks.map((task) => [task.id, resolve(task)]));
 }
 
-export function coverageFor(tasks, milestones) {
+export function projectAcceptanceFromMarkdown(markdown) {
+  const section = getSection(splitSections(markdown ?? ''), 'Acceptance');
+  const criteria = [];
+  const untracked = [];
+  const seen = new Set();
+  const duplicates = new Set();
+
+  for (const line of String(section?.content ?? '').split(/\r?\n/)) {
+    const item = /^\s*(?:[-*+]\s+(?:\[[ xX]\]\s*)?|\d+[.)]\s+)(.+?)\s*$/.exec(line);
+    if (!item) continue;
+    const body = item[1].trim();
+    const match = /^(AC-[1-9]\d*):\s*(.+)$/.exec(body);
+    if (!match) {
+      untracked.push(body);
+      continue;
+    }
+    const [, id, text] = match;
+    if (seen.has(id)) duplicates.add(id);
+    seen.add(id);
+    criteria.push({ id, text });
+  }
+
+  return { criteria, untracked, duplicates: [...duplicates] };
+}
+
+export function coverageFor(tasks, milestones, projectAcceptance = null) {
   const sources = sourceMap(tasks);
+  const sourceList = (task) => (sources.get(task.id) ?? '').split(',').filter(Boolean);
   const reports = milestones.map((milestone) => {
     const items = tasks.filter((task) => task.milestone === milestone.id);
-    const sourceList = (task) => (sources.get(task.id) ?? '').split(',').filter(Boolean);
     const milestoneLevel = items.filter((task) => sourceList(task).includes(`ROADMAP#${milestone.id}`));
     const criteria = (milestone.criteria ?? []).map((criterion) => {
       const source = `ROADMAP#${milestone.id}/exit-${criterion.index}`;
@@ -46,15 +73,42 @@ export function coverageFor(tasks, milestones) {
       orphans: items.filter((task) => !sources.get(task.id)).map((task) => task.id)
     };
   });
+  const acceptance = projectAcceptance ?? { criteria: [], untracked: [], duplicates: [] };
+  const acceptanceIds = new Set(acceptance.criteria.map((criterion) => criterion.id));
+  const acceptanceCoverage = acceptance.criteria.map((criterion) => {
+    const reference = `PROJECT#${criterion.id}`;
+    const covering = tasks.filter((task) => sourceList(task).includes(reference)).map((task) => task.id);
+    return { ...criterion, tasks: covering, covered: covering.length > 0 };
+  });
+  const invalidProjectRefs = [];
+  for (const task of tasks) {
+    for (const reference of sourceList(task).filter((item) => item.startsWith('PROJECT#AC-'))) {
+      const id = reference.slice('PROJECT#'.length);
+      if (!acceptanceIds.has(id)) invalidProjectRefs.push({ task: task.id, source: reference });
+    }
+  }
   const criteria = reports.flatMap((report) => report.criteria);
   return {
     milestones: reports,
+    projectAcceptance: {
+      criteria: acceptanceCoverage,
+      untracked: acceptance.untracked,
+      duplicates: acceptance.duplicates,
+      invalidRefs: invalidProjectRefs,
+      uncovered: acceptanceCoverage.filter((criterion) => !criterion.covered).map((criterion) => criterion.id)
+    },
     totals: {
       milestones: reports.length,
       criteria: criteria.length,
       covered: criteria.filter((criterion) => criterion.covered).length,
       uncovered: criteria.filter((criterion) => !criterion.covered).length,
-      orphanTasks: tasks.filter((task) => !sources.get(task.id)).length
+      orphanTasks: tasks.filter((task) => !sources.get(task.id)).length,
+      projectAcceptance: acceptanceCoverage.length,
+      projectAcceptanceCovered: acceptanceCoverage.filter((criterion) => criterion.covered).length,
+      projectAcceptanceUncovered: acceptanceCoverage.filter((criterion) => !criterion.covered).length,
+      projectAcceptanceUntracked: acceptance.untracked.length,
+      invalidProjectRefs: invalidProjectRefs.length,
+      duplicateProjectAcceptanceIds: acceptance.duplicates.length
     },
     orphans: tasks.filter((task) => !sources.get(task.id)).map((task) => task.id)
   };
@@ -62,5 +116,9 @@ export function coverageFor(tasks, milestones) {
 
 export async function planCoverage(root) {
   const { tasks } = await parseTasks(root);
-  return coverageFor(tasks, await milestonesFromRoadmap(root));
+  const project = await readArtifact(root, 'PROJECT');
+  const acceptance = project.missing
+    ? null
+    : projectAcceptanceFromMarkdown(project.text);
+  return coverageFor(tasks, await milestonesFromRoadmap(root), acceptance);
 }

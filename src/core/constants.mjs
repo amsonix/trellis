@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = '0.19.0';
+export const PROTOCOL_VERSION = '0.20.0';
 export const SCHEMA_VERSION = 3;
 export const META_DIR = '.trellis';
 export const STATE_DIR = META_DIR;
@@ -50,7 +50,7 @@ export const GATE_DEFS = {
     stage: 'plan',
     approvers: ['human'],
     artifacts: ['ROADMAP', 'TASKS', 'VERIFICATION'],
-    summary: 'Every milestone has an exit criterion and every task has scope, acceptance and a verification method.'
+    summary: 'Every milestone exit is covered, numbered PROJECT acceptance links to tasks, and every task has scope, acceptance and verification.'
   },
   G4: {
     id: 'G4',

@@ -28,7 +28,7 @@ import { addEvidence, verifyTaskEvidence, requirePassingEvidence, listEvidence }
 import { acquireLease, releaseLease, leaseStatus, leaseConflicts, leaseLastSeen } from './lease.mjs';
 import { headCommit } from './git.mjs';
 import { milestoneProgress as computeMilestoneProgress } from './milestones.mjs';
-import { coverageFor, sourceMap } from './coverage.mjs';
+import { coverageFor, projectAcceptanceFromMarkdown, sourceMap } from './coverage.mjs';
 import { addRecord, listRecords, recordSummary, resolveRecord, recordRefsForTask } from './records.mjs';
 import { taskReportSummary, saveTaskReport } from './reports.mjs';
 import { boardWarnings } from './board.mjs';
@@ -45,6 +45,12 @@ import { assertCanonicalBoard } from './canonical.mjs';
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const TEMPLATE_DIR = path.join(PACKAGE_ROOT, 'templates');
 const SKILL_SOURCE = path.join(PACKAGE_ROOT, 'skills', 'trellis', 'SKILL.md');
+
+async function projectAcceptanceIdsFor(root) {
+  const project = await readArtifact(root, 'PROJECT');
+  const acceptance = projectAcceptanceFromMarkdown(project.missing ? '' : project.text);
+  return new Set(acceptance.criteria.map((criterion) => criterion.id));
+}
 
 export const TEMPLATE_MAP = {
   'README.md': 'README.md',
@@ -372,7 +378,10 @@ export async function runChecks(root, stage = null, { changes = null } = {}) {
     );
   } else {
     const milestones = await milestonesFromRoadmap(root);
-    const taskChecks = validateTasks(parsed.tasks, { milestones });
+    const taskChecks = validateTasks(parsed.tasks, {
+      milestones,
+      projectAcceptanceIds: await projectAcceptanceIdsFor(root)
+    });
     checks.push(...taskChecks);
     if (!taskChecks.some((check) => check.severity === 'fail' || check.severity === 'unavailable')) {
       checks.push(makeCheck('TASKS_VALID', 'pass', `${parsed.tasks.length} task(s) form a valid graph`, { stage: 'ready' }));
@@ -1575,6 +1584,7 @@ export async function addTask(
     }
   }
   const milestones = await milestonesFromRoadmap(root);
+  const projectAcceptanceIds = await projectAcceptanceIdsFor(root);
   const taskId = id ? String(id).trim() : nextTaskId(tasks, state.taskIdMode === 'hash' ? 'hash' : 'seq');
   if (!isTaskId(taskId)) throw new UsageError(`task id '${taskId}' does not look like T-001 or T-<8 hex>`);
   if (tasks.some((task) => task.id === taskId)) {
@@ -1701,7 +1711,7 @@ export async function addTask(
     source: effectiveSource
   };
 
-  const checks = validateTasks([...tasks, task], { milestones });
+  const checks = validateTasks([...tasks, task], { milestones, projectAcceptanceIds });
   const blocking = checks.filter((check) => check.severity === 'fail');
   if (blocking.length > 0) {
     throw new RefusedError('TASK_INVALID', blocking.map((check) => check.message).join('; '), { checks: blocking });
@@ -1834,8 +1844,9 @@ export async function editTask(root, taskId, { title, acceptance, verification, 
     ...(dependencies ? { dependsOn: dependencies } : {})
   };
   const milestones = await milestonesFromRoadmap(root);
-  const before = validateTasks(tasks, { milestones }).filter((check) => check.severity === 'fail');
-  const after = validateTasks(tasks.map((item) => (item.id === taskId ? updated : item)), { milestones }).filter(
+  const projectAcceptanceIds = await projectAcceptanceIdsFor(root);
+  const before = validateTasks(tasks, { milestones, projectAcceptanceIds }).filter((check) => check.severity === 'fail');
+  const after = validateTasks(tasks.map((item) => (item.id === taskId ? updated : item)), { milestones, projectAcceptanceIds }).filter(
     (check) => check.severity === 'fail'
   );
   const signature = (check) =>

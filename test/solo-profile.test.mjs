@@ -46,7 +46,8 @@ test('solo with --empty-tasks still refuses tasks until its pre-plan gate (G0)',
     );
     await approveGate(dir, 'G0', { by: 'human:alice' });
     const added = await addTask(dir, {
-      title: 'Now allowed', scope: 'bench/x', acceptance: 'a', verification: 'true', by: 'coordinator:kim'
+      title: 'Now allowed', scope: 'bench/x', acceptance: 'a', verification: 'true',
+      source: 'ROADMAP#M0/exit-1,PROJECT#AC-1,PROJECT#AC-2', by: 'coordinator:kim'
     });
     assert.ok(added.task.id);
     await approveGate(dir, 'G3', { by: 'human:alice' });

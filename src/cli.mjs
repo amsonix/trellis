@@ -417,7 +417,7 @@ const HELP = {
   'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--related <T-NNN>] [--json]'],
   'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN> | --global] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
   'record:resolve': ['Resolve a record; decisions require a human and --follow-up.', 'trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>'],
-  'plan:coverage': ['Map ROADMAP exit criteria to tasks through Source.', 'trellis plan coverage [dir] [--strict] [--json]'],
+  'plan:coverage': ['Map PROJECT acceptance and ROADMAP exits to task Source references.', 'trellis plan coverage [dir] [--strict] [--json]'],
   milestone: ['Milestone declared status (computed vs declared).', 'trellis milestone <list|status|close|reopen> ...'],
   'milestone:list': ['List milestones with computed and declared status.', 'trellis milestone list [dir] [--json]'],
   'milestone:status': ['Show one milestone.', 'trellis milestone status <M0> [dir] [--json]'],
@@ -969,11 +969,30 @@ async function dispatch(args) {
   if (command === 'plan') {
     if (subcommand === 'coverage') {
       const data = await planCoverage(dirOf(args));
-      const failed = data.totals.uncovered > 0 || data.totals.orphanTasks > 0;
+      const failed = data.totals.uncovered > 0 || data.totals.orphanTasks > 0 ||
+        data.totals.projectAcceptanceUncovered > 0 || data.totals.invalidProjectRefs > 0 ||
+        data.totals.duplicateProjectAcceptanceIds > 0;
       return {
         data,
         exitCode: options.strict && failed ? 3 : 0,
         print: () => {
+          if (data.projectAcceptance.criteria.length > 0) {
+            console.log(`PROJECT acceptance ${data.totals.projectAcceptanceCovered}/${data.totals.projectAcceptance} criteria linked`);
+            for (const criterion of data.projectAcceptance.criteria) {
+              const mark = criterion.covered ? '✓' : '✗';
+              const tasks = criterion.tasks.length > 0 ? ` → ${criterion.tasks.join(', ')}` : '';
+              console.log(`  ${mark} ${criterion.id} ${criterion.text}${tasks}`);
+            }
+          }
+          if (data.projectAcceptance.untracked.length > 0) {
+            console.log(`PROJECT acceptance items without AC-N ids: ${data.projectAcceptance.untracked.length}`);
+          }
+          for (const invalid of data.projectAcceptance.invalidRefs) {
+            console.log(`  ✗ ${invalid.task} ${invalid.source} does not name a PROJECT acceptance id`);
+          }
+          if (data.projectAcceptance.duplicates.length > 0) {
+            console.log(`duplicate PROJECT acceptance ids: ${data.projectAcceptance.duplicates.join(', ')}`);
+          }
           for (const report of data.milestones) {
             console.log(`${report.id}  ${report.covered ?? report.criteria.filter((criterion) => criterion.covered).length}/${report.criteria.length} criteria covered`);
             for (const criterion of report.criteria) {

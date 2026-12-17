@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { planCoverage } from '../src/core/coverage.mjs';
+import { planCoverage, projectAcceptanceFromMarkdown } from '../src/core/coverage.mjs';
 import { addRecord } from '../src/core/records.mjs';
 import { addTask, claimTask, editTask, addEvidence, reportTask } from '../src/core/mutations.mjs';
-import { projectStatus, taskShow } from '../src/core/project.mjs';
+import { approveGate, projectStatus, taskShow } from '../src/core/project.mjs';
 import { parseTasks } from '../src/core/tasks.mjs';
-import { cleanup, makeProject } from './helpers.mjs';
+import { appendTask, cleanup, makeProject, replace } from './helpers.mjs';
 
 const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
@@ -41,6 +41,20 @@ test('coverage maps ROADMAP exit criteria through Source', async () => {
   } finally {
     await cleanup(dir);
   }
+});
+
+test('PROJECT acceptance IDs are parsed from ordered and checkbox lists', () => {
+  const parsed = projectAcceptanceFromMarkdown([
+    '# Project',
+    '## Acceptance',
+    '1. AC-1: The first criterion is verifiable.',
+    '- [ ] AC-2: The second criterion is verifiable.'
+  ].join('\n'));
+  assert.deepEqual(parsed.criteria, [
+    { id: 'AC-1', text: 'The first criterion is verifiable.' },
+    { id: 'AC-2', text: 'The second criterion is verifiable.' }
+  ]);
+  assert.deepEqual(parsed.untracked, []);
 });
 
 test('an invalid source is refused', async () => {
@@ -86,7 +100,7 @@ test('task derive creates an explicit child that inherits the source', async () 
     ], { cwd: dir });
     const data = JSON.parse(result.stdout).data;
     assert.equal(data.task.parent, 'T-001');
-    assert.equal(data.task.source, 'ROADMAP#M0/exit-1');
+    assert.equal(data.task.source, 'ROADMAP#M0/exit-1,PROJECT#AC-1,PROJECT#AC-2');
   } finally {
     await cleanup(dir);
   }
@@ -95,9 +109,30 @@ test('task derive creates an explicit child that inherits the source', async () 
 test('plan coverage is exposed through the CLI and --strict fails on gaps', async () => {
   const dir = await makeProject('generic');
   try {
+    await addTask(dir, {
+      title: 'Exit two', scope: 'docs/exit-two', acceptance: 'exit two', verification: 'manual',
+      source: 'ROADMAP#M0/exit-2', by: 'coordinator:kim'
+    });
+    await addTask(dir, {
+      title: 'Exit three', scope: 'docs/exit-three', acceptance: 'exit three', verification: 'manual',
+      source: 'ROADMAP#M0/exit-3', by: 'coordinator:kim'
+    });
+    await addTask(dir, {
+      title: 'First useful slice', scope: 'docs/slice', acceptance: 'slice', verification: 'manual',
+      milestone: 'M1', source: 'ROADMAP#M1/exit-1', by: 'coordinator:kim'
+    });
+    await addTask(dir, {
+      title: 'Reproducible result', scope: 'docs/repro', acceptance: 'repro', verification: 'manual',
+      milestone: 'M1', source: 'ROADMAP#M1/exit-2', by: 'coordinator:kim'
+    });
+
+    await editTask(dir, 'T-001', {
+      source: 'ROADMAP#M0/exit-1,PROJECT#AC-1', by: 'coordinator:kim'
+    });
     const json = await execFileAsync(process.execPath, [bin, 'plan', 'coverage', '--json'], { cwd: dir });
     const data = JSON.parse(json.stdout).data;
-    assert.ok(data.totals.uncovered > 0);
+    assert.equal(data.totals.uncovered, 0, 'all ROADMAP exits are covered');
+    assert.equal(data.totals.projectAcceptanceUncovered, 1, 'one G0 acceptance is not linked');
 
     let strict;
     try {
@@ -107,6 +142,94 @@ test('plan coverage is exposed through the CLI and --strict fails on gaps', asyn
       strict = error.code;
     }
     assert.equal(strict, 3);
+
+    await editTask(dir, 'T-001', {
+      source: 'ROADMAP#M0/exit-1,PROJECT#AC-1,PROJECT#AC-2', by: 'coordinator:kim'
+    });
+    const complete = await execFileAsync(process.execPath, [bin, 'plan', 'coverage', '--strict', '--json'], { cwd: dir });
+    assert.equal(JSON.parse(complete.stdout).ok, true, 'all tracked G0 acceptance and G3 exits now link to tasks');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('G3 refuses a PROJECT acceptance with no task Source and accepts the linked edge', async () => {
+  const dir = await makeProject('generic');
+  try {
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann']
+    ]) await approveGate(dir, gate, { by });
+
+    await editTask(dir, 'T-001', {
+      source: 'ROADMAP#M0/exit-1,PROJECT#AC-1', by: 'coordinator:kim'
+    });
+    await assert.rejects(
+      () => approveGate(dir, 'G3', { by: 'human:alice' }),
+      (error) => error.code === 'GATE_BLOCKED' &&
+        error.details.checks.some((check) => check.code === 'PROJECT_ACCEPTANCE_UNCOVERED')
+    );
+
+    await editTask(dir, 'T-001', {
+      source: 'ROADMAP#M0/exit-1,PROJECT#AC-1,PROJECT#AC-2', by: 'coordinator:kim'
+    });
+    const approved = await approveGate(dir, 'G3', { by: 'human:alice' });
+    assert.equal(approved.status, 'passed');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('legacy unnumbered PROJECT acceptance warns but does not block G3', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await replace(dir, '.trellis/PROJECT.md', 'AC-1: A person can tell', 'A person can tell');
+    await replace(dir, '.trellis/PROJECT.md', 'AC-2: The acceptance criteria', 'The acceptance criteria');
+    await editTask(dir, 'T-001', { source: 'ROADMAP#M0/exit-1', by: 'coordinator:kim' });
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann']
+    ]) await approveGate(dir, gate, { by });
+
+    const approved = await approveGate(dir, 'G3', { by: 'human:alice' });
+    assert.equal(approved.status, 'passed');
+    assert.ok(approved.checks.some((check) =>
+      check.code === 'PROJECT_ACCEPTANCE_UNTRACKED' && check.severity === 'warn'
+    ));
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('G3 rejects a manually edited task Source that names no PROJECT acceptance', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await appendTask(dir,
+      '| T-002 | M0 | Invalid project link | executor | src/invalid-link | - | a | manual | todo | medium | - | - | PROJECT#AC-99 |'
+    );
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann']
+    ]) await approveGate(dir, gate, { by });
+    await assert.rejects(
+      () => approveGate(dir, 'G3', { by: 'human:alice' }),
+      (error) => error.code === 'GATE_BLOCKED' &&
+        error.details.checks.some((check) => check.code === 'PROJECT_ACCEPTANCE_SOURCE_INVALID')
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('G3 rejects duplicate PROJECT acceptance IDs', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await replace(dir, '.trellis/PROJECT.md', 'AC-2:', 'AC-1:');
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann']
+    ]) await approveGate(dir, gate, { by });
+    await assert.rejects(
+      () => approveGate(dir, 'G3', { by: 'human:alice' }),
+      (error) => error.code === 'GATE_BLOCKED' &&
+        error.details.checks.some((check) => check.code === 'PROJECT_ACCEPTANCE_ID_DUPLICATE')
+    );
   } finally {
     await cleanup(dir);
   }
@@ -121,7 +244,7 @@ test('a child inherits its parent source and is not an orphan', async () => {
     });
     const { tasks } = await parseTasks(dir);
     const child = tasks.find((task) => task.id === 'T-002');
-    assert.equal(child.source, 'ROADMAP#M0/exit-1');
+    assert.equal(child.source, 'ROADMAP#M0/exit-1,PROJECT#AC-1,PROJECT#AC-2');
 
     const coverage = await planCoverage(dir);
     const m0 = coverage.milestones.find((item) => item.id === 'M0');
@@ -130,7 +253,7 @@ test('a child inherits its parent source and is not an orphan', async () => {
     assert.equal(coverage.totals.orphanTasks, 0);
 
     const shown = await taskShow(dir, 'T-002', { context: true });
-    assert.equal(shown.effectiveSource, 'ROADMAP#M0/exit-1');
+    assert.equal(shown.effectiveSource, 'ROADMAP#M0/exit-1,PROJECT#AC-1,PROJECT#AC-2');
   } finally {
     await cleanup(dir);
   }
@@ -160,7 +283,7 @@ test('attaching an existing task to a parent inherits the source', async () => {
     });
     await editTask(dir, 'T-002', { parent: 'T-001', by: 'architect:ann' });
     const { tasks } = await parseTasks(dir);
-    assert.equal(tasks.find((task) => task.id === 'T-002').source, 'ROADMAP#M0/exit-1');
+    assert.equal(tasks.find((task) => task.id === 'T-002').source, 'ROADMAP#M0/exit-1,PROJECT#AC-1,PROJECT#AC-2');
   } finally {
     await cleanup(dir);
   }
@@ -192,7 +315,7 @@ test('source accepts multiple values and RECORD#R-NNN', async () => {
 test('invalid source prefix and malformed record id are refused', async () => {
   const dir = await makeProject('generic');
   try {
-    for (const source of ['NOPE#x', 'RECORD#abc', 'ROADMAP#M0/exit-9']) {
+    for (const source of ['NOPE#x', 'RECORD#abc', 'ROADMAP#M0/exit-9', 'PROJECT#AC-99']) {
       await assert.rejects(
         () => addTask(dir, {
           title: 'Bad source', scope: 'docs/bad', acceptance: 'b', verification: 'manual',

@@ -24,9 +24,11 @@ problem and the proposed solution separate.
   deliberately excludes, each with a short reason.
 - **Constraints**: fixed deadlines, platforms, compatibility, budget, legal,
   privacy, security, and dependencies you cannot choose.
-- **Acceptance**: numbered, checkable outcomes (`A1: ...; A2: ...`) with a
-  person, command, test, or review record that can decide each one. An
-  acceptance item that cannot fail is not an acceptance item.
+- **Acceptance**: numbered, checkable project outcomes (`AC-1: ...; AC-2: ...`)
+  with a person, command, test, or review record that can decide each one. These
+  IDs are stable upstream references (for example `PROJECT#AC-1`); task-local
+  acceptance uses its own `A1`, `A2` IDs. An acceptance item that cannot fail is
+  not an acceptance item.
 
 ## Method
 
@@ -34,7 +36,8 @@ problem and the proposed solution separate.
    already contains the solution.
 2. Identify the user and a concrete before/after scenario.
 3. Choose the smallest deliverable that proves value; list what is excluded.
-4. Turn each success claim into a checkable acceptance criterion with an ID.
+4. Turn each success claim into a checkable project acceptance criterion with a
+   stable `AC-N` ID.
 5. Write assumptions and risks openly; if an assumption needs research, mark
    it as an open question for G1 instead of hiding it in prose.
 

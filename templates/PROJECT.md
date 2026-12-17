@@ -37,5 +37,5 @@ Who uses the result? What do they do with it?
 
 ## Acceptance
 
-- [ ] A person can tell whether the project succeeded without asking the author.
-- [ ] The acceptance criteria are checkable by a command, a test, or a review record.
+- [ ] AC-1: A person can tell whether the project succeeded without asking the author.
+- [ ] AC-2: The acceptance criteria are checkable by a command, a test, or a review record.

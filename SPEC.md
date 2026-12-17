@@ -191,6 +191,9 @@ Then a Markdown body with level-2 sections. The required sections are:
 Special checks:
 
 - `PROJECT.Acceptance` contains at least one list item.
+- Project acceptance items use stable `AC-N` identifiers when they must be
+  traced into the plan. Legacy unnumbered items remain readable and surface as
+  a G3 warning until migrated.
 - `ARCHITECTURE.Context` contains at least one Mermaid block (warning if not).
 - `ARCHITECTURE.Containers` contains a Markdown table with `Container`,
   `Responsibility` and `Interface` columns.
@@ -341,13 +344,17 @@ Rules:
     preserved unless `--force` is given. `--supersedes` replaces a corrected
     report. Reports are human-facing and never count as evidence.
 21. `Source` is a comma-separated list of provenance refs. `ROADMAP#Mx/exit-N`
-    counts for `plan coverage`; `RECORD#R-NNN` is traceability only and never
-    covers an exit criterion. `CHANGE#C-NNN` links a task to a change (rule 10).
-    Other prefixes name artifacts. Malformed refs are `TASK_SOURCE_INVALID`.
+    counts for roadmap `plan coverage`; `PROJECT#AC-N` links a task to a
+    numbered G0 acceptance item. G3 and `plan coverage --strict` require every
+    numbered project acceptance item to name at least one task Source. A task
+    that implements both an acceptance item and a roadmap exit should name both
+    refs. `RECORD#R-NNN` is traceability only and never covers an exit criterion.
+    `CHANGE#C-NNN` links a task to a change (rule 10). Other prefixes name
+    artifacts. Malformed refs are `TASK_SOURCE_INVALID`.
     Only a human may resolve a decision. `status` raises `GAP_OPEN` /
     `DECISION_OPEN`; `report` lists them as gaps; `G6` fails while a decision is
     open or a high-severity gap is unresolved.
-22. `Acceptance` may stay free text, or be a list of numbered criteria:
+22. Task `Acceptance` may stay free text, or be a list of numbered criteria:
     `A1: build passes; A2: tests pass`. When numbered, `done` requires at least
     one passing evidence (on the current tree) for each criterion and
     `evidence add --proves A1` must name only criteria of that task. A task

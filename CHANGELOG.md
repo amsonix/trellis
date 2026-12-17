@@ -4,6 +4,24 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.20.0] - 2026-12-18
+
+### Changed
+
+- **First enforced upstream traceability edge.** G0 `PROJECT` acceptance now uses
+  stable `AC-N` IDs; task `Source` can cite `PROJECT#AC-N` alongside its
+  `ROADMAP#M.../exit-N`. `plan coverage --strict` and the G3 gate verify every
+  numbered project acceptance is linked to a task, and reject unknown IDs or
+  duplicate IDs. Existing unnumbered project acceptance remains readable and
+  produces a G3 warning for migration.
+- The task template's bootstrap row links both its roadmap exit and the two
+  starter project acceptance IDs. Task-local `A1/A2` remains distinct and maps
+  to evidence via `--proves`.
+- No separate task-spec document or ledger was added; the edge lives in existing
+  PROJECT, ROADMAP and TASKS artifacts. This closes G0 -> G3/task -> evidence as
+  a first slice; G1/G2 decision references and G6/G7 outcome links remain open.
+- 499 `node:test` cases.
+
 ## [0.19.0] - 2026-12-18
 
 ### Changed
@@ -1924,3 +1942,4 @@ All notable changes to this project are recorded here. The format follows
 [0.17.0]: https://github.com/amsonix/trellis/releases/tag/v0.17.0
 [0.18.0]: https://github.com/amsonix/trellis/releases/tag/v0.18.0
 [0.19.0]: https://github.com/amsonix/trellis/releases/tag/v0.19.0
+[0.20.0]: https://github.com/amsonix/trellis/releases/tag/v0.20.0
