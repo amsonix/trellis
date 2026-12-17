@@ -4,6 +4,33 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.14.0] - 2026-12-17
+
+### Added
+
+- Native model-invoked companion skill `trellis-research`
+  (`.agents/skills/trellis-research/SKILL.md`). It runs the G1 research loop
+  using the host's own web/search/fetch and subagent tools, writes cited
+  findings only into `.trellis/docs/RESEARCH.md`, keeps human decisions in
+  global records, forbids recursive research agents, and leaves G1 approval to
+  the architect/human.
+- Borrowed method guidance now lives in existing guides and maps to existing
+  artifacts: G0 scope decisions; G2 domain language, ADR threshold and spikes;
+  G3 vertical slices and blocking edges; G5 two-axis review and bug-loop;
+  G1 execution; G7 post-release retro. No parallel research document is added.
+- `state.skill.companions` tracks the companion skill hash; `doctor` reports
+  `COMPANION_OK`, `COMPANION_DRIFT`, `COMPANION_MISSING` or
+  `COMPANION_UNTRACKED`.
+- 488 `node:test` cases.
+
+### Changed
+
+- `init` and `skill sync` install both the main skill and the research
+  companion skill. Refreshing a changed skill bundle requires
+  `trellis skill sync --force`.
+- Trellis core remains offline/no-LLM; actual web research is performed by the
+  host agent, not the MCP server.
+
 ## [0.13.0] - 2026-12-17
 
 ### Added
@@ -1808,3 +1835,4 @@ All notable changes to this project are recorded here. The format follows
 [0.12.1]: https://github.com/amsonix/trellis/releases/tag/v0.12.1
 [0.12.2]: https://github.com/amsonix/trellis/releases/tag/v0.12.2
 [0.13.0]: https://github.com/amsonix/trellis/releases/tag/v0.13.0
+[0.14.0]: https://github.com/amsonix/trellis/releases/tag/v0.14.0

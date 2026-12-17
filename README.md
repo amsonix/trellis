@@ -115,7 +115,8 @@ is `generic`.
 It also writes `.agents/skills/trellis/SKILL.md` once, outside `.trellis/`: the
 agent skill that tells a runtime how to operate this project (see
 [Agent skill](#agent-skill)). The same skill directory carries the method guides
-`.agents/skills/trellis/references/g0-project.md` … `g7-release.md`.
+`.agents/skills/trellis/references/g0-project.md` … `g7-release.md`, and the
+companion G1 workflow `.agents/skills/trellis-research/SKILL.md`.
 
 | Profile | Use | Required artifacts |
 |---|---|---|
@@ -156,7 +157,10 @@ Each gate has a native **method guide** shipped as a skill reference:
 `g0-project.md` through `g7-release.md`. They cover the questions a good artifact
 answers, evidence/source rules, anti-patterns and a reviewer checklist. They are
 advisory: `doc check` still validates only structure, because content quality
-cannot be reliably decided by a rule. Read one with:
+cannot be reliably decided by a rule. The guides also carry the method
+discipline borrowed from research/decision/interview/review workflows, but every
+result is written into an existing Trellis artifact or ledger rather than a
+second document. Read one with:
 
 ```bash
 trellis guide G1          # or: trellis guide RESEARCH
@@ -166,8 +170,16 @@ trellis guide            # list every guide
 `brief` also returns a `guide` object for the current stage and, when the
 reference is installed, includes its path in `read`; `next --context` carries it
 through. `state.skill.references` tracks each guide's sha256; `doctor` reports
-`GUIDE_OK`, `GUIDE_DRIFT`, `GUIDE_MISSING` or `GUIDE_UNTRACKED`. After upgrading
-Trellis, run `trellis skill sync --force` to refresh guides in an existing
+`GUIDE_OK`, `GUIDE_DRIFT`, `GUIDE_MISSING` or `GUIDE_UNTRACKED`.
+
+`trellis-research` is a separate, model-invoked companion skill installed at
+`.agents/skills/trellis-research/SKILL.md`. It runs the G1 loop using the host's
+own web/search/fetch and subagent tools (Trellis core has no network or LLM) and
+writes cited results only into `.trellis/docs/RESEARCH.md`. Human decisions stay global
+`record`s; G1 approval stays with the architect/human. Its hash is tracked in
+`state.skill.companions`; `doctor` reports `COMPANION_OK`, `COMPANION_DRIFT`,
+`COMPANION_MISSING` or `COMPANION_UNTRACKED`. After upgrading Trellis, run
+`trellis skill sync --force` to refresh both skills and the guides in an existing
 project.
 
 To make it available in every project, install it at the user level:

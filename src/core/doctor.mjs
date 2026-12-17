@@ -68,6 +68,32 @@ export async function doctor(root) {
           add('GUIDE_OK', 'pass', `${state.skill.references.length} skill guide(s) match ${state.skill.version}`);
         }
       }
+      if (!Array.isArray(state.skill.companions) || state.skill.companions.length === 0) {
+        add('COMPANION_UNTRACKED', 'warn', 'agent skill has no tracked companion skills; run `trellis skill sync --force`');
+      } else {
+        const missing = [];
+        const drifted = [];
+        for (const companion of state.skill.companions) {
+          try {
+            const text = await readText(path.join(root, companion.path));
+            if (sha256(text) !== companion.sha256) drifted.push(companion.path);
+          } catch (error) {
+            if (error.code === 'ENOENT') missing.push(companion.path);
+            else throw error;
+          }
+        }
+        if (missing.length > 0) {
+          add('COMPANION_MISSING', 'warn', `missing companion skill(s): ${missing.join(', ')}; run \`trellis skill sync --force\``, {
+            files: missing
+          });
+        } else if (drifted.length > 0) {
+          add('COMPANION_DRIFT', 'warn', `companion skill(s) differ from the tracked ${state.skill.version} copy: ${drifted.join(', ')}; run \`trellis skill sync --force\``, {
+            files: drifted
+          });
+        } else {
+          add('COMPANION_OK', 'pass', `${state.skill.companions.length} companion skill(s) match ${state.skill.version}`);
+        }
+      }
     }
   }
 

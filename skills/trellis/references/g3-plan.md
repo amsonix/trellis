@@ -41,6 +41,23 @@ contract, not a calendar.
   plan that is a new proposal is a **change**, not a new plan gate. G4 checks
   the task graph; G5 is the per-task review gate.
 
+## Vertical slices and blocking edges
+
+Create tracer-bullet tasks: each slice is a narrow, complete path through the
+layers, demoable or verifiable in one fresh context, not a horizontal layer
+("build the API", then "build the UI"). Put prefactoring before the slice it
+unblocks. If a wide mechanical refactor cannot stay green in one slice, plan it
+as expand -> migrate in batches -> contract, with each batch a task that keeps
+the build green.
+
+Declare real blockers as `Depends on`; a task with no blockers can start
+immediately. Do not add a dependency just because two tasks touch the same
+directory: that is a scope-overlap warning and is enforced by claim leases.
+Each task's `Source` names the ROADMAP exit criterion it serves (later, a
+`CHANGE#C-NNN`); a task without a source is an orphan. Do not publish a second
+ticket list or spec file: the spec lives in `ROADMAP.md`/`VERIFICATION.md` and
+the actionable work is `TASKS.md`.
+
 ## Before asking for G3
 
 Run `trellis plan coverage --strict` and close uncovered exit criteria. Run

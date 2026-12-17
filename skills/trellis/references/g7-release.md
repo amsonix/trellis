@@ -29,6 +29,13 @@ package/versioning, compatibility, signed artifacts, publish/rollback steps.
 5. Ask a human or operator to approve G7. Release is not approved by the role
    that produced the code.
 
+## After the release
+
+Run a short retrospective against the release evidence. Record each useful
+improvement as a `record`/task or an update to an existing doc, guide or ADR;
+do not create a separate retrospective document. Put the validated operation
+changes into `OPERATIONS.md` so the next release inherits them.
+
 ## Review checklist
 
 - Can an operator execute deploy and rollback without reading source code?

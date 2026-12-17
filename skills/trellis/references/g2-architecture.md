@@ -36,6 +36,31 @@ options, decision, consequences, and status. An ADR is one decision, not a copy
 of the whole architecture document. Update the glossary when a term has a
 project-specific meaning.
 
+## Domain language and decisions
+
+Use the project's domain model as a working instrument, not a glossary of
+synonyms:
+
+- Challenge a fuzzy or overloaded term with a concrete question: does "account"
+  mean the customer or the login identity? Propose a precise canonical term.
+- Stress-test relationships with edge-case scenarios and check what the code
+  actually does. If the code and the stated model disagree, surface the conflict.
+- When a term is settled, write it in `GLOSSARY.md`; when an invariant must
+  never break, write it in `INVARIANTS.md`. These live under `.trellis/docs/`,
+  not at new root paths.
+- Offer an ADR only when all three are true: the decision is hard to reverse,
+  it will surprise a future reader without context, and it was a real trade-off
+  between alternatives. Skip ADRs for reversible or obvious choices. Each ADR
+  states context, alternatives, decision and consequences.
+
+## Spikes
+
+If a design question cannot be settled by reading, run a throwaway spike only
+with explicit human permission and a timebox: keep it easy to run, do not add
+persistence, tests or polish, and capture the verdict plus a link to the artifact
+in `RESEARCH.md` or under `Open questions`. Never merge prototype code into the
+product; use the validated decision instead.
+
 ## Review checklist
 
 - Are the system boundary, external dependencies, and excluded concerns clear?

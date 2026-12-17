@@ -21,6 +21,12 @@ returns a `guide` object and, when installed, puts its path in `read`. The guide
 is the method and review checklist; it is advisory. `doc check` remains the
 structural contract, and a human/architect still approves content.
 
+At G1, use the companion `trellis-research` skill when the host supports
+skills: it runs the research loop with the host's own web/search tools and
+writes cited results only into `.trellis/docs/RESEARCH.md` (never a separate
+research map). It does not replace the G1 approval; no agent may approve its
+own gate or resolve a human `record`.
+
 ## Bootstrapping a new project
 
 When the user describes a new project or feature, do not start from the task
@@ -31,7 +37,8 @@ time:
    `task add` until G2 is approved, which is deliberate.
 2. Write only the current gate's artifact:
    - G0: `PROJECT.md`
-   - G1: `RESEARCH.md` (or ask the human to waive G1 when research is not needed)
+   - G1: `RESEARCH.md` (use the `trellis-research` skill when available; or ask
+     the human to waive G1 when research is not needed)
    - G2: `ARCHITECTURE.md` + ADRs
 3. After each layer, run `trellis doc check <ARTIFACT>` and **stop**. Ask the
    human to approve the gate (`trellis gate G0 --approve --by human:<name>`).

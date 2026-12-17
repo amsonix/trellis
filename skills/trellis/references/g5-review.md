@@ -38,6 +38,32 @@ evidence and review are accepted.
 3. Approve G5 with `trellis gate G5 --approve --task <T-NNN> --by reviewer:<name>`.
 4. Open gaps/decisions belong in `record`; do not hide them in a review note.
 
+## Two review axes
+
+Review the change against two axes and keep the reports separate, preferably
+with parallel fresh-context reviewers when the host supports them:
+
+- **Standards**: written project rules (AGENTS.md, docs, style) plus
+  judgement-based smells. Cite the rule; mark a smell as a judgement call, not
+  a hard violation.
+- **Spec**: the task's Acceptance and `Source` (ROADMAP, parent/change) and the
+  originating requirement. Report missing/partial requirements, scope creep,
+  and places that look implemented but do the wrong thing.
+
+Do not merge the two axes into one score or let one hide the other. Findings
+become `record`s, follow-up tasks or evidence requests. The reviewer role
+decides G5; an agent cannot approve work it produced.
+
+## Bug fixes: loop first
+
+For a bug task, first build a feedback loop that goes red on this bug and
+asserts the user-visible symptom. Minimize the reproduction after it is red;
+only then rank 3-5 falsifiable hypotheses and instrument/fix. Record the
+failing reproduction as evidence, apply the fix, have a reviewer/verifier retract
+the failed record (the producer cannot), add passing evidence on the current
+tree, and close with a task report. If the diagnosis changes an architectural
+decision, write an ADR; do not start with an untested theory.
+
 ## Anti-patterns
 
 - "Tests pass" with no command, output, or scope.

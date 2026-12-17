@@ -61,6 +61,27 @@ Add `Decision served`, `Findings`, `Out of scope`, and `Sources` where useful.
 Keep `RESEARCH.md` as the index and decision record; link long raw notes from
 it instead of pasting every excerpt.
 
+## Executing the loop
+
+The companion `trellis-research` skill implements this guide. Trellis core has
+no network access, model, or execution engine: the host agent supplies the
+search, fetch, file and subagent tools.
+
+- Use one fresh-context background agent per independent `desk` question when
+  the host supports subagents. Give it one narrow question, the source rules
+  above, and an explicit instruction not to invoke `trellis-research` (or any
+  research skill) again or spawn further research agents.
+- A background agent returns findings and citations to the main session; do not
+  let multiple agents edit `.trellis/docs/RESEARCH.md` concurrently. The main
+  session is the single writer and the final result belongs only in this file,
+  not in a parallel research file or tracker map.
+- A `spike` needs explicit human permission and a timebox; link the throwaway
+  artifact and verdict in Findings or Unknowns, not in product code.
+- If the host has no web/search tool, put the limitation in Unknowns/External.
+  Do not fabricate a source or write "confirmed absent" from a failed search.
+- After G1 is approved, editing RESEARCH.md makes G1 stale. New questions use a
+  re-approval or the change/task flow; do not silently expand the artifact.
+
 ## Approver checklist
 
 - Is the decision named, and does every blocking question connect to it?

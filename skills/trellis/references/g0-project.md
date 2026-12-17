@@ -38,6 +38,21 @@ problem and the proposed solution separate.
 5. Write assumptions and risks openly; if an assumption needs research, mark
    it as an open question for G1 instead of hiding it in prose.
 
+## Eliciting scope decisions
+
+When the scope or acceptance is still fuzzy, run the human decision loop:
+
+- List which choices are actually open (scope boundary, non-goals, acceptance,
+  constraints) and what each one depends on.
+- Ask only the questions whose prerequisites are already settled. Number them,
+  give each a recommended answer and why, then wait for the human's answers
+  before the next round. Do not ask a wall of questions in prose.
+- Record an unanswered scope decision with
+  `trellis record add --kind decision --global --text "..." --owner human:<name>
+  --by architect:<name>`; only a human resolves it.
+- Write the answer into `PROJECT.md` (scope, non-goals, acceptance), not into a
+  separate interview transcript. Stop when those sections are explicit.
+
 ## Approver checklist
 
 - Can two readers describe the same scope from this document?

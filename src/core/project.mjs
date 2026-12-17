@@ -45,6 +45,7 @@ import { assertCanonicalBoard } from './canonical.mjs';
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const TEMPLATE_DIR = path.join(PACKAGE_ROOT, 'templates');
 const SKILL_SOURCE = path.join(PACKAGE_ROOT, 'skills', 'trellis', 'SKILL.md');
+const RESEARCH_SKILL_SOURCE = path.join(PACKAGE_ROOT, 'skills', 'trellis-research', 'SKILL.md');
 
 export const TEMPLATE_MAP = {
   'README.md': 'README.md',
@@ -63,6 +64,7 @@ export const TEMPLATE_MAP = {
 export { listProfiles };
 
 const SKILL_REL = '.agents/skills/trellis/SKILL.md';
+const RESEARCH_SKILL_REL = '.agents/skills/trellis-research/SKILL.md';
 const AGENTS_BEGIN = '<!-- trellis:begin -->';
 const AGENTS_END = '<!-- trellis:end -->';
 const AGENTS_BLOCK = [
@@ -75,7 +77,7 @@ const AGENTS_BLOCK = [
   AGENTS_END
 ].join('\n');
 
-function skillMetadata(skill, references = []) {
+function skillMetadata(skill, references = [], companions = []) {
   return {
     version: PROTOCOL_VERSION,
     sha256: sha256(skill),
@@ -84,6 +86,10 @@ function skillMetadata(skill, references = []) {
     references: references.map((reference) => ({
       path: reference.path,
       sha256: sha256(reference.text)
+    })),
+    companions: companions.map((companion) => ({
+      path: companion.path,
+      sha256: sha256(companion.text)
     }))
   };
 }
@@ -91,7 +97,8 @@ function skillMetadata(skill, references = []) {
 function sameSkillMetadata(previous, next) {
   if (!previous) return false;
   if (previous.version !== next.version || previous.sha256 !== next.sha256) return false;
-  return JSON.stringify(previous.references ?? null) === JSON.stringify(next.references ?? null);
+  return JSON.stringify(previous.references ?? null) === JSON.stringify(next.references ?? null) &&
+    JSON.stringify(previous.companions ?? null) === JSON.stringify(next.companions ?? null);
 }
 
 async function readSkillReferences() {
@@ -101,6 +108,16 @@ async function readSkillReferences() {
     references.push({ file: loaded.file, path: loaded.path, text: loaded.text });
   }
   return references;
+}
+
+async function readCompanionSkills() {
+  let text = null;
+  try {
+    text = await readText(RESEARCH_SKILL_SOURCE);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return text === null ? [] : [{ path: RESEARCH_SKILL_REL, text }];
 }
 
 async function writeReferenceFiles(root, references, { overwrite = false } = {}) {
@@ -182,6 +199,7 @@ export async function syncSkill(root, { force = false, agentsMd = 'auto' } = {})
     throw new UnavailableError('skill source is missing from this Trellis package', { path: SKILL_SOURCE });
   }
   const references = await readSkillReferences();
+  const companions = await readCompanionSkills();
   const state = await loadState(root);
   const existed = await exists(target);
   if (existed && !force) {
@@ -191,14 +209,14 @@ export async function syncSkill(root, { force = false, agentsMd = 'auto' } = {})
         path: SKILL_REL
       });
     }
-    if (!(await referenceFilesMatch(root, references))) {
-      throw new RefusedError('SKILL_EXISTS', 'skill references differ; pass --force to overwrite them', {
+    if (!(await referenceFilesMatch(root, references)) || !(await referenceFilesMatch(root, companions))) {
+      throw new RefusedError('SKILL_EXISTS', 'skill references or companion skill differ; pass --force to overwrite them', {
         path: `${SKILL_REL} + references`
       });
     }
     let agents = null;
     if (agentsMd !== false) agents = await syncAgentsPointer(root, { createOnly: agentsMd !== true });
-    const meta = skillMetadata(skill, references);
+    const meta = skillMetadata(skill, references, companions);
     if (!sameSkillMetadata(state.skill, meta)) {
       state.skill = meta;
       await saveState(root, state);
@@ -208,8 +226,11 @@ export async function syncSkill(root, { force = false, agentsMd = 'auto' } = {})
   await ensureDir(path.dirname(target));
   await writeText(target, skill);
   await writeReferenceFiles(root, references, { overwrite: true });
-  state.skill = skillMetadata(skill, references);
-  appendAudit(state, 'skill.synced', null, { path: SKILL_REL, force, references: references.length });
+  await writeReferenceFiles(root, companions, { overwrite: true });
+  state.skill = skillMetadata(skill, references, companions);
+  appendAudit(state, 'skill.synced', null, {
+    path: SKILL_REL, force, references: references.length, companions: companions.length
+  });
   await saveState(root, state);
   const agents = agentsMd !== false ? await syncAgentsPointer(root, { createOnly: agentsMd !== true }) : null;
   return { path: SKILL_REL, changed: existed, created: !existed, agents };
@@ -280,21 +301,28 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
   }
   if (skill !== null) {
     const references = await readSkillReferences();
+    const companions = await readCompanionSkills();
     await ensureDir(path.dirname(skillTarget));
     try {
       await writeTextExclusive(skillTarget, skill);
       created.push(SKILL_REL);
-      state.skill = skillMetadata(skill, references);
+      state.skill = skillMetadata(skill, references, companions);
       for (const reference of await writeReferenceFiles(root, references, { overwrite: false })) {
         created.push(reference.path);
+      }
+      for (const companion of await writeReferenceFiles(root, companions, { overwrite: false })) {
+        created.push(companion.path);
       }
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       try {
         if ((await readText(skillTarget)) === skill) {
-          state.skill = skillMetadata(skill, references);
+          state.skill = skillMetadata(skill, references, companions);
           for (const reference of await writeReferenceFiles(root, references, { overwrite: false })) {
             created.push(reference.path);
+          }
+          for (const companion of await writeReferenceFiles(root, companions, { overwrite: false })) {
+            created.push(companion.path);
           }
         }
       } catch {
