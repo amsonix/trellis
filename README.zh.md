@@ -201,7 +201,8 @@ DSH 配置：
 `trellis compact` 会把证据事件日志折叠成每条记录一行，并在 `audit.jsonl` 超过
 5 MB 时轮转；`--dry-run` 只报告大小。`--archive-retracted <天数>` 会把超过该
 天数的已撤回证据移到 `evidence/archive/T-*.jsonl`；通过或失败的证据不会被归档，
-因为验证还需要它们。
+因为验证还需要它们。`--board-only` 只压缩任务板，不改写 evidence、不轮转 audit、
+不清理日志；它隐含 `--board`，不能与 `--archive-retracted` / `--logs-keep` 同用。
 
 Spec Kit 用户可以用 [`examples/spec-kit/`](examples/spec-kit/) 把 `tasks.md`
 清单接进任务板：Spec Kit 管规格与计划，Trellis 记谁在做、凭什么算完成。
@@ -284,7 +285,7 @@ trellis lease status [--json]
 trellis lease release <T-NNN> --by <role>:<name>
 trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
 trellis reindex [dir] [--json]
-trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--json]
+trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--board] [--board-only] [--json]
 trellis export --a2a [dir] [--json]
 trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]
 trellis profile list [--json]

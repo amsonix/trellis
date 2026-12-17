@@ -129,6 +129,10 @@ export async function compactLogs(root, { days = 30, dryRun = false } = {}) {
 }
 
 export async function compact(root, options = {}) {
+  if (options.boardOnly) {
+    const board = await compactBoard(root, { dryRun: options.dryRun });
+    return { evidence: null, audit: null, logs: null, board };
+  }
   const board = options.board ? await compactBoard(root, { dryRun: options.dryRun }) : null;
   const evidence = await compactEvidence(root, options);
   const audit = await rotateAudit(root, options);

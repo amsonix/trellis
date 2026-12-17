@@ -150,7 +150,7 @@ const VALUE_OPTIONS = new Set([
   'commit'
 ]);
 
-const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'global', 'agents-md', 'permanent']);
+const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'board-only', 'global', 'agents-md', 'permanent']);
 
 // A flag is only accepted where it means something. Every other flag is a
 // usage error, so `task add --dry-run` cannot silently write a task.
@@ -159,7 +159,7 @@ const INIT_FLAGS = ['empty-tasks', 'agents-md'];
 const FLAG_SCOPES = {
   status: ['panel'],
   report: [],
-  compact: ['dry-run', 'board'],
+  compact: ['dry-run', 'board', 'board-only'],
   gate: ['approve', 'waive', 'permanent'],
   guard: ['observe', 'staged'],
   scope: ['apply', 'force'],
@@ -347,7 +347,7 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis lease reap --older-than <hours> --by human:<name> [--observe] [--dir <dir>]
   trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
   trellis reindex [dir] [--json]
-  trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--json]
+  trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--board-only] [--json]
   trellis export --a2a [dir] [--json]
   trellis a2a serve [dir] [--port <n>] [--no-cancel]
   trellis backup [dir] --out <directory>
@@ -457,7 +457,7 @@ const HELP = {
   'lease:heartbeat': ['Refresh a held lease after work (holder only).', 'trellis lease heartbeat <T-NNN> --by <role>:<name>'],
   guard: ['Check a set of paths against the task scope and held leases.', 'trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe]'],
   reindex: ['Rebuild state.json from the artifacts.', 'trellis reindex [dir] [--json]'],
-  compact: ['Fold the evidence log, rotate audit.jsonl, and optionally compact closed board rows.', 'trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--json]'],
+  compact: ['Fold the evidence log, rotate audit.jsonl, and optionally compact closed board rows. --board-only limits compaction to the task board.', 'trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--board-only] [--json]'],
   scope: ['Write-scope helpers.', 'trellis scope suggest --task <T-NNN> [--apply --by <role>:<name>]'],
   'scope:suggest': ['Suggest a file-level scope from commits for the task.', 'trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]'],
   export: ['Read-only projections.', 'trellis export --a2a [dir] [--json]'],
@@ -570,11 +570,16 @@ function printReport(data) {
 }
 
 function printCompact(data) {
-  const { before, after } = data.evidence;
-  const suffix = data.evidence.dryRun ? ' (dry run)' : '';
-  console.log(`evidence: ${before.lines} events / ${before.bytes} B -> ${after.lines} records / ${after.bytes} B${suffix}`);
-  if (data.evidence.archived > 0) {
-    console.log(`archived: ${data.evidence.archived} retracted record(s) -> ${data.evidence.archive}${suffix}`);
+  const dryRun = Boolean(data.evidence?.dryRun ?? data.board?.dryRun ?? data.audit?.dryRun);
+  const suffix = dryRun ? ' (dry run)' : '';
+  if (data.evidence) {
+    const { before, after } = data.evidence;
+    console.log(`evidence: ${before.lines} events / ${before.bytes} B -> ${after.lines} records / ${after.bytes} B${suffix}`);
+    if (data.evidence.archived > 0) {
+      console.log(`archived: ${data.evidence.archived} retracted record(s) -> ${data.evidence.archive}${suffix}`);
+    }
+  } else {
+    console.log('evidence: skipped (--board-only)');
   }
   if (data.audit) {
     console.log(`audit: rotated ${data.audit.from} (${data.audit.bytes} B) -> ${data.audit.to}${suffix}`);
@@ -1804,6 +1809,13 @@ async function dispatch(args) {
   }
 
   if (command === 'compact') {
+    const boardOnly = Boolean(options['board-only']);
+    if (boardOnly && options['archive-retracted'] !== undefined) {
+      throw new UsageError('--board-only cannot be combined with --archive-retracted');
+    }
+    if (boardOnly && options['logs-keep'] !== undefined) {
+      throw new UsageError('--board-only cannot be combined with --logs-keep');
+    }
     const archiveRetractedDays = Number.parseInt(options['archive-retracted'] ?? '0', 10);
     if (!Number.isFinite(archiveRetractedDays) || archiveRetractedDays < 0) {
       throw new UsageError('--archive-retracted needs a positive number of days');
@@ -1819,7 +1831,8 @@ async function dispatch(args) {
       dryRun: Boolean(options['dry-run']),
       archiveRetractedDays,
       logsKeepDays,
-      board: Boolean(options.board)
+      board: Boolean(options.board || boardOnly),
+      boardOnly
     });
     return { data, exitCode: 0, print: () => printCompact(data) };
   }

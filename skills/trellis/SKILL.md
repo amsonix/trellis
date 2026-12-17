@@ -303,7 +303,7 @@ trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <tex
 trellis gate <G0..G7> --waive --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date> | --permanent] [--check <CODE>]
 
 trellis reindex [dir] [--json]
-trellis compact [dir] [--dry-run] [--board] [--json]
+trellis compact [dir] [--dry-run] [--board] [--board-only] [--json]
 trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]
 trellis profile list [--json]
 trellis trust list [dir] --json

@@ -475,7 +475,9 @@ twenty seconds is treated as stale.
 Audit entries are appended to `.trellis/audit.jsonl`; `state.json` keeps the most
 recent 200 so it does not grow with history. `compact` folds the evidence log into
 one record per id, can archive retracted records older than a cutoff, and
-rotates the audit stream past 5 MB. `TRELLIS_STRICT=1` makes `task claim`
+rotates the audit stream past 5 MB. `compact --board-only` compacts only the task
+board and leaves evidence, audit rotation and logs untouched; it implies
+`--board` and rejects `--archive-retracted`/`--logs-keep`. `TRELLIS_STRICT=1` makes `task claim`
 refuse before `G4` instead of only warning.
 
 `doctor` reports the node version, git availability, state, task table, evidence
@@ -633,7 +635,8 @@ Implemented through `0.2.x`:
 - `trust add/list` with `.trellis/trust.json` and signature checks in `check`/`doctor`;
 - change-level loop (`changes.jsonl`), numbered acceptance criteria and
   evidence verification levels, waiver objects with expiry, canonical board
-  root refusal for copied worktree boards, board compaction (`compact --board`),
+  root refusal for copied worktree boards, board compaction (`compact --board`,
+  `compact --board-only`),
   lease heartbeats and `lease reap --observe`, integration intents
   (`integrations.jsonl`), record task links with `--global`;
 - skill hash tracking in `state.json` and `doctor`, optional managed

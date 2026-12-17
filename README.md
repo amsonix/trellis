@@ -256,7 +256,9 @@ that no evidence record references.
 rotates `audit.jsonl` when it exceeds 5 MB; `--dry-run` reports the sizes.
 `--archive-retracted <days>` moves retracted records older than that to
 `evidence/archive/T-*.jsonl`; passing or failing evidence is never archived, because
-verification still needs it.
+verification still needs it. `--board-only` limits the command to compacting task
+board rows and leaves evidence, audit rotation and logs untouched; it implies
+`--board` and cannot be combined with `--archive-retracted` or `--logs-keep`.
 
 ### A2A endpoint
 
@@ -400,7 +402,7 @@ trellis trust add --role <role> --key <public-key.pem> --by human:<name>
 trellis trust list [dir] [--json]
 trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
 trellis reindex [dir] [--json]
-trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--json]
+trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--board-only] [--json]
 trellis skill sync [dir] [--force] [--agents-md]
 trellis export --a2a [dir] [--json]
 trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]

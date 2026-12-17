@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.12.2] - 2026-12-17
+
+### Added
+
+- `compact --board-only` compacts only the task board: evidence shards, audit
+  rotation and log compaction are untouched. It implies `--board`, works with
+  `--dry-run`, and rejects `--archive-retracted` / `--logs-keep`.
+- 482 `node:test` cases.
+
 ## [0.12.1] - 2026-12-16
 
 ### Fixed
@@ -1772,3 +1781,4 @@ All notable changes to this project are recorded here. The format follows
 [0.11.0]: https://github.com/amsonix/trellis/releases/tag/v0.11.0
 [0.12.0]: https://github.com/amsonix/trellis/releases/tag/v0.12.0
 [0.12.1]: https://github.com/amsonix/trellis/releases/tag/v0.12.1
+[0.12.2]: https://github.com/amsonix/trellis/releases/tag/v0.12.2

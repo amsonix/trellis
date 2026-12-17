@@ -156,3 +156,61 @@ test('compactBoard truncates a long done title and archives the full text', asyn
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+
+test('compact --board-only leaves evidence, audit, and state untouched', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-board-only-'));
+  try {
+    await admitted(dir);
+    const added = await addTask(dir, {
+      title: 'Board only', scope: 'bench/only', acceptance: long, verification: long,
+      by: 'coordinator:kim'
+    });
+    await completeTask(dir, added.task.id, { by: 'executor:w1' });
+    const evidenceFile = path.join(dir, `.trellis/evidence/${added.task.id}.jsonl`);
+    const auditFile = path.join(dir, '.trellis/audit.jsonl');
+    const stateFile = path.join(dir, '.trellis/state.json');
+    const before = {
+      evidence: await readFile(evidenceFile, 'utf8'),
+      audit: await readFile(auditFile, 'utf8'),
+      state: await readFile(stateFile, 'utf8')
+    };
+    const result = await compact(dir, { boardOnly: true });
+    assert.equal(result.board.compacted, 1);
+    assert.equal(result.evidence, null);
+    assert.equal(result.audit, null);
+    assert.equal(result.logs, null);
+    assert.equal(await readFile(evidenceFile, 'utf8'), before.evidence);
+    assert.equal(await readFile(auditFile, 'utf8'), before.audit);
+    assert.equal(await readFile(stateFile, 'utf8'), before.state);
+    assert.ok((await readFile(path.join(dir, '.trellis/docs/TASKS.md'), 'utf8')).includes('see .trellis/reports/board/'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the CLI exposes --board-only and rejects conflicting maintenance flags', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-board-only-cli-'));
+  try {
+    await admitted(dir);
+    const added = await addTask(dir, {
+      title: 'CLI board only', scope: 'bench/onlycli', acceptance: long, verification: long,
+      by: 'coordinator:kim'
+    });
+    await completeTask(dir, added.task.id, { by: 'executor:w1' });
+    const result = await runCli(['compact', '--board-only', '--dry-run', '--dir', dir]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /evidence: skipped \(--board-only\)/);
+    assert.match(result.stdout, /board: compacted 1 done row\(s\)/);
+    assert.match(result.stdout, /\(dry run\)/);
+
+    let bad = await runCli(['compact', '--board-only', '--archive-retracted', '1', '--dir', dir]);
+    assert.equal(bad.code, 2);
+    assert.match(bad.stderr, /cannot be combined/);
+    bad = await runCli(['compact', '--board-only', '--logs-keep', '30', '--dir', dir]);
+    assert.equal(bad.code, 2);
+    assert.match(bad.stderr, /cannot be combined/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
