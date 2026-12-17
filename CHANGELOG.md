@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.0] - 2026-12-18
+
+### Changed
+
+- **MCP default surface is now `core`.** The server exposes 14 read tools by
+  default (25 with `TRELLIS_MCP_WRITE=1`) instead of all 41; the remaining
+  doc/plan/report/profile/export reads and init/adr/report-save/cancel/recover/
+  retract/reindex/compact writes require `TRELLIS_MCP_TOOLSET=full` (alias
+  `all`). This keeps the default tool schemas cheap for a host context budget;
+  gate approval remains CLI-only.
+- README, README.zh and SPEC describe the core default and the full opt-in;
+  tests cover the 14/25/41 counts.
+
 ## [0.17.0] - 2026-12-18
 
 ### Changed
@@ -1891,3 +1904,4 @@ All notable changes to this project are recorded here. The format follows
 [0.15.0]: https://github.com/amsonix/trellis/releases/tag/v0.15.0
 [0.16.0]: https://github.com/amsonix/trellis/releases/tag/v0.16.0
 [0.17.0]: https://github.com/amsonix/trellis/releases/tag/v0.17.0
+[0.18.0]: https://github.com/amsonix/trellis/releases/tag/v0.18.0

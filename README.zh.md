@@ -153,16 +153,25 @@ cp -R skills/trellis ~/.agents/skills/trellis
 
 ## MCP 服务
 
-`bin/trellis-mcp.mjs` 是一个零依赖的 stdio MCP 服务。默认只暴露读工具：
-`trellis_status`、`trellis_check`、`trellis_next`、`trellis_brief`、`trellis_guide`、
-`trellis_report`、`trellis_task_list`、`trellis_evidence_list`、`trellis_verify`、
-`trellis_lease_status`、`trellis_profile_list`、`trellis_export_a2a`。
+`bin/trellis-mcp.mjs` 是一个零依赖的 stdio MCP 服务。默认是 core 日常循环工具集：
+14 个读工具（`trellis_status`、`trellis_check`、`trellis_next`、`trellis_brief`、
+`trellis_guide`、`trellis_report`、`trellis_task_list`、`trellis_task_show`、
+`trellis_evidence_list`、`trellis_record_list`、`trellis_record_show`、
+`trellis_verify`、`trellis_lease_status`、`trellis_search`）。
 
-设置 `TRELLIS_MCP_WRITE=1` 后额外暴露写工具：`trellis_init`、
-`trellis_task_add`、`trellis_task_ask`、`trellis_task_answer`、
-`trellis_task_claim`、`trellis_task_report`、`trellis_evidence_add`、
-`trellis_evidence_retract`、`trellis_lease_release`、`trellis_task_recover`、
-`trellis_reindex`、`trellis_compact`。
+设置 `TRELLIS_MCP_WRITE=1` 后追加 11 个 core 写工具：`trellis_task_add`、
+`trellis_task_edit`、`trellis_task_claim`、`trellis_task_finish`、
+`trellis_task_report`、`trellis_task_ask`、`trellis_task_answer`、
+`trellis_evidence_add`、`trellis_record_add`、`trellis_record_resolve`、
+`trellis_lease_release`。
+
+需要完整 41 工具面时显式设置 `TRELLIS_MCP_TOOLSET=full`：其余读工具
+（`trellis_doc_list`、`trellis_doc_show`、`trellis_doc_check`、
+`trellis_plan_coverage`、`trellis_task_reports`、`trellis_task_report_show`、
+`trellis_profile_list`、`trellis_export_a2a`）与写工具（`trellis_init`、
+`trellis_adr_new`、`trellis_task_report_save`、`trellis_task_cancel`、
+`trellis_task_recover`、`trellis_evidence_retract`、`trellis_reindex`、
+`trellis_compact`）。
 
 gate 批准**故意不暴露**：批准者不能是产出这项工作的角色，这个决定留在 CLI 里。
 

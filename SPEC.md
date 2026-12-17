@@ -693,11 +693,13 @@ Implemented through `0.2.x`:
   `trellis guide`, `brief.guide`, five model-invoked companion skills
   (`trellis-research`, `trellis-inquiry`, `trellis-domain`, `trellis-review`,
   `trellis-debug`) that route to the guides, one `state.skill.files` manifest
-  for all 13 installed guide/companion files, and a `core` MCP toolset
-  including `trellis_guide`;
+  for all 13 installed guide/companion files, and the default `core` MCP
+  toolset including `trellis_guide`;
 - `TRELLIS_AGENT` attribution and `TRELLIS_STRICT=1`;
-- an MCP server (`bin/trellis-mcp.mjs`): read tools by default, write tools
-  behind `TRELLIS_MCP_WRITE=1`, and never gate approval. Every tool carries
+- an MCP server (`bin/trellis-mcp.mjs`): the core day-to-day toolset is the
+  default (14 reads; 11 writes behind `TRELLIS_MCP_WRITE=1`);
+  `TRELLIS_MCP_TOOLSET=full` (alias `all`) exposes the complete 41-tool
+  surface; gate approval is never exposed. Every tool carries
   `annotations`, so a client can tell a read from a write instead of assuming
   the spec default (`destructiveHint: true`). A disabled tool answers as a tool
   error (`isError: true`) rather than an unknown method, so the model reads the

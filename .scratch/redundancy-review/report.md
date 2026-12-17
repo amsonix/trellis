@@ -128,3 +128,11 @@
 `task add --parent/--follow-up-of`；`board strip` 标为 expert（`meta.expert`），
 常规板清理指向 `compact --board-only`。帮助文本与 README/SPEC 同步标注。
 旧入口未删除，仍由测试覆盖（新增 `test/legacy-paths.test.mjs`；493 测试）。
+
+
+## 0.18.0（2026-12-18）
+
+把 MCP 默认面从完整 41 工具收到 `core`：默认 14 个读，`TRELLIS_MCP_WRITE=1`
+时 25 个（14 读 + 11 写）；完整 41 工具需显式 `TRELLIS_MCP_TOOLSET=full`
+（`all` 为别名）。README/README.zh/SPEC 与测试同步。仍待做：`status` / `report`
+/ `brief` / `next` 字段去重；删除已 deprecated 的旧入口。

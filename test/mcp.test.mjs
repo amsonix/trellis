@@ -56,7 +56,7 @@ async function withClient(env, run) {
 const call = (client, name, args = {}) => client.request('tools/call', { name, arguments: args });
 const payload = (response) => JSON.parse(response.result.content[0].text);
 
-test('the MCP server exposes read tools and never a gate approval', async () => {
+test('the MCP server exposes the core read tools by default and never a gate approval', async () => {
   await withClient({}, async (client) => {
     const init = await client.request('initialize', { protocolVersion: '2025-06-18' });
     assert.equal(init.result.serverInfo.name, 'trellis');
@@ -64,10 +64,13 @@ test('the MCP server exposes read tools and never a gate approval', async () => 
 
     const list = await client.request('tools/list');
     const names = list.result.tools.map((tool) => tool.name);
+    assert.equal(names.length, 14, 'default surface is the 14-tool core read set');
     assert.ok(names.includes('trellis_status'));
     assert.ok(names.includes('trellis_brief'));
     assert.ok(names.includes('trellis_report'));
-    assert.ok(names.includes('trellis_export_a2a'));
+    assert.ok(names.includes('trellis_guide'));
+    assert.ok(!names.includes('trellis_export_a2a'), 'rare read tools need TRELLIS_MCP_TOOLSET=full');
+    assert.ok(!names.includes('trellis_doc_list'));
     assert.ok(!names.includes('trellis_task_claim'));
     assert.ok(names.every((name) => !name.includes('gate')));
 
@@ -117,7 +120,7 @@ test('write tools appear only with TRELLIS_MCP_WRITE=1 and claim tasks', async (
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-mcp-write-'));
   await initProject({ dir, name: 'demo', profile: 'generic' });
   try {
-    await withClient({ TRELLIS_MCP_WRITE: '1' }, async (client) => {
+    await withClient({ TRELLIS_MCP_WRITE: '1', TRELLIS_MCP_TOOLSET: 'full' }, async (client) => {
       await client.request('initialize', { protocolVersion: '2025-06-18' });
       const list = await client.request('tools/list');
       const names = list.result.tools.map((tool) => tool.name);
@@ -155,16 +158,27 @@ test('write tools appear only with TRELLIS_MCP_WRITE=1 and claim tasks', async (
   }
 });
 
-test('TRELLIS_MCP_TOOLSET=core offers a smaller reading/writing surface', async () => {
-  await withClient({ TRELLIS_MCP_TOOLSET: 'core', TRELLIS_MCP_WRITE: '1' }, async (client) => {
+test('the default MCP toolset is core (25 tools with writes); TRELLIS_MCP_TOOLSET=full restores all 41', async () => {
+  await withClient({ TRELLIS_MCP_WRITE: '1' }, async (client) => {
     const list = await client.request('tools/list');
     const names = list.result.tools.map((tool) => tool.name);
-    assert.ok(names.length < 30, `core toolset is still ${names.length} tools`);
+    assert.equal(names.length, 25, '14 core reads + 11 core writes with TRELLIS_MCP_WRITE=1');
     assert.ok(names.includes('trellis_status'));
     assert.ok(names.includes('trellis_next'));
     assert.ok(names.includes('trellis_guide'));
     assert.ok(names.includes('trellis_task_claim'));
     assert.ok(!names.includes('trellis_adr_new'), 'rarely used write tools stay out of core');
     assert.ok(!names.includes('trellis_export_a2a'));
+  });
+  await withClient({ TRELLIS_MCP_TOOLSET: 'full', TRELLIS_MCP_WRITE: '1' }, async (client) => {
+    const list = await client.request('tools/list');
+    const names = list.result.tools.map((tool) => tool.name);
+    assert.equal(names.length, 41);
+    assert.ok(names.includes('trellis_export_a2a'));
+    assert.ok(names.includes('trellis_adr_new'));
+  });
+  await withClient({ TRELLIS_MCP_TOOLSET: 'all' }, async (client) => {
+    const list = await client.request('tools/list');
+    assert.equal(list.result.tools.length, 22, 'all is an alias of full for reads');
   });
 });

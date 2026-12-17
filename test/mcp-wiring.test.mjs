@@ -16,6 +16,7 @@ import { approveGate } from '../src/core/gates.mjs';
 // as the CLI: `trellis_task_finish` declared no disposition and passed none, so
 // every call failed while every library test passed.
 process.env.TRELLIS_MCP_WRITE = '1';
+process.env.TRELLIS_MCP_TOOLSET = 'full';
 const { tools } = await import('../src/mcp/server.mjs');
 
 const bin = fileURLToPath(new URL('../bin/trellis-mcp.mjs', import.meta.url));

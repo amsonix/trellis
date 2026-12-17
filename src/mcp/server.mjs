@@ -658,7 +658,10 @@ const CORE_TOOLS = new Set([
   'trellis_evidence_add', 'trellis_record_add', 'trellis_record_resolve',
   'trellis_lease_release'
 ]);
-const TOOLSET = process.env.TRELLIS_MCP_TOOLSET === 'core' ? 'core' : 'all';
+// The daily loop is the default surface. A host that wants the whole protocol
+// (documents, plans, adr/init/compact, report-save, …) must ask for it.
+const TOOLSET_REQUEST = String(process.env.TRELLIS_MCP_TOOLSET ?? '').trim().toLowerCase();
+const TOOLSET = TOOLSET_REQUEST === 'full' || TOOLSET_REQUEST === 'all' ? 'full' : 'core';
 const allTools = WRITE_ENABLED
   ? [...hinted(readTools, true), ...hinted(writeTools, false)]
   : hinted(readTools, true);

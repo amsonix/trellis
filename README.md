@@ -205,29 +205,28 @@ cp -R skills/trellis ~/.agents/skills/trellis
 ## MCP server
 
 `bin/trellis-mcp.mjs` is a dependency-free MCP server over stdio. By default it
-exposes the read side: `trellis_status`, `trellis_check`, `trellis_next`,
-`trellis_brief`, `trellis_guide`, `trellis_report`, `trellis_doc_list`, `trellis_doc_show`,
-`trellis_doc_check`, `trellis_plan_coverage`, `trellis_task_list`,
-`trellis_task_show`, `trellis_task_reports`, `trellis_task_report_show`,
+exposes the core day-to-day loop: 14 read tools — `trellis_status`,
+`trellis_check`, `trellis_next`, `trellis_brief`, `trellis_guide`,
+`trellis_report`, `trellis_task_list`, `trellis_task_show`,
 `trellis_evidence_list`, `trellis_record_list`, `trellis_record_show`,
-`trellis_verify`, `trellis_lease_status`, `trellis_search`,
-`trellis_profile_list` and `trellis_export_a2a`.
+`trellis_verify`, `trellis_lease_status` and `trellis_search`.
 
-With `TRELLIS_MCP_WRITE=1` it also exposes `trellis_init`, `trellis_adr_new`,
-`trellis_task_add`, `trellis_task_edit`, `trellis_task_claim`,
-`trellis_task_finish`, `trellis_task_report`, `trellis_task_report_save`,
-`trellis_task_ask`, `trellis_task_answer`, `trellis_task_cancel`,
-`trellis_task_recover`, `trellis_record_add`, `trellis_record_resolve`,
-`trellis_evidence_add`, `trellis_evidence_retract`, `trellis_lease_release`,
-`trellis_reindex` and `trellis_compact`.
+With `TRELLIS_MCP_WRITE=1` it adds the 11 core writes: `trellis_task_add`,
+`trellis_task_edit`, `trellis_task_claim`, `trellis_task_finish`,
+`trellis_task_report`, `trellis_task_ask`, `trellis_task_answer`,
+`trellis_evidence_add`, `trellis_record_add`, `trellis_record_resolve` and
+`trellis_lease_release`.
+
+Set `TRELLIS_MCP_TOOLSET=full` for the complete 41-tool surface: the remaining
+reads (`trellis_doc_list`, `trellis_doc_show`, `trellis_doc_check`,
+`trellis_plan_coverage`, `trellis_task_reports`, `trellis_task_report_show`,
+`trellis_profile_list`, `trellis_export_a2a`) and the remaining writes
+(`trellis_init`, `trellis_adr_new`, `trellis_task_report_save`,
+`trellis_task_cancel`, `trellis_task_recover`, `trellis_evidence_retract`,
+`trellis_reindex`, `trellis_compact`).
 
 Gate approval is deliberately **not** exposed: a gate approver must not be the
 role that produced the work, so that decision stays in the CLI.
-
-Set `TRELLIS_MCP_TOOLSET=core` to expose only the day-to-day loop (14 read
-tools, plus 11 writes when `TRELLIS_MCP_WRITE=1`) instead of the full 41-tool
-surface. This keeps tool schemas cheap for a host with a small context budget;
-the full set stays the default.
 
 DSH configuration:
 
