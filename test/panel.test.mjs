@@ -30,7 +30,7 @@ test('the panel keeps every line the same display width', () => {
     checks: { summary: { pass: 1, warn: 0, fail: 0, unavailable: 0 } },
     leases: [{ taskId: 'T-002', actor: 'executor:x', createdAt: new Date().toISOString() }],
     attention: [{ code: 'X', message: '**bold** `code` 中文' }],
-    next: { kind: 'tasks', tasks: [{ id: 'T-002', title: '**Implement** `thing`', role: 'executor' }] }
+    next: { kind: 'tasks', tasksTotal: 1, command: 'trellis next' }
   };
   const panel = renderStatusPanel(data);
   const lines = panel.split('\n');

@@ -4,6 +4,24 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.19.0] - 2026-12-18
+
+### Changed
+
+- **`status.next` is now a summary, not a second candidate set.** It contains
+  `kind`, `needsUser`, `reason`, command/gate metadata and the total ready-task
+  count, but no `tasks` cards. Call `next` for the only authorized task
+  candidate list. On the realistic 1,400-task payload fixture, `status --json`
+  measured 21,075 B,
+  down from the recorded 31,976 B baseline (~34% smaller).
+- The human status listing and panel now show the ready-task count and point to
+  `trellis next`, rather than repeating task IDs/titles already returned by
+  `next`.
+- **JSON compatibility note:** clients reading `status.next.tasks` must switch
+  to calling `next`; the field has been removed. `report.next` remains a
+  compact next-action summary.
+- 494 `node:test` cases.
+
 ## [0.18.0] - 2026-12-18
 
 ### Changed
@@ -1905,3 +1923,4 @@ All notable changes to this project are recorded here. The format follows
 [0.16.0]: https://github.com/amsonix/trellis/releases/tag/v0.16.0
 [0.17.0]: https://github.com/amsonix/trellis/releases/tag/v0.17.0
 [0.18.0]: https://github.com/amsonix/trellis/releases/tag/v0.18.0
+[0.19.0]: https://github.com/amsonix/trellis/releases/tag/v0.19.0

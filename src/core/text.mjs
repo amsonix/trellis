@@ -92,8 +92,7 @@ export function renderStatusPanel(data) {
   const next = data.next ?? {};
   if (next.kind === 'gate') lines.push(`next: gate ${next.gate?.id ?? ''} ${next.gate?.title ?? ''}`.trim());
   else if (next.kind === 'tasks') {
-    const first = next.tasks?.[0];
-    lines.push(first ? `next: ${first.id} ${stripMarkdown(first.title)} (${first.role})` : 'next: tasks');
+    lines.push(`next: ${next.tasksTotal ?? next.candidateCount ?? 0} task(s) ready; run trellis next for candidates`);
   } else lines.push(`next: waiting${next.reason ? ` (${stripMarkdown(next.reason)})` : ''}`);
 
   const width = Math.min(100, Math.max(48, ...lines.map((line) => displayWidth(line))));

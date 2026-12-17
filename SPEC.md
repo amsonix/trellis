@@ -553,6 +553,10 @@ claim failure re-run `next` rather than switching to `task list`. `task list`
 is a diagnostic and backlog view, never a selection input. `--batch` is a
 candidate set, not a reservation; `claim` is the lock.
 
+`status.next` is only a compact summary (`kind`, `needsUser`, `reason`, command,
+gate metadata and total ready-task count); it does not contain task cards and is
+not a candidate set. A runtime that needs to act must call `next`.
+
 The array is bounded: `next` returns at most 10 tasks by default (`--limit`
 raises it) and reports `tasksTotal` and `truncated` alongside it. A truncated
 batch is still the candidate set; re-run `next` after claiming to see the

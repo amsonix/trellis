@@ -136,3 +136,12 @@
 时 25 个（14 读 + 11 写）；完整 41 工具需显式 `TRELLIS_MCP_TOOLSET=full`
 （`all` 为别名）。README/README.zh/SPEC 与测试同步。仍待做：`status` / `report`
 / `brief` / `next` 字段去重；删除已 deprecated 的旧入口。
+
+
+## 0.19.0（2026-12-18）
+
+`status.next` 不再重复返回 `next` 的 task cards，只含 kind/needsUser/reason、gate/command
+摘要与 ready task 总数；调用 `next` 才得到候选集。status 人类输出也改为提示候选数量并
+指向 `trellis next`。大型 realistic fixture 上 `status --json`：31,976 → 21,075 B（约 -34%）。
+JSON 消费者若读取 `status.next.tasks` 需迁移到 `next.tasks`；这是有意收窄 public shape。
+核心候选集契约不变。测试 494/494。

@@ -620,7 +620,7 @@ function printStatus(data) {
     console.log(`  approve ${data.next.gate.id} (${data.next.gate.title})`);
     console.log(`  ${data.next.command}`);
   } else if (data.next.kind === 'tasks') {
-    for (const task of data.next.tasks) console.log(`  ${task.id} ${task.title} (${task.role})`);
+    console.log(`  ${data.next.tasksTotal} task(s) ready; run ${data.next.command} for the candidate set`);
   } else {
     console.log('  waiting: no gate or task is actionable');
   }

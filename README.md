@@ -262,6 +262,13 @@ A runtime loops: run the `tasks` batch, claim each task, record evidence, report
 a task review, a stale approval, a blocked task or a failing check. Ready work
 never waits for a person; decisions do.
 
+`status` is a compact snapshot, not another candidate-selection API. Its
+`next` field contains only the kind, reason/command and total ready-task count;
+it does not embed task cards. Call `next` to fetch the actionable candidates.
+This keeps the dashboard and the selection contract separate and avoids
+repeating the task payload. In JSON, `status.next.tasks` is no longer returned;
+clients that need task cards must call `next`.
+
 Writes are serialized through `.trellis/.lock`: two agents claiming, recording
 evidence or asking questions at the same time queue behind each other instead of
 overwriting one another. A lock older than twenty seconds is treated as stale and

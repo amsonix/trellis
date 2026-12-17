@@ -886,7 +886,30 @@ export async function projectStatus(root) {
   const changes = await gateChanges(root, state);
   const checksResult = await runChecks(root, null, { changes });
   const attention = await buildAttention(root, state, tasks, checksResult.checks);
-  const next = await nextFrom(root, state, tasks, checksResult.checks, null, { changes });
+  // Status only needs the routing decision and count; do not build task cards
+  // that `next` will return separately as the authoritative candidate set.
+  const nextResult = await nextFrom(root, state, tasks, checksResult.checks, null, { changes, limit: 0 });
+  // `status` is a snapshot, not a second candidate-selection surface. Keep a
+  // compact summary here; runtimes must call `next` for the only authorized
+  // task candidate set. This avoids returning the same task cards in two APIs.
+  const next = {
+    kind: nextResult.kind,
+    needsUser: nextResult.needsUser,
+    reason: nextResult.reason,
+    ...(nextResult.kind === 'gate' ? {
+      gate: {
+        id: nextResult.gate?.id ?? null,
+        title: nextResult.gate?.title ?? null,
+        task: nextResult.gate?.task ?? null
+      },
+      command: nextResult.command ?? null
+    } : {}),
+    ...(nextResult.kind === 'tasks' ? {
+      source: nextResult.source ?? null,
+      tasksTotal: nextResult.tasksTotal ?? 0,
+      command: 'trellis next'
+    } : {})
+  };
   const leases = await leaseStatus(root);
   const changeList = await listChanges(root);
   const gates = gateSummary(state);

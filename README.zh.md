@@ -207,6 +207,10 @@ DSH 配置：
 → 再调 `next`。只有 `needsUser` 为 true 时才停——gate 审批、任务评审、失效的批准、
 被阻塞的任务或失败的检查。就绪的工作不等任何人，需要决策的才等。
 
+`status` 只返回下一步摘要（kind、reason/command、候选数量），不重复嵌入任务卡片；
+可执行候选只以 `next.tasks` 为准。JSON 中的 `status.next.tasks` 不再返回；需要任务卡片时
+必须调用 `next`。这保持 `status` 为紧凑快照、`next` 为唯一候选集接口。
+
 写入通过 `.trellis/.lock` 串行：两个 Agent 同时 claim、记证据或提问时会排队，
 而不是互相覆盖。超过 20 秒的锁视为陈旧，会被接管；持锁期间每 5 秒刷新一次时间戳。
 

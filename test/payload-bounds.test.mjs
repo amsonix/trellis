@@ -11,8 +11,8 @@ import { approveGate } from '../src/core/gates.mjs';
 import { addRecord } from '../src/core/records.mjs';
 import { clearTaskCache } from '../src/core/tasks.mjs';
 
-// A 1,400-task board in execution produced a 1.39 MB `status --json`: 850 KB of
-// embedded next tasks and 451 KB of attention. An agent reads that in one call.
+// Keep the large-board `status` snapshot small: task candidates belong only to
+// `next`, not duplicated inside `status.next`.
 const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
 
@@ -53,11 +53,15 @@ test('status and next stay inside a payload budget on a large board', async () =
     ]) await approveGate(dir, gate, { by });
 
     const status = await run(dir, ['status', '--json']);
-    // Measured 31,976 B with realistic widths; the budget is a ceiling, not a target.
-    assert.ok(status.bytes < 64 * 1024, `status --json was ${status.bytes} bytes`);
+    // Baseline was 31,976 B; status no longer duplicates the next task cards.
+    assert.ok(status.bytes < 24 * 1024, `status --json was ${status.bytes} bytes`);
     assert.ok(status.data.attention.length <= 50, `attention had ${status.data.attention.length}`);
     assert.ok(status.data.attentionTotal > 50, 'attentionTotal must report the real count');
     assert.equal(status.data.attentionTruncated, true);
+    assert.equal(status.data.next.kind, 'tasks');
+    assert.equal(status.data.next.tasksTotal, 1400);
+    assert.equal('tasks' in status.data.next, false, 'status must not duplicate next candidate cards');
+    assert.equal('candidateCount' in status.data.next, false, 'status is not a candidate-selection surface');
 
     const next = await run(dir, ['next', '--json']);
     assert.ok(next.bytes < 24 * 1024, `next --json was ${next.bytes} bytes`);
