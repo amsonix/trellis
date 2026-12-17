@@ -134,8 +134,9 @@ agent 运行时如何操作本项目的 skill（见 [Agent skill](#agent-skill)�
 `trellis-domain`（术语/不变量/ADR → GLOSSARY/INVARIANTS/ARCHITECTURE/ADR）、
 `trellis-review`（G5/G6 两轴评审 → 证据/记录/任务报告）、`trellis-debug`（bug
 任务先造红循环 → 证据账本/任务报告）。它们使用宿主自己的联网/文件/子 agent
-工具（Trellis core 不联网、不含 LLM），不另造文档；哈希记在
-`state.skill.companions`，`doctor` 报 `COMPANION_OK/DRIFT/MISSING/UNTRACKED`。
+工具（Trellis core 不联网、不含 LLM），不另造文档；它们是薄入口，只指向对应
+gate guide（方法唯一真源）；哈希与 guide 一起记在 `state.skill.files`，`doctor`
+报 `SKILL_FILE_OK/DRIFT/MISSING/UNTRACKED`。
 
 skill 里是真正要紧的规则：先 claim 任务再写它的写域；`done` 报告之前先记录通过
 证据；卡住时只问一个问题；绝不为自己的产出批准 gate。同样的 brief 也可以直接从

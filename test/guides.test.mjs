@@ -14,8 +14,10 @@ test('init installs the G0-G7 guides, tracks their hashes, and recommends the G0
     const init = await runCli(['init', dir, '--name', 'guidecheck']);
     assert.equal(init.code, 0, init.stderr);
     const state = await loadState(dir);
-    assert.equal(state.skill.references.length, 8);
-    for (const reference of state.skill.references) {
+    assert.equal(state.skill.files.length, 13);
+    const guides = state.skill.files.filter((file) => file.path.includes('/references/'));
+    assert.equal(guides.length, 8);
+    for (const reference of guides) {
       assert.match(reference.sha256, /^[0-9a-f]{64}$/);
       assert.ok((await readFile(path.join(dir, reference.path), 'utf8')).length > 500);
     }
@@ -35,8 +37,8 @@ test('init installs the G0-G7 guides, tracks their hashes, and recommends the G0
     assert.ok(brief.read.includes('.trellis/PROJECT.md'));
 
     const check = await doctor(dir);
-    assert.ok(check.checks.some((item) => item.code === 'GUIDE_OK' && item.severity === 'pass'));
-    assert.equal(check.checks.some((item) => item.code === 'GUIDE_MISSING'), false);
+    assert.ok(check.checks.some((item) => item.code === 'SKILL_FILE_OK' && item.severity === 'pass'));
+    assert.equal(check.checks.some((item) => item.code === 'SKILL_FILE_MISSING'), false);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -49,15 +51,15 @@ test('doctor reports guide drift/missing and skill sync --force repairs them', a
     const guidePath = path.join(dir, '.agents/skills/trellis/references/g1-research.md');
     await writeFile(guidePath, 'custom guide edit\n');
     let checks = (await doctor(dir)).checks;
-    assert.ok(checks.some((item) => item.code === 'GUIDE_DRIFT' && item.severity === 'warn'));
+    assert.ok(checks.some((item) => item.code === 'SKILL_FILE_DRIFT' && item.severity === 'warn'));
     await assert.rejects(() => syncSkill(dir), (error) => error.code === 'SKILL_EXISTS');
     await syncSkill(dir, { force: true });
     checks = (await doctor(dir)).checks;
-    assert.ok(checks.some((item) => item.code === 'GUIDE_OK'));
+    assert.ok(checks.some((item) => item.code === 'SKILL_FILE_OK'));
 
     await rm(guidePath);
     checks = (await doctor(dir)).checks;
-    assert.ok(checks.some((item) => item.code === 'GUIDE_MISSING' && item.severity === 'warn'));
+    assert.ok(checks.some((item) => item.code === 'SKILL_FILE_MISSING' && item.severity === 'warn'));
     await syncSkill(dir, { force: true });
     assert.match(await readFile(guidePath, 'utf8'), /^# G1 Research guide/);
   } finally {

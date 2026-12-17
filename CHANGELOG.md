@@ -4,6 +4,29 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] - 2026-12-18
+
+### Changed
+
+- **Method-layer subtraction.** The five companion skills are now thin routers
+  (5,813 bytes total, down from 13,793): each only says when to use it, which
+  guide holds the method, which existing artifact/ledger it writes into and the
+  rules that never change. Detailed method prose lives only in the G0–G7
+  guides. The main skill is trimmed from 18,628 to 16,724 bytes: its command
+  reference is now the main loop plus `trellis help <command>`, and the
+  companion list is one sentence instead of a paragraph of duplicated rules.
+- **One skill-file manifest.** `state.skill.references` and
+  `state.skill.companions` are merged into `state.skill.files` (13 guide and
+  companion files). `doctor` reports one family: `SKILL_FILE_OK`,
+  `SKILL_FILE_DRIFT`, `SKILL_FILE_MISSING` or `SKILL_FILE_UNTRACKED`. The
+  `GUIDE_*` and `COMPANION_*` codes are removed. Existing projects get
+  `SKILL_FILE_UNTRACKED` (warn) until `trellis skill sync --force`.
+- README names canonical entry points for overlapping paths (`task finish`,
+  `task add --parent/--follow-up-of`, `compact --board-only`, `task ask`)
+  while keeping the compatibility commands tested.
+- A test now guards companion thinness and the main skill size.
+- 489 `node:test` cases.
+
 ## [0.15.0] - 2026-12-17
 
 ### Added
@@ -1853,3 +1876,4 @@ All notable changes to this project are recorded here. The format follows
 [0.13.0]: https://github.com/amsonix/trellis/releases/tag/v0.13.0
 [0.14.0]: https://github.com/amsonix/trellis/releases/tag/v0.14.0
 [0.15.0]: https://github.com/amsonix/trellis/releases/tag/v0.15.0
+[0.16.0]: https://github.com/amsonix/trellis/releases/tag/v0.16.0

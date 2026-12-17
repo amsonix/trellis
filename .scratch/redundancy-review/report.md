@@ -100,3 +100,22 @@
 ## 一句话结论
 
 **Trellis 的核心功能没有严重重复；冗余主要是最近方法层的三/四重表达和若干旧入口并存。** 当前最划算的动作是“收口”而不是继续加功能：让 guide 成为唯一方法源，companion 变薄，legacy 路径下线或明确降级，skill 追踪合并为一个 manifest。
+
+
+## 实施记录（0.16.0，2026-12-18）
+
+按本报告 P0/P1 做了第一版减法：
+
+- 5 个 companion skill 改为薄路由（13,793 → 5,813 B），方法正文只留在 8 份
+  G0–G7 guide；主 SKILL.md 18,628 → 16,724 B，命令清单压缩到主循环并指向
+  `trellis help <command>`。
+- `state.skill.references` + `state.skill.companions` 合并为单一
+  `state.skill.files`（13 个文件）；doctor 的 GUIDE_* 与 COMPANION_* 两族码
+  合并为 `SKILL_FILE_OK/DRIFT/MISSING/UNTRACKED`。
+- README 增设 “Canonical entry points” 表，明确 `task finish`、`task add
+  --parent/--follow-up-of`、`compact --board-only`、`task ask` 的优先关系；
+  旧入口仍在并在测试中覆盖。
+- 新增 thinness 守卫测试；489/489 测试通过。
+
+未做（留待以后）：删除旧入口（仍兼容）；快速 `brief/status/report` 的字段
+去重；adoption metrics 改造。核心状态机未动。

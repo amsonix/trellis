@@ -169,8 +169,10 @@ trellis guide            # list every guide
 
 `brief` also returns a `guide` object for the current stage and, when the
 reference is installed, includes its path in `read`; `next --context` carries it
-through. `state.skill.references` tracks each guide's sha256; `doctor` reports
-`GUIDE_OK`, `GUIDE_DRIFT`, `GUIDE_MISSING` or `GUIDE_UNTRACKED`.
+through. The guide is the single method source: companion skills and the main
+skill only route to it. `state.skill.files` tracks every installed guide and
+companion skill by sha256; `doctor` reports `SKILL_FILE_OK`, `SKILL_FILE_DRIFT`,
+`SKILL_FILE_MISSING` or `SKILL_FILE_UNTRACKED`.
 
 Five model-invoked companion skills are installed beside the main skill. Each
 uses host tools and writes its results only into existing Trellis artifacts or
@@ -184,11 +186,11 @@ ledgers:
 | `trellis-review` | G5/G6 two-axis Standards/Spec review | evidence, records, task reports |
 | `trellis-debug` | red-capable loop for a bug-fix task | evidence ledger, task report, records |
 
-They rely on the host's own web/search/fetch, file and subagent tools; Trellis
-core remains offline and contains no LLM. Their hashes are tracked in
-`state.skill.companions`; `doctor` reports `COMPANION_OK`, `COMPANION_DRIFT`,
-`COMPANION_MISSING` or `COMPANION_UNTRACKED`. After upgrading Trellis, run
-`trellis skill sync --force` to refresh all skills and guides in an existing
+They are thin routers: each triggers the right use, points at its gate guide,
+names the existing output and the no-self-approval rule; the detailed method is
+in the guide. They rely on the host's own web/search/fetch, file and subagent
+tools; Trellis core remains offline and contains no LLM. After upgrading Trellis,
+run `trellis skill sync --force` to refresh all skills and guides in an existing
 project.
 
 To make it available in every project, install it at the user level:
@@ -548,6 +550,21 @@ Exit codes are part of the contract:
 { "ok": true, "command": "check", "data": { "checks": [], "summary": {} } }
 { "ok": false, "command": "gate", "error": { "code": "GATE_BLOCKED", "message": "...", "details": {} } }
 ```
+
+### Canonical entry points
+
+Where two old and new paths overlap, prefer the first; the second stays tested
+for compatibility:
+
+| Prefer | Compatibility / expert path |
+|---|---|
+| `task finish` | `task report --state done` (accepted; runs fewer finish checks) |
+| `task add --parent` / `--follow-up-of` | `task derive` (convenience helper creating a child/follow-up) |
+| `compact --board-only` for board cleanup | `board strip --column` (explicitly removes a column) |
+| `task ask` for a task-scoped question | `record add --kind decision --global` for a project-level one |
+
+These paths share one ledger; the lists differ only in entry point. Do not add
+another synonym when the existing path covers the job.
 
 ---
 

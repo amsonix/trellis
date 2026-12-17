@@ -42,56 +42,31 @@ export async function doctor(root) {
       else add('SKILL_UNREADABLE', 'fail', `cannot read agent skill: ${error.message}`);
     }
     if (state.skill) {
-      if (!Array.isArray(state.skill.references) || state.skill.references.length === 0) {
-        add('GUIDE_UNTRACKED', 'warn', 'agent skill has no tracked stage guides; run `trellis skill sync --force`');
+      const files = Array.isArray(state.skill.files) ? state.skill.files : [];
+      if (files.length === 0) {
+        add('SKILL_FILE_UNTRACKED', 'warn', 'agent skill has no tracked files; run `trellis skill sync --force`');
       } else {
         const missing = [];
         const drifted = [];
-        for (const reference of state.skill.references) {
+        for (const file of files) {
           try {
-            const text = await readText(path.join(root, reference.path));
-            if (sha256(text) !== reference.sha256) drifted.push(reference.path);
+            const text = await readText(path.join(root, file.path));
+            if (sha256(text) !== file.sha256) drifted.push(file.path);
           } catch (error) {
-            if (error.code === 'ENOENT') missing.push(reference.path);
+            if (error.code === 'ENOENT') missing.push(file.path);
             else throw error;
           }
         }
         if (missing.length > 0) {
-          add('GUIDE_MISSING', 'warn', `missing skill guide(s): ${missing.join(', ')}; run \`trellis skill sync --force\``, {
+          add('SKILL_FILE_MISSING', 'warn', `missing skill file(s): ${missing.join(', ')}; run \`trellis skill sync --force\``, {
             files: missing
           });
         } else if (drifted.length > 0) {
-          add('GUIDE_DRIFT', 'warn', `skill guide(s) differ from the tracked ${state.skill.version} copy: ${drifted.join(', ')}; run \`trellis skill sync --force\``, {
+          add('SKILL_FILE_DRIFT', 'warn', `skill file(s) differ from the tracked ${state.skill.version} copy: ${drifted.join(', ')}; run \`trellis skill sync --force\``, {
             files: drifted
           });
         } else {
-          add('GUIDE_OK', 'pass', `${state.skill.references.length} skill guide(s) match ${state.skill.version}`);
-        }
-      }
-      if (!Array.isArray(state.skill.companions) || state.skill.companions.length === 0) {
-        add('COMPANION_UNTRACKED', 'warn', 'agent skill has no tracked companion skills; run `trellis skill sync --force`');
-      } else {
-        const missing = [];
-        const drifted = [];
-        for (const companion of state.skill.companions) {
-          try {
-            const text = await readText(path.join(root, companion.path));
-            if (sha256(text) !== companion.sha256) drifted.push(companion.path);
-          } catch (error) {
-            if (error.code === 'ENOENT') missing.push(companion.path);
-            else throw error;
-          }
-        }
-        if (missing.length > 0) {
-          add('COMPANION_MISSING', 'warn', `missing companion skill(s): ${missing.join(', ')}; run \`trellis skill sync --force\``, {
-            files: missing
-          });
-        } else if (drifted.length > 0) {
-          add('COMPANION_DRIFT', 'warn', `companion skill(s) differ from the tracked ${state.skill.version} copy: ${drifted.join(', ')}; run \`trellis skill sync --force\``, {
-            files: drifted
-          });
-        } else {
-          add('COMPANION_OK', 'pass', `${state.skill.companions.length} companion skill(s) match ${state.skill.version}`);
+          add('SKILL_FILE_OK', 'pass', `${files.length} skill file(s) match ${state.skill.version}`);
         }
       }
     }

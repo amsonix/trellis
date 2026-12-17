@@ -205,11 +205,13 @@ give the professional questions, source rules, stop conditions, anti-patterns
 and approver checklists for the artifact; they do not add blocking content
 checks. `trellis guide <G0..G7|artifact>` prints one, `trellis brief` names the
 guide for the current stage and adds the installed path to `read` when present.
-`state.skill.references` records each installed guide's sha256; `doctor` reports
-`GUIDE_OK`, `GUIDE_DRIFT`, `GUIDE_MISSING` or `GUIDE_UNTRACKED`. The researcher
-at G1 can use the guide's question map (`Q#`), findings (`F#`) and source
-register (`S#`); questions that need a human decision use a global record, not
-a task (the board is gated before G3).
+Guides are the single method source; the main skill and companion skills only
+route to them. `state.skill.files` records every installed guide and companion
+skill by sha256; `doctor` reports `SKILL_FILE_OK`, `SKILL_FILE_DRIFT`,
+`SKILL_FILE_MISSING` or `SKILL_FILE_UNTRACKED`. The researcher at G1 can use the
+guide's question map (`Q#`), findings (`F#`) and source register (`S#`);
+questions that need a human decision use a global record, not a task (the board
+is gated before G3).
 
 Five companion skills are installed beside the main skill, each writing its
 results only into existing artifacts or ledgers:
@@ -232,9 +234,9 @@ results only into existing artifacts or ledgers:
   the evidence ledger (including reviewer/verifier retraction) and records the
   root cause in a task report.
 
-They are model-invoked and rely on host tools; Trellis core has no network or
-LLM. `state.skill.companions` tracks their hashes and `doctor` reports
-`COMPANION_OK`, `COMPANION_DRIFT`, `COMPANION_MISSING` or `COMPANION_UNTRACKED`.
+They are model-invoked, thin routers that point at the gate guides, and rely on
+host tools; Trellis core has no network or LLM. They are tracked in
+`state.skill.files` with the guides.
 - A rendered diagram or a link that does not resolve is a warning, not a
   failure, until a renderer/link checker is wired in.
 
@@ -682,10 +684,11 @@ Implemented through `0.2.x`:
   (`integrations.jsonl`), record task links with `--global`;
 - skill hash tracking in `state.json` and `doctor`, optional managed
   `AGENTS.md` pointer (`--agents-md`), native G0–G7 reference guides with
-  `trellis guide`, `brief.guide`, guide tracking in `state.skill.references`,
-  five model-invoked companion skills tracked in `state.skill.companions`
+  `trellis guide`, `brief.guide`, five model-invoked companion skills
   (`trellis-research`, `trellis-inquiry`, `trellis-domain`, `trellis-review`,
-  `trellis-debug`), and a `core` MCP toolset including `trellis_guide`;
+  `trellis-debug`) that route to the guides, one `state.skill.files` manifest
+  for all 13 installed guide/companion files, and a `core` MCP toolset
+  including `trellis_guide`;
 - `TRELLIS_AGENT` attribution and `TRELLIS_STRICT=1`;
 - an MCP server (`bin/trellis-mcp.mjs`): read tools by default, write tools
   behind `TRELLIS_MCP_WRITE=1`, and never gate approval. Every tool carries

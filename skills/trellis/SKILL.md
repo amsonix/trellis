@@ -21,15 +21,11 @@ returns a `guide` object and, when installed, puts its path in `read`. The guide
 is the method and review checklist; it is advisory. `doc check` remains the
 structural contract, and a human/architect still approves content.
 
-Companion method skills are installed beside this skill and all share one rule:
-their results go into existing Trellis artifacts or ledgers, never a parallel
-document. Use `trellis-research` for G1 external research (host web/search
-tools; writes `RESEARCH.md`), `trellis-inquiry` for human decision rounds
-(writes the target artifact/global records), `trellis-domain` for glossary,
-invariant and ADR work, `trellis-review` for G5/G6 two-axis review (evidence,
-records, task reports), and `trellis-debug` for a bug-fix feedback loop
-(evidence ledger/task report). They do not replace gate approval; no agent may
-approve its own gate or resolve a human `record`.
+Companion skills installed beside this one are thin routers: `trellis-research`
+(G1), `trellis-inquiry` (human decisions), `trellis-domain` (terms/ADRs),
+`trellis-review` (G5/G6), `trellis-debug` (bug loop). Each reads its gate guide
+and writes only into existing artifacts or ledgers, never a parallel document.
+They do not replace gate approval.
 
 ## Bootstrapping a new project
 
@@ -278,66 +274,42 @@ use `trellis doc list` (gate state), not a `status:` line in the file.
 
 ## Commands
 
+The main loop:
+
 ```text
 trellis status [dir] [--json]
-trellis check [dir] [--stage <stage>] [--json]
-trellis next [dir] [--role <role>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
 trellis brief [dir] [--role <role>] [--json]
-trellis report [dir] [--json]
-
-trellis task list [dir] [--json]
-trellis change add --title <text> --scope <paths> --acceptance <text> --by <role>:<name>
-trellis change list [--status open|archived]
-trellis change show <C-NNN>
-trellis change archive <C-NNN> --by <role>:<name>
-trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text> [--change <C-NNN>] [--priority <high|medium|low>] --by <role>:<name>
-trellis task claim <T-NNN> --by <role>:<name>
-trellis task ask <T-NNN> --question <text> --by <role>:<name>
-trellis task answer <R-NNN> --decision <text> --by human:<name>
-trellis record list [--open] [--kind gap|decision] [--from <T-NNN>]
-trellis record add --kind gap|decision --text <text> (--from <T-NNN> | --global) --by <role>:<name>
-trellis record resolve <R-NNN> --resolution <text> --by human:<name>
-trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
-trellis task cancel <T-NNN> --by human:<name> --reason <text>
-trellis task finish <T-NNN> --run <command> [--proves <A1,A2>] --by <role>:<name>
-trellis task report <T-NNN> --state <todo|ready|in_progress|done> --by <role>:<name>
+trellis next [dir] [--role <role>] [--batch <n>] [--context] [--json]
 trellis guide [G0..G7|ARTIFACT] [--json]
 
-trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text|A1,A2>] [--verification-level asserted|machine|independent] [--command <cmd> --exit-code <n>] --by <role>:<name>
-trellis evidence list [--task <T-NNN>] [--json]
-trellis evidence retract <EV-id> --by <role>:<name> --reason <text>
-trellis verify <T-NNN> [--json]
+trellis task claim <T-NNN> --by <role>:<name>
+trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> --by <role>:<name>
+trellis task finish <T-NNN> --run <command> [--proves <A1,A2>] --by <role>:<name>
+trellis task report <T-NNN> --state <todo|ready|in_progress|done> --by <role>:<name>
+trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>]
+trellis gate <G0..G7> --waive --by human:<name> --reason <text> [--until <ISO date>|--permanent]
 
-trellis lease status [--json]
+trellis change add --title <text> --scope <paths> --acceptance <text> --by <role>:<name>
+trellis record add --kind gap|decision --text <text> (--from <T-NNN> | --global) --by <role>:<name>
+trellis task report-save <T-NNN> --text <text> --by <role>:<name>
 trellis lease heartbeat <T-NNN> --by <role>:<name>
-trellis lease release <T-NNN> --by <role>:<name>
-trellis lease reap --older-than <hours> --by human:<name> [--observe]
-trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] --by <role>:<name>
-trellis integration list [--open] [--target <ref>]
-trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned]
-trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe]
-
-trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
-trellis gate <G0..G7> --waive --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date> | --permanent] [--check <CODE>]
-
-trellis reindex [dir] [--json]
-trellis compact [dir] [--dry-run] [--board] [--board-only] [--json]
-trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]
-trellis profile list [--json]
-trellis trust list [dir] --json
-trellis skill sync [--force] [--agents-md]   (refreshes the skill and its reference guides)
+trellis guard commit --task <T-NNN> --staged
+trellis skill sync [--force]
 trellis doctor [dir] [--json]
 trellis help [command] [subcommand]
 ```
 
-Heartbeat a held lease with `lease heartbeat <T-NNN> --by <your-actor>` when the
-work is long; `lease reap --observe` reports stale leases without mutating. Open
-an `integration` intent before landing and close it after. New records link a
-task with `--from`; `--global` is the explicit project-level exception.
-
+Run `trellis help <command>` for the exact flags of every command (`task`,
+`change`, `evidence`, `record`, `lease`, `gate`, `doc`, `adr`, `milestone`,
+`plan`, `profile`, `scope`, `integration`, `trust`, `board`, `compact`, `a2a`).
 Exit codes: `0` success · `2` usage · `3` refused, checks fail or gate blocked ·
 `4` unavailable. Envelope: `{ ok, command, data }` or
 `{ ok: false, command, error: { code, message, details } }`.
+
+Heartbeat a held lease for long work; `lease reap --observe` reports stale
+leases without mutating. Open an `integration` intent before landing and close it
+after. New records link a task with `--from`; `--global` is the explicit
+project-level exception.
 
 ## Roles and stages
 
