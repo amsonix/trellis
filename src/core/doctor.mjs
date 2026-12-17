@@ -41,6 +41,34 @@ export async function doctor(root) {
       if (error.code === 'ENOENT') add('SKILL_MISSING', 'warn', 'no agent skill at .agents/skills/trellis/SKILL.md');
       else add('SKILL_UNREADABLE', 'fail', `cannot read agent skill: ${error.message}`);
     }
+    if (state.skill) {
+      if (!Array.isArray(state.skill.references) || state.skill.references.length === 0) {
+        add('GUIDE_UNTRACKED', 'warn', 'agent skill has no tracked stage guides; run `trellis skill sync --force`');
+      } else {
+        const missing = [];
+        const drifted = [];
+        for (const reference of state.skill.references) {
+          try {
+            const text = await readText(path.join(root, reference.path));
+            if (sha256(text) !== reference.sha256) drifted.push(reference.path);
+          } catch (error) {
+            if (error.code === 'ENOENT') missing.push(reference.path);
+            else throw error;
+          }
+        }
+        if (missing.length > 0) {
+          add('GUIDE_MISSING', 'warn', `missing skill guide(s): ${missing.join(', ')}; run \`trellis skill sync --force\``, {
+            files: missing
+          });
+        } else if (drifted.length > 0) {
+          add('GUIDE_DRIFT', 'warn', `skill guide(s) differ from the tracked ${state.skill.version} copy: ${drifted.join(', ')}; run \`trellis skill sync --force\``, {
+            files: drifted
+          });
+        } else {
+          add('GUIDE_OK', 'pass', `${state.skill.references.length} skill guide(s) match ${state.skill.version}`);
+        }
+      }
+    }
   }
 
   const parsed = await parseTasks(root);

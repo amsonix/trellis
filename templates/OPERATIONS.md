@@ -9,6 +9,9 @@ created: {{DATE}}
 
 # Operations
 
+> Writing guide and approver checklist: run `trellis guide G7`.
+> Gate checks only the required structure; the guide covers method and review.
+
 ## Deploy
 
 - Environments, prerequisites, command, expected duration, who may run it.

@@ -29,6 +29,7 @@ import { paginate, taskCard, fullTask, recordCard, childrenOf } from '../core/pa
 import { loadState } from '../core/store.mjs';
 import { sourceMap } from '../core/coverage.mjs';
 import { listDocs, showDoc, checkDoc, createAdr } from '../core/docs.mjs';
+import { listGuides, readGuide } from '../core/guides.mjs';
 import { planCoverage } from '../core/coverage.mjs';
 import {
   addTask,
@@ -102,6 +103,12 @@ const readTools = [
     description: 'The current gate brief: read set, write set, prohibitions and next commands.',
     inputSchema: object({ dir: dirProp, role: text('Role to brief. Defaults to the first approver of the next gate.') }),
     run: (args) => agentBrief(dirOf(args), { role: args.role ?? null })
+  },
+  {
+    name: 'trellis_guide',
+    description: 'Read the native stage guide (method and review checklist) for a gate or artifact; omit topic to list guides.',
+    inputSchema: object({ topic: text('Gate or artifact, e.g. G1 or RESEARCH.') }),
+    run: (args) => args.topic ? readGuide(args.topic) : { guides: listGuides() }
   },
   {
     name: 'trellis_report',
@@ -642,7 +649,7 @@ const hinted = (list, readOnlyHint) =>
 // discovery is the MCP recommendation; the core set is the reading loop plus
 // the writes needed to claim, record evidence and close a task.
 const CORE_TOOLS = new Set([
-  'trellis_status', 'trellis_check', 'trellis_next', 'trellis_brief', 'trellis_report',
+  'trellis_status', 'trellis_check', 'trellis_next', 'trellis_brief', 'trellis_guide', 'trellis_report',
   'trellis_task_list', 'trellis_task_show', 'trellis_evidence_list',
   'trellis_record_list', 'trellis_record_show', 'trellis_verify',
   'trellis_lease_status', 'trellis_search',

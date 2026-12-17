@@ -10,6 +10,9 @@ created: {{DATE}}
 
 # {{PROJECT_NAME}}
 
+> Writing guide and approver checklist: run `trellis guide G0`.
+> Gate checks only the required structure; the guide covers method and review.
+
 ## Problem
 
 What problem does this project solve? Who feels it, and what happens if it is not solved?

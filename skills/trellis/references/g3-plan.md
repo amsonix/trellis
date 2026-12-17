@@ -1,0 +1,63 @@
+# G3 Plan guide
+
+Use this before writing `ROADMAP.md`, `VERIFICATION.md`, and `TASKS.md`. G3 is
+approved by a human; it makes the delivery shape checkable. The plan is a
+contract, not a calendar.
+
+## ROADMAP.md
+
+- Each milestone has a name, a status, a goal phrased as an outcome, and
+  checkable **Exit criteria**.
+- The first milestone is the smallest result that proves the project; later
+  milestones build on it.
+- Milestones describe end states, not a list of activities. A milestone with no
+  observable outcome is a phase, not a milestone.
+- Keep the ordering and dependencies honest; parallel work must not depend on
+  incomplete work.
+
+## VERIFICATION.md
+
+- **Strategy**: which level (unit, integration, end-to-end, manual, review)
+  verifies which kind of claim; what is deliberately not checked.
+- **Oracle**: what tells a correct result from an incorrect one; what the
+  oracle cannot see.
+- **Fixtures**: inputs, golden outputs, seeds, environment, how they are
+  refreshed, and how a no-op fixture is rejected.
+- **Evidence**: how each acceptance criterion maps to an evidence kind. Include
+  negative controls for checks that are supposed to fail, and say how a
+  changing tree invalidates evidence.
+
+## TASKS.md
+
+- One task is a unit of work with one role, a bounded scope, a testable
+  acceptance statement, a verification command or review, dependencies, and a
+  source (`ROADMAP#M0/exit-1`, or `CHANGE#C-001` for later change work).
+- Break work down until one executor can finish and verify it. Avoid tasks like
+  "implement everything"; avoid one-line tasks that only move a file.
+- Scope overlap is a warning, not a substitute for a dependency; claim-time
+  leases and `guard commit` enforce write ownership. Use `task claim` before
+  writing.
+- Normal work inside an approved milestone should not reopen G3. Work after the
+  plan that is a new proposal is a **change**, not a new plan gate. G4 checks
+  the task graph; G5 is the per-task review gate.
+
+## Before asking for G3
+
+Run `trellis plan coverage --strict` and close uncovered exit criteria. Run
+`trellis doc check ROADMAP` and `trellis doc check VERIFICATION`. Check that
+each active task has a source and a verification step.
+
+## Approver checklist
+
+- Can a person tell when each milestone is done without asking the author?
+- Do exit criteria map to tasks and evidence?
+- Is the oracle independent of the implementation, with failure cases named?
+- Are scopes narrow enough for one owner and disjoint enough to run in parallel?
+- Is research needed for a task actually available, and are dependencies real?
+
+## Anti-patterns
+
+- Milestones that are dates or activity lists.
+- Acceptance criteria that repeat the task title.
+- "We will test it" with no command, oracle, or negative control.
+- Tasks whose scope is the whole repository to avoid planning.

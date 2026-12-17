@@ -9,6 +9,9 @@ created: {{DATE}}
 
 # Architecture
 
+> Writing guide and approver checklist: run `trellis guide G2`.
+> Gate checks only the required structure; the guide covers method and review.
+
 ## Context
 
 ```mermaid

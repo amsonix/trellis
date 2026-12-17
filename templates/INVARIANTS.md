@@ -9,6 +9,9 @@ created: {{DATE}}
 
 # Invariants
 
+> Writing guide and approver checklist: run `trellis guide G2`.
+> Gate checks only the required structure; the guide covers method and review.
+
 ## Invariants
 
 - No task is marked done without passing evidence.

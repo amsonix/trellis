@@ -4,6 +4,31 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] - 2026-12-17
+
+### Added
+
+- Native G0–G7 method guides under `skills/trellis/references/`, installed
+  beside the skill as `.agents/skills/trellis/references/g0-project.md` …
+  `g7-release.md`. They cover the questions each artifact answers, evidence and
+  source rules, anti-patterns and an approver checklist; they are advisory and
+  add no blocking content checks.
+- `trellis guide [G0..G7|ARTIFACT] [--json]` prints a guide (aliases include
+  `RESEARCH`, `ROADMAP`, `OPERATIONS`, etc.); `trellis_guide` is a read MCP
+  tool (also in the core toolset). `brief.guide` names the current stage's
+  guide and adds its installed path to `read`.
+- Guide hashes are tracked in `state.skill.references`; `doctor` reports
+  `GUIDE_OK`, `GUIDE_DRIFT`, `GUIDE_MISSING` or `GUIDE_UNTRACKED`.
+- Templates point to their gate guide; `RESEARCH.md` now scaffolds
+  `Decision served`, a question map, findings, out-of-scope, risks and a source
+  register while keeping the existing required headings.
+- 485 `node:test` cases.
+
+### Changed
+
+- `init` installs the guide references and `skill sync` manages them as part of
+  the skill; refreshing a changed skill or guide bundle requires `--force`.
+
 ## [0.12.2] - 2026-12-17
 
 ### Added
@@ -1782,3 +1807,4 @@ All notable changes to this project are recorded here. The format follows
 [0.12.0]: https://github.com/amsonix/trellis/releases/tag/v0.12.0
 [0.12.1]: https://github.com/amsonix/trellis/releases/tag/v0.12.1
 [0.12.2]: https://github.com/amsonix/trellis/releases/tag/v0.12.2
+[0.13.0]: https://github.com/amsonix/trellis/releases/tag/v0.13.0

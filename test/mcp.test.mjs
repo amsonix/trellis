@@ -102,6 +102,11 @@ test('read tools answer from the project directory', async () => {
 
       const brief = await call(client, 'trellis_brief', { dir, role: 'architect' });
       assert.equal(payload(brief).gate.id, 'G0');
+      const guide = await call(client, 'trellis_guide', { topic: 'RESEARCH' });
+      assert.equal(payload(guide).gate, 'G1');
+      assert.match(payload(guide).text, /^# G1 Research guide/);
+      const guideList = await call(client, 'trellis_guide', {});
+      assert.equal(payload(guideList).guides.length, 8);
     });
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -157,6 +162,7 @@ test('TRELLIS_MCP_TOOLSET=core offers a smaller reading/writing surface', async 
     assert.ok(names.length < 30, `core toolset is still ${names.length} tools`);
     assert.ok(names.includes('trellis_status'));
     assert.ok(names.includes('trellis_next'));
+    assert.ok(names.includes('trellis_guide'));
     assert.ok(names.includes('trellis_task_claim'));
     assert.ok(!names.includes('trellis_adr_new'), 'rarely used write tools stay out of core');
     assert.ok(!names.includes('trellis_export_a2a'));

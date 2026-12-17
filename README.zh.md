@@ -124,7 +124,10 @@ agent 运行时如何操作本项目的 skill（见 [Agent skill](#agent-skill)�
 
 `init` 会把 skill 写到 `.agents/skills/trellis/SKILL.md`。读取 `.agents/skills/` 约定的
 运行时（DSH 就是其中之一）会在打开项目时自动加载它，于是 agent 从 `status` 和
-`next` 出发，而不是靠猜当前阶段。
+`next` 出发，而不是靠猜当前阶段。skill 旁还带 G0–G7 的方法指南
+（`.agents/skills/trellis/references/g0-project.md` … `g7-release.md`）：用
+`trellis guide G1`（或 `trellis guide RESEARCH`）读取，`brief` 会给出当前阶段的 guide
+并把已安装的路径放进 `read`。guide 只是建议，不新增内容阻塞检查。
 
 skill 里是真正要紧的规则：先 claim 任务再写它的写域；`done` 报告之前先记录通过
 证据；卡住时只问一个问题；绝不为自己的产出批准 gate。同样的 brief 也可以直接从
@@ -142,7 +145,7 @@ cp -R skills/trellis ~/.agents/skills/trellis
 ## MCP 服务
 
 `bin/trellis-mcp.mjs` 是一个零依赖的 stdio MCP 服务。默认只暴露读工具：
-`trellis_status`、`trellis_check`、`trellis_next`、`trellis_brief`、
+`trellis_status`、`trellis_check`、`trellis_next`、`trellis_brief`、`trellis_guide`、
 `trellis_report`、`trellis_task_list`、`trellis_evidence_list`、`trellis_verify`、
 `trellis_lease_status`、`trellis_profile_list`、`trellis_export_a2a`。
 

@@ -9,6 +9,9 @@ created: {{DATE}}
 
 # Verification
 
+> Writing guide and approver checklist: run `trellis guide G3`.
+> Gate checks only the required structure; the guide covers method and review.
+
 ## Strategy
 
 - What is checked at which level: unit, integration, end to end, manual review.

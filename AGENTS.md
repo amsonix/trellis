@@ -36,6 +36,7 @@ npm test
 node bin/trellis.mjs --help
 node bin/trellis.mjs init /tmp/pp-check
 node bin/trellis.mjs status --dir /tmp/pp-check
+node bin/trellis.mjs guide G1
 ```
 
 ## Protocol discipline for agents
@@ -57,6 +58,10 @@ When you use this protocol on a real project:
 4b. **One board, one owner.** Work in the main checkout or pass `--dir <main>`;
    a linked worktree with its own `.trellis` copy is refused (`BOARD_NOT_CANONICAL`).
    New work after the plan is a **change** (`change add`), not a new plan gate.
+4c. **Read the stage guide before filling an artifact.** `trellis guide <G0..G7>`
+   (or `brief.guide`) names the method and approver checklist. Guides are
+   advisory; `doc check` is structural. A question that needs a human decision
+   at G1 uses a global `record`, not a task (the board is gated before G3).
 5. **Ask one concrete question when blocked.** Use `task ask`, which records the
    question as a decision record without changing the task's status; only a
    human answers it.

@@ -15,6 +15,12 @@ The CLI is the interface; prefer `--json` and read the envelope.
 If `trellis` is not on `PATH` but the repository is checked out, use
 `node <repo>/bin/trellis.mjs` instead.
 
+Before writing an artifact, read the stage guide for the current gate:
+`trellis guide <G0..G7>` (or an artifact name such as `RESEARCH`). `brief` also
+returns a `guide` object and, when installed, puts its path in `read`. The guide
+is the method and review checklist; it is advisory. `doc check` remains the
+structural contract, and a human/architect still approves content.
+
 ## Bootstrapping a new project
 
 When the user describes a new project or feature, do not start from the task
@@ -284,6 +290,7 @@ trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
 trellis task cancel <T-NNN> --by human:<name> --reason <text>
 trellis task finish <T-NNN> --run <command> [--proves <A1,A2>] --by <role>:<name>
 trellis task report <T-NNN> --state <todo|ready|in_progress|done> --by <role>:<name>
+trellis guide [G0..G7|ARTIFACT] [--json]
 
 trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text|A1,A2>] [--verification-level asserted|machine|independent] [--command <cmd> --exit-code <n>] --by <role>:<name>
 trellis evidence list [--task <T-NNN>] [--json]
@@ -307,7 +314,7 @@ trellis compact [dir] [--dry-run] [--board] [--board-only] [--json]
 trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]
 trellis profile list [--json]
 trellis trust list [dir] --json
-trellis skill sync [--force] [--agents-md]
+trellis skill sync [--force] [--agents-md]   (refreshes the skill and its reference guides)
 trellis doctor [dir] [--json]
 trellis help [command] [subcommand]
 ```

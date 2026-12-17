@@ -195,6 +195,21 @@ Special checks:
 - `ARCHITECTURE.Containers` contains a Markdown table with `Container`,
   `Responsibility` and `Interface` columns.
 - `.trellis/docs/adr/` contains at least one ADR (warning if not).
+
+### Method guides
+
+Every gate has a shipped reference guide under
+`skills/trellis/references/g0-project.md` … `g7-release.md`, installed next to
+the skill in `.agents/skills/trellis/references/`. Guides are advisory: they
+give the professional questions, source rules, stop conditions, anti-patterns
+and approver checklists for the artifact; they do not add blocking content
+checks. `trellis guide <G0..G7|artifact>` prints one, `trellis brief` names the
+guide for the current stage and adds the installed path to `read` when present.
+`state.skill.references` records each installed guide's sha256; `doctor` reports
+`GUIDE_OK`, `GUIDE_DRIFT`, `GUIDE_MISSING` or `GUIDE_UNTRACKED`. The researcher
+at G1 can use the guide's question map (`Q#`), findings (`F#`) and source
+register (`S#`); questions that need a human decision use a global record, not
+a task (the board is gated before G3).
 - A rendered diagram or a link that does not resolve is a warning, not a
   failure, until a renderer/link checker is wired in.
 
@@ -481,8 +496,9 @@ board and leaves evidence, audit rotation and logs untouched; it implies
 refuse before `G4` instead of only warning.
 
 `doctor` reports the node version, git availability, state, task table, evidence
-log, lease file, lock and write permission without throwing on a broken project.
-`help <command> [subcommand]` prints per-command usage.
+log, lease file, lock and write permission (plus skill/guide hashes) without
+throwing on a broken project. `guide [G0..G7|ARTIFACT]` reads a shipped method
+and review guide; `help <command> [subcommand]` prints per-command usage.
 
 `a2a serve` exposes an HTTP endpoint with an agent card, `tasks/get`,
 `tasks/list` and `tasks/cancel` (the last maps to `task cancel`); `message/send`
@@ -640,7 +656,9 @@ Implemented through `0.2.x`:
   lease heartbeats and `lease reap --observe`, integration intents
   (`integrations.jsonl`), record task links with `--global`;
 - skill hash tracking in `state.json` and `doctor`, optional managed
-  `AGENTS.md` pointer (`--agents-md`), and a `core` MCP toolset;
+  `AGENTS.md` pointer (`--agents-md`), native G0–G7 reference guides with
+  `trellis guide`, `brief.guide`, guide tracking in `state.skill.references`,
+  and a `core` MCP toolset including `trellis_guide`;
 - `TRELLIS_AGENT` attribution and `TRELLIS_STRICT=1`;
 - an MCP server (`bin/trellis-mcp.mjs`): read tools by default, write tools
   behind `TRELLIS_MCP_WRITE=1`, and never gate approval. Every tool carries

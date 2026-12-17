@@ -9,6 +9,9 @@ created: {{DATE}}
 
 # Tasks
 
+> Writing guide and approver checklist: run `trellis guide G3`.
+> Gate checks only the required structure; the guide covers method and review.
+
 One row per unit of work. `Scope` is a comma-separated list of path prefixes the
 task may write. `Depends on` is a comma-separated list of task ids, or `-`.
 `Acceptance` says what must be true; `Verification` says how it is checked.

@@ -114,7 +114,8 @@ is `generic`.
 
 It also writes `.agents/skills/trellis/SKILL.md` once, outside `.trellis/`: the
 agent skill that tells a runtime how to operate this project (see
-[Agent skill](#agent-skill)).
+[Agent skill](#agent-skill)). The same skill directory carries the method guides
+`.agents/skills/trellis/references/g0-project.md` … `g7-release.md`.
 
 | Profile | Use | Required artifacts |
 |---|---|---|
@@ -151,6 +152,24 @@ the CLI: `trellis brief --role <role>`.
 `skill sync --agents-md`) to add or refresh the pointer in it without touching
 other text or duplicating the block.
 
+Each gate has a native **method guide** shipped as a skill reference:
+`g0-project.md` through `g7-release.md`. They cover the questions a good artifact
+answers, evidence/source rules, anti-patterns and a reviewer checklist. They are
+advisory: `doc check` still validates only structure, because content quality
+cannot be reliably decided by a rule. Read one with:
+
+```bash
+trellis guide G1          # or: trellis guide RESEARCH
+trellis guide            # list every guide
+```
+
+`brief` also returns a `guide` object for the current stage and, when the
+reference is installed, includes its path in `read`; `next --context` carries it
+through. `state.skill.references` tracks each guide's sha256; `doctor` reports
+`GUIDE_OK`, `GUIDE_DRIFT`, `GUIDE_MISSING` or `GUIDE_UNTRACKED`. After upgrading
+Trellis, run `trellis skill sync --force` to refresh guides in an existing
+project.
+
 To make it available in every project, install it at the user level:
 
 ```bash
@@ -164,7 +183,7 @@ cp -R skills/trellis ~/.agents/skills/trellis
 
 `bin/trellis-mcp.mjs` is a dependency-free MCP server over stdio. By default it
 exposes the read side: `trellis_status`, `trellis_check`, `trellis_next`,
-`trellis_brief`, `trellis_report`, `trellis_doc_list`, `trellis_doc_show`,
+`trellis_brief`, `trellis_guide`, `trellis_report`, `trellis_doc_list`, `trellis_doc_show`,
 `trellis_doc_check`, `trellis_plan_coverage`, `trellis_task_list`,
 `trellis_task_show`, `trellis_task_reports`, `trellis_task_report_show`,
 `trellis_evidence_list`, `trellis_record_list`, `trellis_record_show`,
@@ -182,8 +201,8 @@ With `TRELLIS_MCP_WRITE=1` it also exposes `trellis_init`, `trellis_adr_new`,
 Gate approval is deliberately **not** exposed: a gate approver must not be the
 role that produced the work, so that decision stays in the CLI.
 
-Set `TRELLIS_MCP_TOOLSET=core` to expose only the day-to-day loop (13 read
-tools, plus 11 writes when `TRELLIS_MCP_WRITE=1`) instead of the full 40-tool
+Set `TRELLIS_MCP_TOOLSET=core` to expose only the day-to-day loop (14 read
+tools, plus 11 writes when `TRELLIS_MCP_WRITE=1`) instead of the full 41-tool
 surface. This keeps tool schemas cheap for a host with a small context budget;
 the full set stays the default.
 
@@ -366,6 +385,7 @@ trellis task cancel <T-NNN> --by human:<name> --reason <text>
 trellis task finish <T-NNN> --run <command> [--proves <A1,A2>] --by <role>:<name>   # ends at done
 trellis task edit <T-NNN> [--acceptance <a>] [--depends-on <list>] [--parent <T-NNN>] --by <role>:<name>
 trellis task add --from <tasks.json> --by <role>:<name>
+trellis guide [G0..G7|ARTIFACT] [--json]
 trellis doc list [dir] [--json]
 trellis doc show <ID> [dir] [--json]
 trellis doc check <ID> [dir] [--json]

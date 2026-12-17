@@ -13,6 +13,7 @@ import { loadState, saveState, appendAudit } from './core/store.mjs';
 import { renderStatusPanel } from './core/text.mjs';
 import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
 import { listChanges, getChange } from './core/changes.mjs';
+import { listGuides, readGuide } from './core/guides.mjs';
 import { listTrustedKeys } from './core/signing.mjs';
 import { listIntegrations } from './core/integrations.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
@@ -295,6 +296,7 @@ Usage:
   trellis search <query> [--limit <n>] [--dir <dir>]
   trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
   trellis brief [dir] [--role <role>] [--json]
+  trellis guide [G0..G7|ARTIFACT] [--json]
   trellis report [dir] [--json]
   trellis gate <G0|G1|G2|G3|G4|G5|G6|G7> --approve|--waive --by <role>:<name>
                               [--task <T-NNN>] [--note <text>|--reason <text>] [--until <ISO date>|--permanent] [--check <CODE>] [--dir <dir>]
@@ -387,6 +389,7 @@ const HELP = {
   check: ['Run the structural checks, optionally for one stage.', 'trellis check [dir] [--stage <stage>] [--json]'],
   next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
   brief: ['The gate brief: read set, write set, prohibitions, next commands.', 'trellis brief [dir] [--role <role>] [--json]'],
+  guide: ['Read the method and review guide for a gate or artifact.', 'trellis guide [G0..G7|ARTIFACT] [--json]'],
   report: ['Progress and gaps: gates, tasks, stale gates, questions, leases.', 'trellis report [dir] [--json]'],
   gate: ['Approve or waive a gate.', 'trellis gate <G0..G7> (--approve|--waive) --by <role>:<name> [--task T-NNN] [--note <t>] [--reason <why>] [--until <ISO date> | --permanent] [--check <CODE>]'],
   doc: ['Inspect and scaffold the project documents.', 'trellis doc <list|show|check|scaffold> ...'],
@@ -508,6 +511,7 @@ function printBrief(data) {
   console.log(`Project: ${data.project.name} (${data.project.profile})`);
   console.log(`Stage:   ${data.stage}`);
   if (data.gate) console.log(`Gate:    ${data.gate.id} ${data.gate.title} (${data.gate.status})`);
+  if (data.guide) console.log(`Guide:   ${data.guide.available ? data.guide.path : data.guide.command} (${data.guide.title})`);
   if (data.task) {
     console.log(`Task:    ${data.task.id} ${data.task.title} (${data.task.status})`);
     console.log(`  scope: ${data.task.scope.join(', ')}`);
@@ -859,6 +863,24 @@ async function dispatch(args) {
       }
       for (const hit of data) console.log(`${hit.id} [${hit.type}] ${hit.title}${hit.resolution ? ` → ${hit.resolution}` : ''}`);
     } };
+  }
+
+  if (command === 'guide') {
+    const topic = args.positionals[0] ?? null;
+    if (!topic) {
+      const data = { guides: listGuides() };
+      return {
+        data,
+        exitCode: 0,
+        print: () => {
+          for (const guide of data.guides) {
+            console.log(`${guide.gate}  ${guide.id.padEnd(16)} ${guide.title}  (${guide.command})`);
+          }
+        }
+      };
+    }
+    const data = await readGuide(topic);
+    return { data, exitCode: 0, print: () => console.log(data.text) };
   }
 
   if (command === 'brief') {

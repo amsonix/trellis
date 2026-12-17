@@ -39,6 +39,7 @@ import { defaultState, loadState, saveState, appendAudit } from './store.mjs';
 import { RefusedError, UnavailableError, UsageError } from './errors.mjs';
 import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeText, writeTextExclusive, ensureDir, listDirStrict, readText, covers, overlaps, normalizeSource, exists, statIfExists, removeFile, sha256 } from './util.mjs';
 import { currentAgent } from './identity.mjs';
+import { guideForStage, listGuides, readGuide } from './guides.mjs';
 import { assertCanonicalBoard } from './canonical.mjs';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -74,13 +75,70 @@ const AGENTS_BLOCK = [
   AGENTS_END
 ].join('\n');
 
-function skillMetadata(skill) {
+function skillMetadata(skill, references = []) {
   return {
     version: PROTOCOL_VERSION,
     sha256: sha256(skill),
     path: SKILL_REL,
-    syncedAt: nowIso()
+    syncedAt: nowIso(),
+    references: references.map((reference) => ({
+      path: reference.path,
+      sha256: sha256(reference.text)
+    }))
   };
+}
+
+function sameSkillMetadata(previous, next) {
+  if (!previous) return false;
+  if (previous.version !== next.version || previous.sha256 !== next.sha256) return false;
+  return JSON.stringify(previous.references ?? null) === JSON.stringify(next.references ?? null);
+}
+
+async function readSkillReferences() {
+  const references = [];
+  for (const guide of listGuides()) {
+    const loaded = await readGuide(guide.gate);
+    references.push({ file: loaded.file, path: loaded.path, text: loaded.text });
+  }
+  return references;
+}
+
+async function writeReferenceFiles(root, references, { overwrite = false } = {}) {
+  const changed = [];
+  for (const reference of references) {
+    const target = path.join(root, reference.path);
+    if (overwrite) {
+      let current = null;
+      try {
+        current = await readText(target);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      if (current === reference.text) continue;
+      await writeText(target, reference.text);
+      changed.push(reference);
+    } else {
+      try {
+        await writeTextExclusive(target, reference.text);
+        changed.push(reference);
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+    }
+  }
+  return changed;
+}
+
+async function referenceFilesMatch(root, references) {
+  for (const reference of references) {
+    try {
+      if ((await readText(path.join(root, reference.path))) !== reference.text) return false;
+    } catch (error) {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+  return true;
 }
 
 /** Add or refresh the managed Trellis pointer in AGENTS.md; never touches other text. */
@@ -123,28 +181,35 @@ export async function syncSkill(root, { force = false, agentsMd = 'auto' } = {})
   if (skill === null) {
     throw new UnavailableError('skill source is missing from this Trellis package', { path: SKILL_SOURCE });
   }
+  const references = await readSkillReferences();
   const state = await loadState(root);
   const existed = await exists(target);
   if (existed && !force) {
     const current = await readText(target);
-    if (current === skill) {
-      let agents = null;
-      if (agentsMd !== false) agents = await syncAgentsPointer(root, { createOnly: agentsMd !== true });
-      const meta = skillMetadata(skill);
-      if (state.skill?.sha256 !== meta.sha256 || state.skill?.version !== meta.version) {
-        state.skill = meta;
-        await saveState(root, state);
-      }
-      return { path: SKILL_REL, changed: false, created: false, agents };
+    if (current !== skill) {
+      throw new RefusedError('SKILL_EXISTS', 'skill differs; pass --force to overwrite it', {
+        path: SKILL_REL
+      });
     }
-    throw new RefusedError('SKILL_EXISTS', 'skill differs; pass --force to overwrite it', {
-      path: SKILL_REL
-    });
+    if (!(await referenceFilesMatch(root, references))) {
+      throw new RefusedError('SKILL_EXISTS', 'skill references differ; pass --force to overwrite them', {
+        path: `${SKILL_REL} + references`
+      });
+    }
+    let agents = null;
+    if (agentsMd !== false) agents = await syncAgentsPointer(root, { createOnly: agentsMd !== true });
+    const meta = skillMetadata(skill, references);
+    if (!sameSkillMetadata(state.skill, meta)) {
+      state.skill = meta;
+      await saveState(root, state);
+    }
+    return { path: SKILL_REL, changed: false, created: false, agents };
   }
   await ensureDir(path.dirname(target));
   await writeText(target, skill);
-  state.skill = skillMetadata(skill);
-  appendAudit(state, 'skill.synced', null, { path: SKILL_REL, force });
+  await writeReferenceFiles(root, references, { overwrite: true });
+  state.skill = skillMetadata(skill, references);
+  appendAudit(state, 'skill.synced', null, { path: SKILL_REL, force, references: references.length });
   await saveState(root, state);
   const agents = agentsMd !== false ? await syncAgentsPointer(root, { createOnly: agentsMd !== true }) : null;
   return { path: SKILL_REL, changed: existed, created: !existed, agents };
@@ -214,15 +279,24 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
     if (error.code !== 'ENOENT') throw error;
   }
   if (skill !== null) {
+    const references = await readSkillReferences();
     await ensureDir(path.dirname(skillTarget));
     try {
       await writeTextExclusive(skillTarget, skill);
       created.push(SKILL_REL);
-      state.skill = skillMetadata(skill);
+      state.skill = skillMetadata(skill, references);
+      for (const reference of await writeReferenceFiles(root, references, { overwrite: false })) {
+        created.push(reference.path);
+      }
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       try {
-        if ((await readText(skillTarget)) === skill) state.skill = skillMetadata(skill);
+        if ((await readText(skillTarget)) === skill) {
+          state.skill = skillMetadata(skill, references);
+          for (const reference of await writeReferenceFiles(root, references, { overwrite: false })) {
+            created.push(reference.path);
+          }
+        }
       } catch {
         // A pre-existing unreadable/hand-written skill is simply untracked.
       }
@@ -1147,7 +1221,10 @@ export async function agentBrief(root, { role = null } = {}) {
 
   const checksResult = await runChecks(root);
   const artifactPath = (id) => `${META_DIR}/${ARTIFACTS[id].path}`;
-  const read = (gateId ? GATE_READS[gateId] ?? gate.artifacts : ['PROJECT', 'OPERATIONS']).map(artifactPath);
+  const guideBase = guideForStage(stage);
+  const guide = guideBase ? { ...guideBase, available: await exists(path.join(root, guideBase.path)) } : null;
+  const artifactRead = (gateId ? GATE_READS[gateId] ?? gate.artifacts : ['PROJECT', 'OPERATIONS']).map(artifactPath);
+  const read = [...(guide?.available ? [guide.path] : []), ...artifactRead];
   const write = gate ? gate.artifacts.map(artifactPath) : [];
   if (gateId === 'G2') write.push(`${META_DIR}/docs/adr/*.md`);
   const blocking = checksResult.checks
@@ -1179,6 +1256,7 @@ export async function agentBrief(root, { role = null } = {}) {
       : null,
     read,
     write,
+    guide,
     mustNot: ROLE_MUST_NOT[chosenRole] ?? [],
     task: focus
       ? {
