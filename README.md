@@ -507,7 +507,9 @@ distinct from task-local `A1/A2` acceptance, which `evidence --proves` verifies.
 Legacy unnumbered project acceptance stays readable and is reported as
 untracked until migrated. Research-backed tasks may cite `RESEARCH#F1` (a
 finding) or `RESEARCH#Q1` (the question); those anchors are validated, and
-`task show --context` includes the referenced research artifact.
+`task show --context` includes the referenced research artifact. Tasks relying on
+a recorded G2 decision can cite `ADR#0001`; the ADR must exist and is added
+to the task's read set.
 
 New work after the plan is approved uses a **change**: `trellis change add
 --title ... --scope ... --acceptance ... --by ...` opens `C-NNN`; `task add

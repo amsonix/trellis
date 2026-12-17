@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.22.0] - 2026-12-18
+
+### Changed
+
+- **G2 ADRs are now addressable from the task board.** Tasks can cite an existing
+  ADR as `ADR#0001` (the filename number) alongside their roadmap and other
+  provenance refs. ADR references are validated at task add/edit, G3/G4 and
+  `plan coverage --strict`; `task show --context` includes the referenced ADR
+  file in its read set. Decision-adjacent task links remain optional for tasks
+  that do not rely on an ADR.
+- The G2/G3 guides and README/SPEC explain the `ADR#NNNN` source form. Task rows
+  stay the execution contract; there is no separate task-spec document or ledger.
+- 507 `node:test` cases.
+
 ## [0.21.0] - 2026-12-18
 
 ### Changed
@@ -1956,3 +1970,4 @@ All notable changes to this project are recorded here. The format follows
 [0.19.0]: https://github.com/amsonix/trellis/releases/tag/v0.19.0
 [0.20.0]: https://github.com/amsonix/trellis/releases/tag/v0.20.0
 [0.21.0]: https://github.com/amsonix/trellis/releases/tag/v0.21.0
+[0.22.0]: https://github.com/amsonix/trellis/releases/tag/v0.22.0

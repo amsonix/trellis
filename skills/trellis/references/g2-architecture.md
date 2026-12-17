@@ -33,8 +33,9 @@ guessing the global one.
 
 Record consequential choices as ADRs in `.trellis/docs/adr/` with context,
 options, decision, consequences, and status. An ADR is one decision, not a copy
-of the whole architecture document. Update the glossary when a term has a
-project-specific meaning.
+of the whole architecture document. Downstream tasks that rely on one should
+cite its stable `ADR#0001` reference in `Source`. Update the glossary when a
+term has a project-specific meaning.
 
 ## Domain language and decisions
 

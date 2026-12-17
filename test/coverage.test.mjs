@@ -7,6 +7,7 @@ import { planCoverage, projectAcceptanceFromMarkdown, researchReferencesFromMark
 import { addRecord } from '../src/core/records.mjs';
 import { addTask, claimTask, editTask, addEvidence, reportTask } from '../src/core/mutations.mjs';
 import { approveGate, projectStatus, taskShow } from '../src/core/project.mjs';
+import { createAdr } from '../src/core/docs.mjs';
 import { parseTasks } from '../src/core/tasks.mjs';
 import { appendTask, cleanup, makeProject, replace } from './helpers.mjs';
 
@@ -343,6 +344,75 @@ test('G3 rejects duplicate RESEARCH finding IDs', async () => {
       () => approveGate(dir, 'G3', { by: 'human:alice' }),
       (error) => error.code === 'GATE_BLOCKED' &&
         error.details.checks.some((check) => check.code === 'RESEARCH_SOURCE_ID_DUPLICATE')
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('a stable ADR Source is validated and included in task context', async () => {
+  const dir = await makeProject('generic');
+  try {
+    const adr = await createAdr(dir, { title: 'Use the event ledger', status: 'accepted', by: 'architect:ann' });
+    const task = await addTask(dir, {
+      title: 'Implement the ledger', scope: 'src/ledger', acceptance: 'ledger works', verification: 'manual',
+      source: `ADR#${adr.number},ROADMAP#M0/exit-2`, by: 'coordinator:kim'
+    });
+    assert.equal(task.task.source, `ADR#${adr.number},ROADMAP#M0/exit-2`);
+    const shown = await taskShow(dir, task.task.id, { context: true });
+    assert.ok(shown.read.includes(adr.path));
+
+    const coverage = await planCoverage(dir);
+    assert.equal(coverage.totals.invalidAdrRefs, 0);
+    assert.deepEqual(coverage.adrs.invalidRefs, []);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('G3 rejects an ADR Source that names no existing architecture decision', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await appendTask(dir,
+      '| T-002 | M0 | Invalid ADR link | executor | src/invalid-adr-link | - | a | manual | todo | medium | - | - | ADR#9999 |'
+    );
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann']
+    ]) await approveGate(dir, gate, { by });
+    await assert.rejects(
+      () => approveGate(dir, 'G3', { by: 'human:alice' }),
+      (error) => error.code === 'GATE_BLOCKED' &&
+        error.details.checks.some((check) => check.code === 'ADR_SOURCE_INVALID')
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('plan coverage strict rejects an invalid ADR Source anchor', async () => {
+  const dir = await makeProject('generic');
+  try {
+    for (const [milestone, criterion] of [
+      ['M0', 2], ['M0', 3], ['M1', 1], ['M1', 2]
+    ]) await addTask(dir, {
+      title: `${milestone} exit ${criterion}`,
+      scope: `docs/${milestone.toLowerCase()}-adr-exit-${criterion}`,
+      acceptance: 'exit covered',
+      verification: 'manual',
+      milestone,
+      source: `ROADMAP#${milestone}/exit-${criterion}`,
+      by: 'coordinator:kim'
+    });
+    await appendTask(dir,
+      '| T-006 | M1 | Invalid ADR source | executor | docs/invalid-adr-source | - | a | manual | todo | medium | - | - | ADR#9999 |'
+    );
+    const coverage = await planCoverage(dir);
+    assert.equal(coverage.totals.uncovered, 0);
+    assert.equal(coverage.totals.projectAcceptanceUncovered, 0);
+    assert.equal(coverage.totals.invalidAdrRefs, 1);
+    await assert.rejects(
+      () => execFileAsync(process.execPath, [bin, 'plan', 'coverage', '--strict'], { cwd: dir }),
+      (error) => error.code === 3
     );
   } finally {
     await cleanup(dir);

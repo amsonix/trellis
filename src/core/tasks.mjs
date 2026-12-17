@@ -232,7 +232,8 @@ export function validateTasks(tasks, {
   milestones = [],
   projectAcceptanceIds = null,
   researchQuestionIds = null,
-  researchFindingIds = null
+  researchFindingIds = null,
+  adrIds = null
 } = {}) {
   const checks = [];
   const add = (code, severity, message, extra = {}) => {
@@ -298,6 +299,14 @@ export function validateTasks(tasks, {
         } else if (match[1] === 'CHANGE') {
           if (!/^C-\d+$/.test(match[2])) {
             add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no change`, { task: task.id });
+          }
+        } else if (match[1] === 'ADR') {
+          const id = match[2].toUpperCase();
+          if (!/^\d{4}$/.test(id) || (adrIds && !adrIds.has(id))) {
+            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no ADR`, {
+              task: task.id,
+              source: part
+            });
           }
         } else if (match[1] === 'PROJECT' && /^AC-/i.test(match[2])) {
           const id = match[2].toUpperCase();

@@ -379,6 +379,11 @@ function normalizeOneSource(value) {
   if (artifact === 'RESEARCH' && /^(?:F|Q)[1-9]\d*$/i.test(match[2].trim())) {
     return `RESEARCH#${match[2].trim().toUpperCase()}`;
   }
+  if (artifact === 'ADR') {
+    const id = match[2].trim().toUpperCase();
+    if (/^\d{4}$/.test(id)) return `ADR#${id}`;
+    if (/^ADR-\d{4}$/.test(id)) return `ADR#${id.slice(4)}`;
+  }
   if (artifact === 'RECORD') return `RECORD#${match[2].trim().toUpperCase()}`;
   if (artifact === 'CHANGE') return `CHANGE#${match[2].trim().toUpperCase()}`;
   return `${artifact}#${match[2].trim()}`;

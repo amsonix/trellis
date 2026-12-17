@@ -163,3 +163,11 @@ G1/G2 decision refs 和 G6/G7 release/outcome links 尚未实现。测试 499/49
 并关联问题；Task `Source` 可引用 `RESEARCH#F-N` 或 `RESEARCH#Q-N`。Source 在 add/edit、
 G3/G4、`plan coverage --strict` 校验；`task show --context` 在引用 Research 时把该文档
 加入 read set。并非所有 finding 都要求生成任务。测试 504/504。
+
+
+## 0.22.0（2026-12-18）
+
+补 G2→Task 追溯边：任务 `Source` 可引用已有 ADR 编号 `ADR#NNNN`（如 `ADR#0001`），
+在 add/edit、G3/G4 和 `plan coverage --strict` 校验；`task show --context` 把被引用
+ADR 文件加入读集合。引用可选，不强制每个任务都挂 ADR。仍未做 G6/G7 release/outcome
+links。测试 507/507。

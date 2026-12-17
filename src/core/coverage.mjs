@@ -1,6 +1,8 @@
+import path from 'node:path';
 import { milestonesFromRoadmap, parseTasks } from './tasks.mjs';
 import { readArtifact } from './artifacts.mjs';
-import { getSection, splitSections } from './util.mjs';
+import { META_DIR } from './constants.mjs';
+import { getSection, listDirStrict, splitSections } from './util.mjs';
 
 const CLOSED = ['done', 'canceled'];
 
@@ -76,7 +78,17 @@ export function researchReferencesFromMarkdown(markdown) {
   };
 }
 
-export function coverageFor(tasks, milestones, projectAcceptance = null, researchRefs = null) {
+export async function adrReferenceIdsFromProject(root) {
+  const directory = path.join(root, META_DIR, 'docs/adr');
+  const names = await listDirStrict(directory);
+  return new Set(
+    names
+      .filter((name) => /^\d{4}-.+\.md$/.test(name))
+      .map((name) => name.slice(0, 4))
+  );
+}
+
+export function coverageFor(tasks, milestones, projectAcceptance = null, researchRefs = null, adrIds = null) {
   const sources = sourceMap(tasks);
   const sourceList = (task) => (sources.get(task.id) ?? '').split(',').filter(Boolean);
   const reports = milestones.map((milestone) => {
@@ -116,6 +128,7 @@ export function coverageFor(tasks, milestones, projectAcceptance = null, researc
   });
   const invalidProjectRefs = [];
   const invalidResearchRefs = [];
+  const invalidAdrRefs = [];
   for (const task of tasks) {
     for (const reference of sourceList(task).filter((item) => item.startsWith('PROJECT#AC-'))) {
       const id = reference.slice('PROJECT#'.length);
@@ -127,6 +140,12 @@ export function coverageFor(tasks, milestones, projectAcceptance = null, researc
         const canonical = id.toUpperCase();
         const valid = canonical.startsWith('F') ? researchFindingIds.has(canonical) : researchQuestionIds.has(canonical);
         if (!valid) invalidResearchRefs.push({ task: task.id, source: reference });
+      }
+    }
+    if (adrIds) {
+      for (const reference of sourceList(task).filter((item) => item.startsWith('ADR#'))) {
+        const id = reference.slice('ADR#'.length);
+        if (!adrIds.has(id)) invalidAdrRefs.push({ task: task.id, source: reference });
       }
     }
   }
@@ -141,6 +160,7 @@ export function coverageFor(tasks, milestones, projectAcceptance = null, researc
       uncovered: acceptanceCoverage.filter((criterion) => !criterion.covered).map((criterion) => criterion.id)
     },
     research: { invalidRefs: invalidResearchRefs, duplicates: researchRefs?.duplicates ?? [] },
+    adrs: { invalidRefs: invalidAdrRefs },
     totals: {
       milestones: reports.length,
       criteria: criteria.length,
@@ -154,7 +174,8 @@ export function coverageFor(tasks, milestones, projectAcceptance = null, researc
       invalidProjectRefs: invalidProjectRefs.length,
       duplicateProjectAcceptanceIds: acceptance.duplicates.length,
       invalidResearchRefs: invalidResearchRefs.length,
-      duplicateResearchIds: researchRefs?.duplicates?.length ?? 0
+      duplicateResearchIds: researchRefs?.duplicates?.length ?? 0,
+      invalidAdrRefs: invalidAdrRefs.length
     },
     orphans: tasks.filter((task) => !sources.get(task.id)).map((task) => task.id)
   };
@@ -162,9 +183,10 @@ export function coverageFor(tasks, milestones, projectAcceptance = null, researc
 
 export async function planCoverage(root) {
   const { tasks } = await parseTasks(root);
-  const [project, research] = await Promise.all([
+  const [project, research, adrIds] = await Promise.all([
     readArtifact(root, 'PROJECT'),
-    readArtifact(root, 'RESEARCH')
+    readArtifact(root, 'RESEARCH'),
+    adrReferenceIdsFromProject(root)
   ]);
   const acceptance = project.missing
     ? null
@@ -172,5 +194,5 @@ export async function planCoverage(root) {
   const researchRefs = research.missing
     ? { questions: [], findings: [], duplicates: [] }
     : researchReferencesFromMarkdown(research.text);
-  return coverageFor(tasks, await milestonesFromRoadmap(root), acceptance, researchRefs);
+  return coverageFor(tasks, await milestonesFromRoadmap(root), acceptance, researchRefs, adrIds);
 }

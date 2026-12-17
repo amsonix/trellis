@@ -333,6 +333,8 @@ G0 的项目验收用稳定 `AC-N` 编号。实现它的任务在 `Source` 中�
 旧项目没有编号的验收仍可读，但会显示为未追溯，需逐步迁移。
 依赖 G1 调研的任务可引用 `RESEARCH#F1`（结论）或 `RESEARCH#Q1`（问题）；引用会校验，
 `task show --context` 也会把对应 RESEARCH 文档加入读取集合。
+依赖 G2 架构决定的任务可在 `Source` 引用已有 ADR，如 `ADR#0001`；引用会校验，
+`task show --context` 会纳入被引用的 ADR 文件。
 
 失败证据可以由 human、reviewer 或 verifier 带理由撤回：`evidence retract <EV-id>
 --reason "..."`。记录仍留在该任务的 shard 里并标为 `retracted`，但不再阻塞

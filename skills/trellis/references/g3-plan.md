@@ -34,7 +34,8 @@ contract, not a calendar.
   source (`ROADMAP#M0/exit-1`, or `CHANGE#C-001` for later change work). When a
   task implements a G0 project acceptance, include its stable `PROJECT#AC-N`
   reference too. When it depends on G1 research, cite the finding as
-  `RESEARCH#F1` (or its open question as `RESEARCH#Q1`).
+  `RESEARCH#F1` (or its open question as `RESEARCH#Q1`); when it relies on a G2
+  architecture decision, cite the ADR as `ADR#0001`.
 - Break work down until one executor can finish and verify it. Avoid tasks like
   "implement everything"; avoid one-line tasks that only move a file.
 - Scope overlap is a warning, not a substitute for a dependency; claim-time
@@ -62,11 +63,11 @@ directory: that is a scope-overlap warning and is enforced by claim leases.
 Each task's `Source` names the ROADMAP exit criterion it serves (later, a
 `CHANGE#C-NNN`) and, when applicable, the G0 acceptance it implements
 (`PROJECT#AC-N`) and G1 finding/question it depends on (`RESEARCH#F-N` or
-`RESEARCH#Q-N`); a task without a source is an orphan. `plan coverage --strict`
-checks that Research refs exist and that PROJECT acceptance links to tasks. Do
-not publish a second ticket list or spec file: project intent remains in the
-upstream artifacts, the task row is its execution contract, and `TASKS.md` is
-the action board.
+`RESEARCH#Q-N`) and G2 decision it relies on (`ADR#NNNN`); a task without a
+source is an orphan. `plan coverage --strict` checks these references and that
+PROJECT acceptance links to tasks. Do not publish a second ticket list or spec
+file: project intent remains in the upstream artifacts, the task row is its
+execution contract, and `TASKS.md` is the action board.
 
 ## Before asking for G3
 

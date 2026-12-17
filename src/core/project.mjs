@@ -28,7 +28,7 @@ import { addEvidence, verifyTaskEvidence, requirePassingEvidence, listEvidence }
 import { acquireLease, releaseLease, leaseStatus, leaseConflicts, leaseLastSeen } from './lease.mjs';
 import { headCommit } from './git.mjs';
 import { milestoneProgress as computeMilestoneProgress } from './milestones.mjs';
-import { coverageFor, projectAcceptanceFromMarkdown, researchReferencesFromMarkdown, sourceMap } from './coverage.mjs';
+import { adrReferenceIdsFromProject, coverageFor, projectAcceptanceFromMarkdown, researchReferencesFromMarkdown, sourceMap } from './coverage.mjs';
 import { addRecord, listRecords, recordSummary, resolveRecord, recordRefsForTask } from './records.mjs';
 import { taskReportSummary, saveTaskReport } from './reports.mjs';
 import { boardWarnings } from './board.mjs';
@@ -47,16 +47,18 @@ export const TEMPLATE_DIR = path.join(PACKAGE_ROOT, 'templates');
 const SKILL_SOURCE = path.join(PACKAGE_ROOT, 'skills', 'trellis', 'SKILL.md');
 
 async function sourceReferenceIdsFor(root) {
-  const [project, research] = await Promise.all([
+  const [project, research, adrIds] = await Promise.all([
     readArtifact(root, 'PROJECT'),
-    readArtifact(root, 'RESEARCH')
+    readArtifact(root, 'RESEARCH'),
+    adrReferenceIdsFromProject(root)
   ]);
   const acceptance = projectAcceptanceFromMarkdown(project.missing ? '' : project.text);
   const researchRefs = researchReferencesFromMarkdown(research.missing ? '' : research.text);
   return {
     projectAcceptanceIds: new Set(acceptance.criteria.map((criterion) => criterion.id)),
     researchQuestionIds: new Set(researchRefs.questions),
-    researchFindingIds: new Set(researchRefs.findings)
+    researchFindingIds: new Set(researchRefs.findings),
+    adrIds
   };
 }
 
@@ -1926,6 +1928,15 @@ export async function taskShow(root, taskId, { context = false } = {}) {
   const activeEvidence = evidence.filter((item) => !item.retracted);
   const leases = (await leaseStatus(root)).filter((lease) => lease.taskId === taskId);
   const milestone = (await milestonesFromRoadmap(root)).find((item) => item.id === task.milestone) ?? null;
+  const sourceRefs = String(effectiveSource ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+  const adrIds = sourceRefs
+    .filter((reference) => /^ADR#\d{4}$/.test(reference))
+    .map((reference) => reference.slice('ADR#'.length));
+  const adrNames = adrIds.length > 0 ? await listDirStrict(path.join(root, META_DIR, 'docs/adr')) : [];
+  const adrRead = adrIds.flatMap((id) => {
+    const file = adrNames.find((name) => name.startsWith(`${id}-`) && name.endsWith('.md'));
+    return file ? [`${META_DIR}/docs/adr/${file}`] : [];
+  });
   const read = [
     ...new Set([
       `${META_DIR}/docs/TASKS.md`,
@@ -1936,6 +1947,7 @@ export async function taskShow(root, taskId, { context = false } = {}) {
       ...(String(effectiveSource ?? '').split(',').some((reference) => reference.startsWith('RESEARCH#'))
         ? [`${META_DIR}/docs/RESEARCH.md`]
         : []),
+      ...adrRead,
       ...brief.read
     ])
   ];

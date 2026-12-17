@@ -5,7 +5,7 @@ import { makeCheck, summarize } from './checks.mjs';
 import { checkArtifact, readArtifact, ARTIFACTS } from './artifacts.mjs';
 import { validateTasks, milestonesFromRoadmap, taskById, parseTasks } from './tasks.mjs';
 import { listEvidence, verifyTaskEvidence } from './evidence.mjs';
-import { coverageFor, projectAcceptanceFromMarkdown, researchReferencesFromMarkdown } from './coverage.mjs';
+import { adrReferenceIdsFromProject, coverageFor, projectAcceptanceFromMarkdown, researchReferencesFromMarkdown } from './coverage.mjs';
 import { listRecords } from './records.mjs';
 import { isChangeTask } from './changes.mjs';
 import { loadState, saveState, appendAudit } from './store.mjs';
@@ -285,15 +285,16 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
   }
 
   if (gateId === 'G3') {
-    const [project, research] = await Promise.all([
+    const [project, research, adrIds] = await Promise.all([
       readArtifact(root, 'PROJECT'),
-      readArtifact(root, 'RESEARCH')
+      readArtifact(root, 'RESEARCH'),
+      adrReferenceIdsFromProject(root)
     ]);
     const acceptance = project.missing ? null : projectAcceptanceFromMarkdown(project.text);
     const researchRefs = research.missing
       ? { questions: [], findings: [], duplicates: [] }
       : researchReferencesFromMarkdown(research.text);
-    const coverage = coverageFor(tasks, await milestonesFromRoadmap(root), acceptance, researchRefs);
+    const coverage = coverageFor(tasks, await milestonesFromRoadmap(root), acceptance, researchRefs, adrIds);
     for (const report of coverage.milestones) {
       if (report.uncovered.length === 0) continue;
       const started = report.declared === 'active';
@@ -354,13 +355,22 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
         { gate: 'G3', ids: coverage.research.duplicates }
       ));
     }
+    if (coverage.totals.invalidAdrRefs > 0) {
+      checks.push(makeCheck(
+        'ADR_SOURCE_INVALID',
+        'fail',
+        `${coverage.totals.invalidAdrRefs} task Source reference(s) name no ADR`,
+        { gate: 'G3', references: coverage.adrs.invalidRefs }
+      ));
+    }
   }
 
   if (gateId === 'G4') {
     const milestones = await milestonesFromRoadmap(root);
-    const [project, research] = await Promise.all([
+    const [project, research, adrIds] = await Promise.all([
       readArtifact(root, 'PROJECT'),
-      readArtifact(root, 'RESEARCH')
+      readArtifact(root, 'RESEARCH'),
+      adrReferenceIdsFromProject(root)
     ]);
     const acceptance = project.missing ? null : projectAcceptanceFromMarkdown(project.text);
     const researchRefs = research.missing ? null : researchReferencesFromMarkdown(research.text);
@@ -368,7 +378,8 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
       milestones,
       projectAcceptanceIds: new Set((acceptance?.criteria ?? []).map((criterion) => criterion.id)),
       researchQuestionIds: new Set(researchRefs?.questions ?? []),
-      researchFindingIds: new Set(researchRefs?.findings ?? [])
+      researchFindingIds: new Set(researchRefs?.findings ?? []),
+      adrIds
     }));
   }
 
