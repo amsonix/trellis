@@ -1,0 +1,102 @@
+# Trellis 功能冗余评估（v0.15.0）
+
+评估日期：2026-12-17　基线：v0.15.0　范围：功能/接口/概念冗余，不重复评代码质量。
+方式：统计当前 CLI、MCP、skill/guide、测试表面，逐项比对操作系统与文档。
+
+## 结论
+
+**冗余存在，且主要不在核心状态机，而在最近 0.13–0.15 新增的“方法/文档/命令”层。**
+
+- 核心引擎（gate、task、evidence、lease、change、record）没有大面积重复逻辑。
+- 但 **同一套方法现在有三处载体**：`references/g*.md`、companion SKILL.md、以及主 SKILL/README/SPEC 里的摘要；同一条规则常在 3–5 个文件重复。
+- 为 companion 方法付出的核心代码很少，但文档体积、技能清单、doctor 码和概念数持续增长。继续加功能的边际收益在下降。
+- 建议现在开始做 **减法/收口**，而不是再加新的对象或命令。
+
+## 当前表面
+
+| 指标 | 数量 |
+|---|---:|
+| 顶层 CLI 命令名（`--help`，含 help） | 34 |
+| MCP 工具 | 41（22 read + 19 write）；core 25 |
+| 安装到项目的 skill | **6**（主 `trellis` + 5 companion） |
+| 方法指南 references | 8 |
+| 主 SKILL 体积 | 18,628 B |
+| references 总体积 | 26,499 B |
+| 5 个 companion SKILL 总体积 | 13,793 B |
+| Agent-facing skill 包总量（不含模板/README/SPEC） | **58,920 B** |
+| `node:test` 测试数 | 488 |
+| 状态/账本对象 | state、audit、evidence、leases(+archive)、changes、integrations、records、trust、reports、task reports、board archives、skill refs/companions |
+
+## 冗余分层
+
+| 层 | 冗余度 | 证据/判断 |
+|---|---|---|
+| 核心状态机与不变量 | **低** | gate/task/evidence/lease/change 各有独立状态和验证；没有两套 gate 或两套 evidence 引擎 |
+| 记录与任务流接口 | **中** | `task ask/answer` 与 `record add/resolve` 操作同一记录；`task report --state done` 与 `task finish` 都能走向 done；`task derive` 与 `task add --parent/--follow-up-of` 重叠；`board strip` 与 `compact --board` 都是板列收缩路径 |
+| 读出视图 | **中** | `status`、`check`、`report`、`brief`、`next`、`doctor` 六者都投影检查/下一动作，字段和触发场景重叠；各有消费者，暂不建议合并，但应减少重复字段和入口 |
+| 方法与指令 | **高** | 5 companion skills 与 G0–G7 guides 大量复述；G2 domain modeling、G5 review/debug、G1 research 的执行规则在 guide 与 skill 各写一遍；主 SKILL 又保留账号规则摘要 |
+| 安装/漂移维护 | **中高** | `state.skill` 同时维护 `references`（8）和 `companions`（5），doctor 有 `GUIDE_*` 与 `COMPANION_*` 两套码；本质上是同一问题“skill 包内文件是否匹配” |
+| 文档/入口 | **高** | 主 SKILL、8 guides、5 companions、templates、README、README.zh、SPEC、AGENTS 都重复“先读 guide”“方法落现有产物”“无自审批”等规则；改动一条规则需多处同步 |
+
+## 最明显的重复路径
+
+1. **`task report --state done` vs `task finish`**
+   - SPEC 已说 `task finish` is the normal route；`task report --state done` 仍可调用且大量旧测试/文档保留。两条路径的校验和审计略有不同。
+   - 建议：明确一条 canonical 路径；另一条在文档标 legacy，下一 major 再删除或降级为内部 API。
+
+2. **`task ask/answer` vs `record add/resolve`**
+   - 两者背后都是 records ledger；`task ask` 只是带 task 关联和问题语义的封装。
+   - 不是坏设计，但文档同时教两套；建议规定 “任务内问人用 task ask；跨任务/项目级用 record”，不要在两处重复教程。
+
+3. **`task derive` vs `task add --parent/--follow-up-of`**
+   - 两个入口做相近的“从现有任务派生”，派生还有一套数量和深度规则。建议保留一个高层入口，另一个作为内部/兼容。
+
+4. **`board strip` vs `compact --board`**
+   - 都是处理板列：strip 删列，compact 把 done 行内容搬到追档并留指针。`strip` 更具有破坏性且不在主要流程里；建议标 expert/legacy 或从普通帮助里隐藏。
+
+5. **5 companion skills 与 8 gate guides**
+   - `trellis-research` 的执行段落与 `g1-research.md` 的 “Executing the loop” 重复；
+   - `trellis-domain` 与 G2 的 “Domain language and decisions” 重复；
+   - `trellis-review` 与 G5 的 “Two review axes” 重复；
+   - `trellis-debug` 与 G5 的 “Bug fixes: loop first” 重复；
+   - `trellis-inquiry` 与 G0/G2/G3 的 human decision 段重复。
+   - 这是最值得处理的重复；它还会造成规则漂移（同一条规则改一处漏一处）。
+
+6. **技能包追踪**
+   - `references` 与 `companions` 两套文件列表、两套 doctor codes、两套安装/同步路径，实际上是同一个“skill package files”问题。
+   - 可统一成 `state.skill.files: [{path, kind, sha256}]` 与一个 `SKILL_FILE_*` 检查族（或保留兼容字段但只暴露一个聚合结果）。
+
+7. **入口层重复**
+   - `guide`、`brief.guide`、`next --context` 指向同一 guide；是合理的渐进披露，不是功能重复，但不应继续增加第四种入口。
+   - MCP 41 个工具基本镜像 CLI；core 模式已经是对策，可考虑默认核心工具集 + 显式 full，但这是采用/预算问题，不是冗余根因。
+
+## 建议的减法顺序
+
+### P0：先减小方法层，不加新功能
+
+1. **把 companion skills 压缩为薄入口**：只保留“何时用/读哪个 guide/写哪个现有产物/不得自批”，删掉与 guide 重复的方法正文；详细内容只在 `g1–g5/g7` references。目标：companion 总字节约减半，规则只有一处。
+2. **建立内容归属**：`guide` = 唯一方法源；`template` = 初始脚手架；`companion skill` = 调用入口/路由；`README/SPEC` = 面向人与契约，不再复述完整方法。新增或修改规则先改 guide，再让其他层引用。
+3. **不再新增 companion skill / 新协议对象**，直到现有 5 个技能有真实调用记录；若要加，必须先删掉或合并一个。
+
+### P1：收敛旧接口与追踪
+
+1. 标记 legacy：`task report --state done`、`task derive`、`board strip` 的文档路径标为 expert/legacy，给出 canonical 路径。
+2. 合并 skill 文件追踪为单一 manifest（兼容旧字段）。
+3. 为 `br ief/status/report/next/check` 定一个清晰分工；只裁掉重复字段/教程，不合并命令。
+4. 不让 README/SPEC/AGENTS/主 SKILL 重复罗列 5 个 companion 的完整表；改为指向一个注册表/的单一位置。
+
+### P2：验证收益
+
+- 统计：agent 上下文读取量、guide/companion 重复行数、doctor 码数量、新增规则要改多少文件、用户/agent 误用命令的比例。
+- 只有数据证明需要，才保留/删除某个 companion；不要为了“看起来完整”继续横向铺开。
+
+## 不建议动的部分
+
+- `change` 与 task：不是重复；change 是唯一能让 G3/G4 不因追加工作重批的对象。
+- `gate`/`evidence`/`lease`/`guard`：各自处理不同状态的约束，不能合并成一个大对象。
+- `record` vs `task ask` 的底层记录：可保留一个记录 ledger；删掉的是重复教程/入口，不是 ledger。
+- `doctor` 的职责应保留在环境/账本诊断；不要让它继续吸收方法指南或 gate 内容。
+
+## 一句话结论
+
+**Trellis 的核心功能没有严重重复；冗余主要是最近方法层的三/四重表达和若干旧入口并存。** 当前最划算的动作是“收口”而不是继续加功能：让 guide 成为唯一方法源，companion 变薄，legacy 路径下线或明确降级，skill 追踪合并为一个 manifest。
