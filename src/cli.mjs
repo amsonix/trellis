@@ -277,6 +277,13 @@ function dirOf(args, positionalIndex = 0) {
   return path.resolve(looksLikeId ? process.cwd() : candidate || process.cwd());
 }
 
+const DEPRECATED_TASK_REPORT_DONE =
+  '`task report --state done` is kept for compatibility; use `trellis task finish` (it runs verification, records machine evidence and takes a disposition).';
+const DEPRECATED_TASK_DERIVE =
+  '`task derive` is kept for compatibility; use `trellis task add --parent <T-NNN>` or `--follow-up-of <T-NNN>` instead.';
+const EXPERT_BOARD_STRIP =
+  '`board strip` is an expert command: it removes a column outright. Use `trellis compact --board-only` for routine board cleanup.';
+
 function usage() {
   return `trellis ${PROTOCOL_VERSION}
 
@@ -292,7 +299,7 @@ Usage:
   trellis status [dir] [--panel] [--json]
   trellis check [dir] [--stage <stage>] [--json]
   trellis board stats [dir] [--json]
-  trellis board strip [dir] --column <name> [--dry-run]
+  trellis board strip [dir] --column <name> [--dry-run]   (expert: removes a column outright; prefer compact --board-only for routine cleanup)
   trellis search <query> [--limit <n>] [--dir <dir>]
   trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
   trellis brief [dir] [--role <role>] [--json]
@@ -306,7 +313,7 @@ Usage:
                    [--role <role>] [--milestone <M0>] [--depends-on <T-NNN>]
                    [--priority <high|medium|low>] [--follow-up-of <T-NNN>] [--id <T-NNN>]
                    --by <role>:<name> [--dir <dir>]
-  trellis task derive <T-NNN> --title <t> --scope <paths> --acceptance <a> --verification <v> [--kind child|follow-up] --by <role>:<name>
+  trellis task derive <T-NNN> --title <t> --scope <paths> --acceptance <a> --verification <v> [--kind child|follow-up] --by <role>:<name>   (legacy: prefer task add --parent/--follow-up-of)
 trellis task show <T-NNN> [dir] [--context] [--json]
 trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis task ask <T-NNN> --question <text> --by <role>:<name> [--dir <dir>]
@@ -838,7 +845,7 @@ async function dispatch(args) {
     }
     if (subcommand === 'strip') {
       const data = await stripBoardColumn(dirOf(args), options.column, { dryRun: Boolean(options['dry-run']) });
-      return { data, exitCode: 0, print: () => {
+      return { data, exitCode: 0, meta: { expert: EXPERT_BOARD_STRIP }, print: () => {
         console.log(`${data.dryRun ? 'would remove' : 'removed'} column '${data.column}' from ${data.rows} rows`);
         console.log(`  ${data.bytesBefore} B -> ${data.bytesAfter} B (saved ${data.bytesSaved} B)`);
       } };
@@ -1222,6 +1229,7 @@ async function dispatch(args) {
       return {
         data,
         exitCode: 0,
+        meta: { deprecated: DEPRECATED_TASK_DERIVE },
         print: () => console.log(`derived ${data.task.id} from ${from} (${kind})`)
       };
     }
@@ -1444,6 +1452,7 @@ async function dispatch(args) {
       return {
         data,
         exitCode: 0,
+        ...(options.state === 'done' ? { meta: { deprecated: DEPRECATED_TASK_REPORT_DONE } } : {}),
         print: () => {
           console.log(data.dryRun ? `would move ${taskId} -> ${data.task.status}` : `${taskId}: ${data.task.status}`);
           for (const warning of data.warnings ?? []) console.log(`  warning ${warning.code}: ${warning.message}`);
@@ -1894,6 +1903,8 @@ export async function main(argv) {
 
   try {
     const result = await dispatch(args);
+    if (!args.options.json && result.meta?.deprecated) console.error(`warning: ${result.meta.deprecated}`);
+    if (!args.options.json && result.meta?.expert) console.error(`note: ${result.meta.expert}`);
     if (args.options.json) {
       const envelope = { ok: result.exitCode === 0, command: args.command, data: result.data };
       if (result.meta) envelope.meta = result.meta;

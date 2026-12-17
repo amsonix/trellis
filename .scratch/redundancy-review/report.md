@@ -119,3 +119,12 @@
 
 未做（留待以后）：删除旧入口（仍兼容）；快速 `brief/status/report` 的字段
 去重；adoption metrics 改造。核心状态机未动。
+
+
+## 0.17.0（2026-12-18）
+
+继续减法：`task report --state done` 与 `task derive` 改为运行时 deprecation
+（JSON `meta.deprecated`、human stderr warning），指向 `task finish` 与
+`task add --parent/--follow-up-of`；`board strip` 标为 expert（`meta.expert`），
+常规板清理指向 `compact --board-only`。帮助文本与 README/SPEC 同步标注。
+旧入口未删除，仍由测试覆盖（新增 `test/legacy-paths.test.mjs`；493 测试）。

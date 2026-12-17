@@ -554,17 +554,18 @@ Exit codes are part of the contract:
 ### Canonical entry points
 
 Where two old and new paths overlap, prefer the first; the second stays tested
-for compatibility:
+for compatibility and prints a notice:
 
 | Prefer | Compatibility / expert path |
 |---|---|
-| `task finish` | `task report --state done` (accepted; runs fewer finish checks) |
-| `task add --parent` / `--follow-up-of` | `task derive` (convenience helper creating a child/follow-up) |
-| `compact --board-only` for board cleanup | `board strip --column` (explicitly removes a column) |
+| `task finish` | `task report --state done` — **deprecated**; prints a notice and sets `meta.deprecated` |
+| `task add --parent` / `--follow-up-of` | `task derive` — **deprecated**; prints a notice and sets `meta.deprecated` |
+| `compact --board-only` for board cleanup | `board strip --column` — expert; prints a note and sets `meta.expert` (removes the column outright) |
 | `task ask` for a task-scoped question | `record add --kind decision --global` for a project-level one |
 
-These paths share one ledger; the lists differ only in entry point. Do not add
-another synonym when the existing path covers the job.
+The human form writes these notices to stderr; `--json` carries them in the
+envelope's `meta`. These paths share one ledger; the lists differ only in entry
+point. Do not add another synonym when the existing path covers the job.
 
 ---
 

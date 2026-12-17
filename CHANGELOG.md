@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-18
+
+### Changed
+
+- **Legacy entry points are deprecated at runtime.** `task report --state done`
+  and `task derive` still work, but return `meta.deprecated` in the JSON
+  envelope and print a warning to stderr pointing to `task finish` and
+  `task add --parent` / `--follow-up-of`. `board strip` returns `meta.expert`
+  and prints a note pointing to `compact --board-only` for routine cleanup.
+- `--help` marks those commands legacy/expert; README and SPEC state the
+  canonical entry point table.
+- 493 `node:test` cases (new `test/legacy-paths.test.mjs`).
+
 ## [0.16.0] - 2026-12-18
 
 ### Changed
@@ -1877,3 +1890,4 @@ All notable changes to this project are recorded here. The format follows
 [0.14.0]: https://github.com/amsonix/trellis/releases/tag/v0.14.0
 [0.15.0]: https://github.com/amsonix/trellis/releases/tag/v0.15.0
 [0.16.0]: https://github.com/amsonix/trellis/releases/tag/v0.16.0
+[0.17.0]: https://github.com/amsonix/trellis/releases/tag/v0.17.0

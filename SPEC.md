@@ -522,6 +522,12 @@ board and leaves evidence, audit rotation and logs untouched; it implies
 `--board` and rejects `--archive-retracted`/`--logs-keep`. `TRELLIS_STRICT=1` makes `task claim`
 refuse before `G4` instead of only warning.
 
+Compatibility entry points: `task report --state done` and `task derive` are
+**deprecated** (prefer `task finish` and `task add --parent/--follow-up-of`).
+They still run and return `meta.deprecated` in the JSON envelope (human output
+prints a warning to stderr). `board strip` is an expert command and returns
+`meta.expert`; `compact --board-only` is the routine board-cleanup path.
+
 `doctor` reports the node version, git availability, state, task table, evidence
 log, lease file, lock and write permission (plus skill/guide hashes) without
 throwing on a broken project. `guide [G0..G7|ARTIFACT]` reads a shipped method
