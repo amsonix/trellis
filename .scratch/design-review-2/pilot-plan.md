@@ -83,7 +83,7 @@ node "$TRELLIS" compact --dir "$MOTE" --board --json > /tmp/mote-pilot/compact-a
 
 - 用 `parseTasks` 对比压实前后的图字段（同 `pilot-plan` 演练）；不得丢行、改依赖、改状态、改 parent/source。
 - 跑 `check`、`status`、`report`；旧 stale 门不应因为 compaction 新增。若出现新 stale 或解析错误，停止并按第 4 节回滚。
-- 单独提交 `.trellis` 的改动，不要和产品代码提交混在一起。
+- 验证通过后先报告；是否以及何时单独提交 `.trellis` 改动由 human 决定，不要和产品代码提交混在一起。
 - 记录 `TASKS.md` 字节数、归档数量和 `status`/`next`/`report` 的 5 次热运行中位数。
 
 ### T2：用 change 流程承接新工作（试点主变量）
