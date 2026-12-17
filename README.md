@@ -505,7 +505,9 @@ implement one link it with `PROJECT#AC-N` in `Source`; `plan coverage --strict`
 and G3 verify that each numbered project acceptance reaches a task. This is
 distinct from task-local `A1/A2` acceptance, which `evidence --proves` verifies.
 Legacy unnumbered project acceptance stays readable and is reported as
-untracked until migrated.
+untracked until migrated. Research-backed tasks may cite `RESEARCH#F1` (a
+finding) or `RESEARCH#Q1` (the question); those anchors are validated, and
+`task show --context` includes the referenced research artifact.
 
 New work after the plan is approved uses a **change**: `trellis change add
 --title ... --scope ... --acceptance ... --by ...` opens `C-NNN`; `task add

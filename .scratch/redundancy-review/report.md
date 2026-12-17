@@ -155,3 +155,11 @@ JSON 消费者若读取 `status.next.tasks` 需迁移到 `next.tasks`；这是�
 旧项目未编号的 Acceptance 仍可读，G3 给迁移 warning。Task-local `A1/A2` 仍专用于
 Evidence `--proves`。没有新建 TaskSpec 文档/账本；此轮只连接 G0→G3/Task→Evidence，
 G1/G2 decision refs 和 G6/G7 release/outcome links 尚未实现。测试 499/499。
+
+
+## 0.21.0（2026-12-18）
+
+继续补 G1→Task 这条可选追溯边：RESEARCH 的问题保留 `Q-N`，Findings 使用稳定 `F-N`
+并关联问题；Task `Source` 可引用 `RESEARCH#F-N` 或 `RESEARCH#Q-N`。Source 在 add/edit、
+G3/G4、`plan coverage --strict` 校验；`task show --context` 在引用 Research 时把该文档
+加入 read set。并非所有 finding 都要求生成任务。测试 504/504。

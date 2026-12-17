@@ -331,6 +331,8 @@ G0 的项目验收用稳定 `AC-N` 编号。实现它的任务在 `Source` 中�
 `PROJECT#AC-N`；`plan coverage --strict` 和 G3 会检查每个编号的项目验收都至少连到
 一个任务。这与任务自身的 `A1/A2` 验收不同：后者由 `evidence --proves` 逐项证明。
 旧项目没有编号的验收仍可读，但会显示为未追溯，需逐步迁移。
+依赖 G1 调研的任务可引用 `RESEARCH#F1`（结论）或 `RESEARCH#Q1`（问题）；引用会校验，
+`task show --context` 也会把对应 RESEARCH 文档加入读取集合。
 
 失败证据可以由 human、reviewer 或 verifier 带理由撤回：`evidence retract <EV-id>
 --reason "..."`。记录仍留在该任务的 shard 里并标为 `retracted`，但不再阻塞

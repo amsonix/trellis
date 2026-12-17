@@ -228,7 +228,12 @@ export async function milestonesFromRoadmap(root) {
     });
 }
 
-export function validateTasks(tasks, { milestones = [], projectAcceptanceIds = null } = {}) {
+export function validateTasks(tasks, {
+  milestones = [],
+  projectAcceptanceIds = null,
+  researchQuestionIds = null,
+  researchFindingIds = null
+} = {}) {
   const checks = [];
   const add = (code, severity, message, extra = {}) => {
     checks.push(makeCheck(code, severity, message, { stage: 'ready', ...extra }));
@@ -298,6 +303,19 @@ export function validateTasks(tasks, { milestones = [], projectAcceptanceIds = n
           const id = match[2].toUpperCase();
           if (!/^AC-[1-9]\d*$/.test(id) || (projectAcceptanceIds && !projectAcceptanceIds.has(id))) {
             add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no PROJECT acceptance criterion`, {
+              task: task.id,
+              source: part
+            });
+          }
+        } else if (match[1] === 'RESEARCH' && /^[FQ](?:[-\d])/i.test(match[2])) {
+          const id = match[2].toUpperCase();
+          const isQuestion = /^Q[1-9]\d*$/.test(id);
+          const isFinding = /^F[1-9]\d*$/.test(id);
+          const known = isQuestion
+            ? !researchQuestionIds || researchQuestionIds.has(id)
+            : isFinding && (!researchFindingIds || researchFindingIds.has(id));
+          if (!known) {
+            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no RESEARCH question or finding`, {
               task: task.id,
               source: part
             });

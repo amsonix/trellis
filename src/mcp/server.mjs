@@ -130,7 +130,7 @@ const readTools = [
   },
   {
     name: 'trellis_plan_coverage',
-    description: 'Map PROJECT acceptance and ROADMAP exits to task Source references.',
+    description: 'Map PROJECT acceptance and ROADMAP exits to task Source; validate linked RESEARCH anchors.',
     inputSchema: object({ dir: dirProp }),
     run: (args) => planCoverage(dirOf(args))
   },

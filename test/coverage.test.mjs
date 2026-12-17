@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { planCoverage, projectAcceptanceFromMarkdown } from '../src/core/coverage.mjs';
+import { planCoverage, projectAcceptanceFromMarkdown, researchReferencesFromMarkdown } from '../src/core/coverage.mjs';
 import { addRecord } from '../src/core/records.mjs';
 import { addTask, claimTask, editTask, addEvidence, reportTask } from '../src/core/mutations.mjs';
 import { approveGate, projectStatus, taskShow } from '../src/core/project.mjs';
@@ -55,6 +55,16 @@ test('PROJECT acceptance IDs are parsed from ordered and checkbox lists', () => 
     { id: 'AC-2', text: 'The second criterion is verifiable.' }
   ]);
   assert.deepEqual(parsed.untracked, []);
+});
+
+test('a resolved RESEARCH question remains addressable from its finding', () => {
+  const refs = researchReferencesFromMarkdown([
+    '# Research',
+    '## Findings',
+    '### F1 — Q7 — answer to the resolved question'
+  ].join('\n'));
+  assert.deepEqual(refs.questions, ['Q7']);
+  assert.deepEqual(refs.findings, ['F1']);
 });
 
 test('an invalid source is refused', async () => {
@@ -229,6 +239,110 @@ test('G3 rejects duplicate PROJECT acceptance IDs', async () => {
       () => approveGate(dir, 'G3', { by: 'human:alice' }),
       (error) => error.code === 'GATE_BLOCKED' &&
         error.details.checks.some((check) => check.code === 'PROJECT_ACCEPTANCE_ID_DUPLICATE')
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('RESEARCH question/finding Source refs are validated and load research in task context', async () => {
+  const dir = await makeProject('generic');
+  try {
+    const added = await addTask(dir, {
+      title: 'Research-backed work', scope: 'src/research-work', acceptance: 'work', verification: 'manual',
+      source: 'ROADMAP#M0/exit-2,RESEARCH#F1,RESEARCH#Q1', by: 'architect:ann'
+    });
+    assert.equal(added.task.source, 'ROADMAP#M0/exit-2,RESEARCH#F1,RESEARCH#Q1');
+    const shown = await taskShow(dir, added.task.id, { context: true });
+    assert.ok(shown.read.includes('.trellis/docs/RESEARCH.md'));
+
+    await assert.rejects(
+      () => addTask(dir, {
+        title: 'Bad research ref', scope: 'src/bad-research-ref', acceptance: 'bad', verification: 'manual',
+        source: 'RESEARCH#F9', by: 'architect:ann'
+      }),
+      (error) => error.code === 'TASK_INVALID' &&
+        error.details.checks.some((check) => check.code === 'TASK_SOURCE_INVALID')
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('G3 rejects a manually edited task Source with an unknown RESEARCH finding', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await appendTask(dir,
+      '| T-002 | M0 | Invalid research link | executor | src/invalid-research-link | - | a | manual | todo | medium | - | - | RESEARCH#F9 |'
+    );
+    const coverage = await planCoverage(dir);
+    assert.deepEqual(coverage.research.invalidRefs, [{ task: 'T-002', source: 'RESEARCH#F9' }]);
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann']
+    ]) await approveGate(dir, gate, { by });
+    await assert.rejects(
+      () => approveGate(dir, 'G3', { by: 'human:alice' }),
+      (error) => error.code === 'GATE_BLOCKED' &&
+        error.details.checks.some((check) => check.code === 'RESEARCH_SOURCE_INVALID')
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('plan coverage strict rejects an invalid RESEARCH anchor even when all criteria are mapped', async () => {
+  const dir = await makeProject('generic');
+  try {
+    for (const [milestone, criterion] of [
+      ['M0', 2], ['M0', 3], ['M1', 1], ['M1', 2]
+    ]) await addTask(dir, {
+      title: `${milestone} exit ${criterion}`,
+      scope: `docs/${milestone.toLowerCase()}-exit-${criterion}`,
+      acceptance: 'exit covered',
+      verification: 'manual',
+      milestone,
+      source: `ROADMAP#${milestone}/exit-${criterion}`,
+      by: 'coordinator:kim'
+    });
+    await appendTask(dir,
+      '| T-006 | M1 | Invalid research source | executor | docs/invalid-research-source | - | a | manual | todo | medium | - | - | RESEARCH#F99 |'
+    );
+
+    const coverage = await planCoverage(dir);
+    assert.equal(coverage.totals.uncovered, 0);
+    assert.equal(coverage.totals.projectAcceptanceUncovered, 0);
+    assert.equal(coverage.totals.orphanTasks, 0);
+    assert.equal(coverage.totals.invalidResearchRefs, 1);
+
+    let strict;
+    try {
+      await execFileAsync(process.execPath, [bin, 'plan', 'coverage', '--strict'], { cwd: dir });
+      strict = 0;
+    } catch (error) {
+      strict = error.code;
+    }
+    assert.equal(strict, 3);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('G3 rejects duplicate RESEARCH finding IDs', async () => {
+  const dir = await makeProject('generic');
+  try {
+    await replace(
+      dir,
+      '.trellis/docs/RESEARCH.md',
+      '## Prior art',
+      '### F1 — Q1 — duplicated finding\n\n## Prior art'
+    );
+    for (const [gate, by] of [
+      ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann']
+    ]) await approveGate(dir, gate, { by });
+    await assert.rejects(
+      () => approveGate(dir, 'G3', { by: 'human:alice' }),
+      (error) => error.code === 'GATE_BLOCKED' &&
+        error.details.checks.some((check) => check.code === 'RESEARCH_SOURCE_ID_DUPLICATE')
     );
   } finally {
     await cleanup(dir);

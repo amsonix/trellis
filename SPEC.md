@@ -348,7 +348,10 @@ Rules:
     numbered G0 acceptance item. G3 and `plan coverage --strict` require every
     numbered project acceptance item to name at least one task Source. A task
     that implements both an acceptance item and a roadmap exit should name both
-    refs. `RECORD#R-NNN` is traceability only and never covers an exit criterion.
+    refs. `RESEARCH#F-N` links to a G1 finding and `RESEARCH#Q-N` to its question;
+    these refs are validated when present, but not every research finding must
+    produce a task. `task show --context` includes RESEARCH when the task cites
+    it. `RECORD#R-NNN` is traceability only and never covers an exit criterion.
     `CHANGE#C-NNN` links a task to a change (rule 10). Other prefixes name
     artifacts. Malformed refs are `TASK_SOURCE_INVALID`.
     Only a human may resolve a decision. `status` raises `GAP_OPEN` /

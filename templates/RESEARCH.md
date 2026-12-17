@@ -32,7 +32,7 @@ Findings and deliberately excluded ones to Out of scope.
 
 ## Findings
 
-### Q1 — one-line answer
+### F1 — Q1 — one-line answer
 
 - Sources: S1
 - Confidence: high / medium / low

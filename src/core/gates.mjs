@@ -5,7 +5,7 @@ import { makeCheck, summarize } from './checks.mjs';
 import { checkArtifact, readArtifact, ARTIFACTS } from './artifacts.mjs';
 import { validateTasks, milestonesFromRoadmap, taskById, parseTasks } from './tasks.mjs';
 import { listEvidence, verifyTaskEvidence } from './evidence.mjs';
-import { coverageFor, projectAcceptanceFromMarkdown } from './coverage.mjs';
+import { coverageFor, projectAcceptanceFromMarkdown, researchReferencesFromMarkdown } from './coverage.mjs';
 import { listRecords } from './records.mjs';
 import { isChangeTask } from './changes.mjs';
 import { loadState, saveState, appendAudit } from './store.mjs';
@@ -285,9 +285,15 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
   }
 
   if (gateId === 'G3') {
-    const project = await readArtifact(root, 'PROJECT');
+    const [project, research] = await Promise.all([
+      readArtifact(root, 'PROJECT'),
+      readArtifact(root, 'RESEARCH')
+    ]);
     const acceptance = project.missing ? null : projectAcceptanceFromMarkdown(project.text);
-    const coverage = coverageFor(tasks, await milestonesFromRoadmap(root), acceptance);
+    const researchRefs = research.missing
+      ? { questions: [], findings: [], duplicates: [] }
+      : researchReferencesFromMarkdown(research.text);
+    const coverage = coverageFor(tasks, await milestonesFromRoadmap(root), acceptance, researchRefs);
     for (const report of coverage.milestones) {
       if (report.uncovered.length === 0) continue;
       const started = report.declared === 'active';
@@ -332,14 +338,38 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
         { gate: 'G3', ids: coverage.projectAcceptance.duplicates }
       ));
     }
+    if (coverage.totals.invalidResearchRefs > 0) {
+      checks.push(makeCheck(
+        'RESEARCH_SOURCE_INVALID',
+        'fail',
+        `${coverage.totals.invalidResearchRefs} task Source reference(s) name no RESEARCH question or finding`,
+        { gate: 'G3', references: coverage.research.invalidRefs }
+      ));
+    }
+    if (coverage.totals.duplicateResearchIds > 0) {
+      checks.push(makeCheck(
+        'RESEARCH_SOURCE_ID_DUPLICATE',
+        'fail',
+        `RESEARCH repeats question or finding id(s): ${coverage.research.duplicates.join(', ')}`,
+        { gate: 'G3', ids: coverage.research.duplicates }
+      ));
+    }
   }
 
   if (gateId === 'G4') {
     const milestones = await milestonesFromRoadmap(root);
-    const project = await readArtifact(root, 'PROJECT');
+    const [project, research] = await Promise.all([
+      readArtifact(root, 'PROJECT'),
+      readArtifact(root, 'RESEARCH')
+    ]);
     const acceptance = project.missing ? null : projectAcceptanceFromMarkdown(project.text);
-    const projectAcceptanceIds = new Set((acceptance?.criteria ?? []).map((criterion) => criterion.id));
-    checks.push(...validateTasks(tasks, { milestones, projectAcceptanceIds }));
+    const researchRefs = research.missing ? null : researchReferencesFromMarkdown(research.text);
+    checks.push(...validateTasks(tasks, {
+      milestones,
+      projectAcceptanceIds: new Set((acceptance?.criteria ?? []).map((criterion) => criterion.id)),
+      researchQuestionIds: new Set(researchRefs?.questions ?? []),
+      researchFindingIds: new Set(researchRefs?.findings ?? [])
+    }));
   }
 
   if (gateId === 'G5') {

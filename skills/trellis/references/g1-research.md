@@ -49,6 +49,11 @@ things deliberately not investigated under `Out of scope`.
 3. In `Findings`, separate facts from inference: one-sentence answer, source
    IDs, confidence (high/medium/low), decision impact, and the strongest
    counter-evidence or alternative you considered.
+   Give each finding its own stable `F1`, `F2`, ... ID and retain the related
+   question ID in the heading (for example `F1 — Q1 — answer`). Downstream tasks
+   may cite the exact question (`RESEARCH#Q1`) or, preferably, the finding
+   (`RESEARCH#F1`). A finding ID names an answer; a question ID names the
+   decision-relevant question even if it is still open.
 4. State what is not known. An `Unknowns` entry has an owner and a way it will
    be resolved; "not found" is not "confirmed absent".
 5. Stop when the blocking questions have enough evidence for the decision.

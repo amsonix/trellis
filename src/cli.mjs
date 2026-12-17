@@ -417,7 +417,7 @@ const HELP = {
   'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--related <T-NNN>] [--json]'],
   'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN> | --global] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
   'record:resolve': ['Resolve a record; decisions require a human and --follow-up.', 'trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>'],
-  'plan:coverage': ['Map PROJECT acceptance and ROADMAP exits to task Source references.', 'trellis plan coverage [dir] [--strict] [--json]'],
+  'plan:coverage': ['Map PROJECT acceptance and ROADMAP exits to tasks; validate linked RESEARCH anchors.', 'trellis plan coverage [dir] [--strict] [--json]'],
   milestone: ['Milestone declared status (computed vs declared).', 'trellis milestone <list|status|close|reopen> ...'],
   'milestone:list': ['List milestones with computed and declared status.', 'trellis milestone list [dir] [--json]'],
   'milestone:status': ['Show one milestone.', 'trellis milestone status <M0> [dir] [--json]'],
@@ -971,7 +971,8 @@ async function dispatch(args) {
       const data = await planCoverage(dirOf(args));
       const failed = data.totals.uncovered > 0 || data.totals.orphanTasks > 0 ||
         data.totals.projectAcceptanceUncovered > 0 || data.totals.invalidProjectRefs > 0 ||
-        data.totals.duplicateProjectAcceptanceIds > 0;
+        data.totals.duplicateProjectAcceptanceIds > 0 || data.totals.invalidResearchRefs > 0 ||
+        data.totals.duplicateResearchIds > 0;
       return {
         data,
         exitCode: options.strict && failed ? 3 : 0,
@@ -989,6 +990,12 @@ async function dispatch(args) {
           }
           for (const invalid of data.projectAcceptance.invalidRefs) {
             console.log(`  ✗ ${invalid.task} ${invalid.source} does not name a PROJECT acceptance id`);
+          }
+          for (const invalid of data.research.invalidRefs) {
+            console.log(`  ✗ ${invalid.task} ${invalid.source} does not name a RESEARCH question or finding`);
+          }
+          if (data.research.duplicates.length > 0) {
+            console.log(`duplicate RESEARCH ids: ${data.research.duplicates.join(', ')}`);
           }
           if (data.projectAcceptance.duplicates.length > 0) {
             console.log(`duplicate PROJECT acceptance ids: ${data.projectAcceptance.duplicates.join(', ')}`);

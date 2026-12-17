@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.21.0] - 2026-12-18
+
+### Changed
+
+- **G1 findings now have stable `F-N` anchors.** The RESEARCH template pairs
+  each `F-N` finding with its `Q-N` question; tasks may cite `RESEARCH#F-N`
+  (finding) or `RESEARCH#Q-N` (question) in `Source`.
+- Source references to research are validated at task add/edit, G4, G3 and
+  `plan coverage --strict`. `task show --context` adds RESEARCH.md to the read
+  set when a task cites it. Research findings are not forced to create tasks.
+- 504 `node:test` cases.
+
 ## [0.20.0] - 2026-12-18
 
 ### Changed
@@ -1943,3 +1955,4 @@ All notable changes to this project are recorded here. The format follows
 [0.18.0]: https://github.com/amsonix/trellis/releases/tag/v0.18.0
 [0.19.0]: https://github.com/amsonix/trellis/releases/tag/v0.19.0
 [0.20.0]: https://github.com/amsonix/trellis/releases/tag/v0.20.0
+[0.21.0]: https://github.com/amsonix/trellis/releases/tag/v0.21.0
