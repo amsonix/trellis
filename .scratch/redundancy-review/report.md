@@ -282,3 +282,10 @@ id 列表 + 总数，明细仍由 `integrations.jsonl` 解析。测试 520/520�
 `task report --state done` 与 `board strip`：前者是用已有证据关闭任务、且不伪造验证运行的
 唯一路径（也是已 done 行补审计的受支持方式），后者是删除板列的唯一命令、无替代；两者仍分
 别标 deprecated / expert。测试 519/519。
+
+
+## 0.28.0（2026-12-18）
+
+为跨文档重复的引用语法加一致性测试：扫描 SPEC/README/README.zh/AGENTS/主 SKILL/
+G0–G3 guides/templates，任何 `PROJECT#A1`、`ADR#1` 这类漂移 token 会让测试失败；
+CHANGELOG 作为历史记录豁免。测试内自带可失败的反例。测试 521/521。

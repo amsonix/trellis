@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.28.0] - 2026-12-18
+
+### Added
+
+- A documentation test pins the canonical `Source` reference grammar across
+  SPEC, README/README.zh, AGENTS, the main skill, the G0-G7 guides and the
+  templates (`PROJECT#AC-N`, `RESEARCH#F/Q-N`, `ADR#NNNN`, `ROADMAP#Mx/exit-N`).
+  A drifted token such as `PROJECT#A1` or `ADR#1` fails the test; CHANGELOG is
+  exempt because it records history.
+- 521 `node:test` cases.
+
 ## [0.27.0] - 2026-12-18
 
 ### Removed
@@ -2051,3 +2062,4 @@ has no replacement. Both stay marked deprecated/expert.
 [0.25.0]: https://github.com/amsonix/trellis/releases/tag/v0.25.0
 [0.26.0]: https://github.com/amsonix/trellis/releases/tag/v0.26.0
 [0.27.0]: https://github.com/amsonix/trellis/releases/tag/v0.27.0
+[0.28.0]: https://github.com/amsonix/trellis/releases/tag/v0.28.0
