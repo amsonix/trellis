@@ -20,7 +20,7 @@ import { listIntegrations } from './core/integrations.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
 import { searchProject } from './core/search.mjs';
 import { paginate, parseLimit, taskCard, fullTask, recordCard, childrenOf } from './core/page.mjs';
-import { boardStats } from './core/board.mjs';
+import { boardStats, stripBoardColumn } from './core/board.mjs';
 import {
   initProject,
   syncSkill,
@@ -96,6 +96,7 @@ const VALUE_OPTIONS = new Set([
   'related',
   'report-file',
   'report',
+  'column',
   'session',
   'limit',
   'scope',
@@ -182,6 +183,7 @@ const FLAG_SCOPES = {
   'integration:list': ['open'],
   init: INIT_FLAGS,
   'skill:sync': ['force', 'agents-md'],
+  'board:strip': ['dry-run'],
 };
 
 // One list per command, used by both HELP and the "unknown subcommand"
@@ -201,7 +203,7 @@ const SUBCOMMANDS = {
   doc: ['list', 'show', 'check', 'scaffold'],
   plan: ['coverage', 'trace'],
   skill: ['sync'],
-  board: ['stats']
+  board: ['stats', 'strip']
 };
 
 function subcommandsOf(command) {
@@ -276,6 +278,9 @@ function dirOf(args, positionalIndex = 0) {
   return path.resolve(looksLikeId ? process.cwd() : candidate || process.cwd());
 }
 
+const EXPERT_BOARD_STRIP =
+  '`board strip` is an expert command: it removes a column outright. Use `trellis compact --board-only` for routine board cleanup.';
+
 function usage() {
   return `trellis ${PROTOCOL_VERSION}
 
@@ -291,6 +296,7 @@ Usage:
   trellis status [dir] [--panel] [--json]
   trellis check [dir] [--stage <stage>] [--json]
   trellis board stats [dir] [--json]
+  trellis board strip [dir] --column <name> [--dry-run]   (expert: removes a column outright; prefer compact --board-only for routine cleanup)
   trellis search <query> [--limit <n>] [--dir <dir>]
   trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
   trellis brief [dir] [--role <role>] [--json]
@@ -397,7 +403,8 @@ const HELP = {
   'doc:scaffold': ['Create a missing document from its template (never overwrites).', 'trellis doc scaffold <ID> --by <role>:<name> [dir] [--json]'],
   plan: ['Plan coverage and chain tracing.', 'trellis plan <' + subcommandsOf('plan') + '> ...'],
   search: ['Find related records and tasks by text.', 'trellis search <query> [--limit <n>] [--dir <dir>] [--json]'],
-  board: ['Inspect the task board size and columns.', 'trellis board stats [dir] [--json]'],
+  board: ['Inspect or trim the task board.', 'trellis board <stats|strip> [dir] [--column <name>] [--dry-run] [--json]'],
+  'board:strip': ['Remove a whole column from the task board (expert, destructive).', 'trellis board strip [dir] --column <name> [--dry-run] [--json]'],
   skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force] [--agents-md] (pointer is created when AGENTS.md is absent; --agents-md also updates an existing one)'],
   change: ['Change-level work: a small object for new work after the plan is approved.', 'trellis change <' + subcommandsOf('change') + '> ...'],
   'change:list': ['List changes (optionally only one status).', 'trellis change list [dir] [--status open|archived] [--json]'],
@@ -833,6 +840,13 @@ async function dispatch(args) {
         console.log(`${data.path}: ${data.bytes} B, ${data.rows} rows, largest row ${data.maxRow.bytes} B (line ${data.maxRow.line})`);
         for (const column of data.columns.slice(0, 6)) console.log(`  ${column.name.padEnd(16)} ${column.bytes} B  ${column.percent}%`);
         for (const warning of data.warnings) console.log(`  ${warning.level}: ${warning.code} (${warning.bytes} B)`);
+      } };
+    }
+    if (subcommand === 'strip') {
+      const data = await stripBoardColumn(dirOf(args), options.column, { dryRun: Boolean(options['dry-run']) });
+      return { data, exitCode: 0, meta: { expert: EXPERT_BOARD_STRIP }, print: () => {
+        console.log(`${data.dryRun ? 'would remove' : 'removed'} column '${data.column}' from ${data.rows} rows`);
+        console.log(`  ${data.bytesBefore} B -> ${data.bytesAfter} B (saved ${data.bytesSaved} B)`);
       } };
     }
     throw new UsageError(`unknown board subcommand '${subcommand}' (${subcommandsOf('board')})`);
@@ -1929,6 +1943,7 @@ export async function main(argv) {
 
   try {
     const result = await dispatch(args);
+    if (!args.options.json && result.meta?.expert) console.error(`note: ${result.meta.expert}`);
     if (args.options.json) {
       const envelope = { ok: result.exitCode === 0, command: args.command, data: result.data };
       if (result.meta) envelope.meta = result.meta;

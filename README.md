@@ -593,10 +593,11 @@ Two related paths share one ledger; use the first unless you need the second:
 |---|---|
 | `task ask` | the question belongs to one task |
 | `record add --kind decision --global` | the decision is project-level |
+| `compact --board-only` | routine board cleanup |
+| `board strip --column` (expert) | you must remove a whole column; it is destructive and supports `--dry-run` |
 
-`board strip`, `task derive` and `task report --state done` have been removed;
-`compact --board-only`, `task add --parent/--follow-up-of` and `task finish`
-replace them.
+`task derive` and `task report --state done` have been removed;
+`task add --parent/--follow-up-of` and `task finish` replace them.
 
 ---
 

@@ -542,9 +542,10 @@ board and leaves evidence, audit rotation and logs untouched; it implies
 refuse before `G4` instead of only warning.
 
 Retired entry points: `task derive` (use `task add --parent <T-NNN>` or
-`--follow-up-of <T-NNN>`), `task report --state done` (use `task finish`) and
-`board strip` (use `compact --board-only` for routine board cleanup) are no
-longer CLI or MCP commands.
+`--follow-up-of <T-NNN>`) and `task report --state done` (use `task finish`)
+are no longer CLI or MCP commands. `board strip` remains an expert, destructive
+command for removing a whole column and returns `meta.expert`;
+`compact --board-only` is the routine board-cleanup path.
 
 `doctor` reports the node version, git availability, state, task table, evidence
 log, lease file, lock and write permission (plus skill/guide hashes) without

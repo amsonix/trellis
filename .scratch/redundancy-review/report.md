@@ -303,3 +303,10 @@ README/README.zh 的精确 Source 语法改为指向 SPEC §7。测试 522/522�
 按用户决定删除 `task report --state done`（CLI/MCP；库层 reportTask 保留）与 `board strip`
 （board stats 保留）。`task finish` 成为这两个接口上唯一的完成路径；`compact --board-only`
 是常规板清理路径。帮助页、子命令列表、`--column` 选项与 meta 提示一并删除。测试 519/519。
+
+
+## 0.31.0（2026-12-18）
+
+恢复 `board strip --column` 为 expert 命令（0.30.0 删除后发现它是删列的唯一方式：
+compact 不删列，手改只能安全删可选列）。保留 --dry-run、stderr note 与 meta.expert；
+task derive 与 task report --state done 维持删除。测试 521/521。

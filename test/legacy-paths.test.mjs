@@ -42,12 +42,15 @@ test('task report cannot set done; task finish is the only completion path', asy
   }
 });
 
-test('board strip is gone; board stats remains', async () => {
+test('board strip stays an expert command with a dry-run and a note', async () => {
   const dir = await makeProject('generic');
   try {
-    const removed = await runCli(['board', 'strip', '--dir', dir]);
-    assert.equal(removed.code, 2);
-    assert.match(removed.stderr, /unknown board subcommand 'strip'/);
+    const json = await runCli(['board', 'strip', '--column', 'Priority', '--dry-run', '--dir', dir, '--json']);
+    assert.equal(json.code, 0, json.stderr);
+    assert.match(JSON.parse(json.stdout).meta.expert, /compact --board-only/);
+    const human = await runCli(['board', 'strip', '--column', 'Priority', '--dry-run', '--dir', dir]);
+    assert.equal(human.code, 0, human.stderr);
+    assert.match(human.stderr, /^note: .*board strip/m);
     const stats = await runCli(['board', 'stats', '--dir', dir, '--json']);
     assert.equal(stats.code, 0, stats.stderr);
     assert.ok(JSON.parse(stats.stdout).data.bytes > 0);

@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.31.0] - 2026-12-18
+
+### Added
+
+- **Restored `board strip --column`** as an expert command. 0.30.0 removed it,
+  but it is the only way to delete a whole column: `compact --board-only` only
+  compacts done rows, and a hand edit can safely drop only optional columns
+  (Priority, Created, Parent, Source). It keeps `--dry-run`, the stderr note and
+  `meta.expert`; `board stats` is unchanged. `task derive` and
+  `task report --state done` remain removed.
+- 521 `node:test` cases.
+
 ## [0.30.0] - 2026-12-18
 
 ### Removed
@@ -2097,3 +2109,4 @@ has no replacement. Both stay marked deprecated/expert.
 [0.28.0]: https://github.com/amsonix/trellis/releases/tag/v0.28.0
 [0.29.0]: https://github.com/amsonix/trellis/releases/tag/v0.29.0
 [0.30.0]: https://github.com/amsonix/trellis/releases/tag/v0.30.0
+[0.31.0]: https://github.com/amsonix/trellis/releases/tag/v0.31.0

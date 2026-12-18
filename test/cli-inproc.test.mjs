@@ -87,6 +87,7 @@ test('the CLI mutates a project in process: gates, tasks, records, evidence', as
     await step(['adr', 'reject', '0003', '--by', 'human:alice']);
     await step(['doc', 'scaffold', 'GLOSSARY', '--by', 'architect:ann'], 3);
 
+    await step(['board', 'strip', '--column', 'Priority', '--dry-run']);
     await step(['compact', '--dry-run']);
     await step(['reindex']);
     await step(['skill', 'sync', '--force']);
