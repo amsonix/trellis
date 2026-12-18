@@ -595,7 +595,6 @@ for compatibility and prints a notice:
 | Prefer | Compatibility / expert path |
 |---|---|
 | `task finish` | `task report --state done` — **deprecated**; prints a notice and sets `meta.deprecated` |
-| `task add --parent` / `--follow-up-of` | `task derive` — **deprecated**; prints a notice and sets `meta.deprecated` |
 | `compact --board-only` for board cleanup | `board strip --column` — expert; prints a note and sets `meta.expert` (removes the column outright) |
 | `task ask` for a task-scoped question | `record add --kind decision --global` for a project-level one |
 

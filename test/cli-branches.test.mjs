@@ -58,8 +58,6 @@ test('derive, verify and guard report their missing arguments', async () => {
   try {
     await initProject({ dir, name: 'branches', profile: 'generic' });
     const cases = [
-      [['task', 'derive'], 'task derive needs a source task id'],
-      [['task', 'derive', 'T-001'], 'task derive needs --title'],
       [['verify'], 'verify needs a task id'],
       [['guard', 'commit'], 'guard commit needs --task'],
       [['guard', 'commit', '--task', 'T-001'], 'guard commit needs --staged'],

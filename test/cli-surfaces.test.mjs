@@ -72,14 +72,14 @@ test('every CLI surface answers once through the CLI', async () => {
       ['G3', 'human:alice'], ['G4', 'coordinator:kim']
     ]) await step(dir, ['gate', gate, '--approve', '--by', by]);
 
-    // Tasks: add, edit, derive, claim, ask, answer, report, finish
+    // Tasks: add, edit, parent link, claim, ask, answer, report, finish
     await step(dir, ['task', 'add', '--title', 'Second', '--scope', 'scripts/b',
       '--acceptance', 'a', '--verification', 'true', '--by', 'coordinator:kim']);
     await step(dir, ['task', 'edit', 'T-002', '--title', 'Second, revised', '--by', 'architect:ann']);
-    await step(dir, ['task', 'derive', 'T-001', '--kind', 'child', '--title', 'Third',
+    await step(dir, ['task', 'add', '--parent', 'T-001', '--title', 'Third',
       '--scope', 'src/third', '--acceptance', 'a', '--verification', 'true', '--by', 'coordinator:kim']);
     // A follow-up needs a parent that is in progress or done: a documented refusal.
-    await expect(dir, ['task', 'derive', 'T-001', '--kind', 'follow-up', '--title', 'Fourth',
+    await expect(dir, ['task', 'add', '--follow-up-of', 'T-001', '--title', 'Fourth',
       '--scope', 'src/fourth', '--acceptance', 'a', '--verification', 'true', '--by', 'coordinator:kim'], [3]);
     await step(dir, ['task', 'claim', 'T-002', '--by', 'executor:w1']);
     await step(dir, ['scope', 'suggest', '--task', 'T-002']);

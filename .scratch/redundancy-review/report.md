@@ -274,3 +274,11 @@ provenance 仅存 integration id；下个 major 移除 deprecated 入口。
 ADR/ROADMAP/TASKS 只读一次、缺文档语义一致）；G6/G7 provenance 的 integrations 改为只存
 id 列表 + 总数，明细仍由 `integrations.jsonl` 解析。测试 520/520。
 仍保留：deprecated 入口（下个 major 处理）。
+
+
+## 0.27.0（2026-12-18）
+
+移除 `task derive`（完全被 `task add --parent/--follow-up-of` 覆盖）。同一轮复核后保留
+`task report --state done` 与 `board strip`：前者是用已有证据关闭任务、且不伪造验证运行的
+唯一路径（也是已 done 行补审计的受支持方式），后者是删除板列的唯一命令、无替代；两者仍分
+别标 deprecated / expert。测试 519/519。

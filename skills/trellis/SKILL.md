@@ -157,8 +157,9 @@ created with `--parent` inherits the parent's source, but a `--follow-up-of`
 does not. Before approving G3 run `trellis plan coverage --strict` and close the
 gaps; `trellis plan trace` shows the whole PROJECT → RESEARCH/ADR → ROADMAP →
 task chain and where it breaks. When a finished task leaves boundary work, create it explicitly with
-`trellis task derive <parent> --kind child|follow-up ...`; nothing is derived
-automatically. A task without a source is an orphan, not a covered requirement. `--milestone` defaults to the first milestone. Ask one question only
+`trellis task add --parent <T-NNN>` (containment) or `--follow-up-of <T-NNN>`
+(ordering); nothing is derived automatically. A task without a source is an
+orphan, not a covered requirement. `--milestone` defaults to the first milestone. Ask one question only
 when the scope or the acceptance is genuinely unknown.
 
 Before adding, check the backlog (`trellis status` / `task list --ready`). If

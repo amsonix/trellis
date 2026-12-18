@@ -4,6 +4,24 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.27.0] - 2026-12-18
+
+### Removed
+
+- **`task derive`** (breaking). Use `task add --parent <T-NNN>` for containment
+  or `--follow-up-of <T-NNN>` for ordering; both were already the underlying
+  implementation. The subcommand, its help page and its deprecation notice are
+  gone, and the unknown-subcommand message no longer lists it.
+- The follow-up depth hint now points at `task add --parent`.
+
+`task report --state done` and `board strip` were reviewed in the same pass and
+kept: the first is the only way to close a task that already has evidence
+without fabricating a verification run (and the documented audit backfill for
+an already-done row); the second is the only way to remove a board column and
+has no replacement. Both stay marked deprecated/expert.
+
+- 519 `node:test` cases.
+
 ## [0.26.0] - 2026-12-18
 
 ### Changed
@@ -2032,3 +2050,4 @@ All notable changes to this project are recorded here. The format follows
 [0.24.0]: https://github.com/amsonix/trellis/releases/tag/v0.24.0
 [0.25.0]: https://github.com/amsonix/trellis/releases/tag/v0.25.0
 [0.26.0]: https://github.com/amsonix/trellis/releases/tag/v0.26.0
+[0.27.0]: https://github.com/amsonix/trellis/releases/tag/v0.27.0

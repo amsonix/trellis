@@ -41,16 +41,20 @@ test('task report --state done prints a warning in human mode', async () => {
   }
 });
 
-test('task derive is deprecated in favour of task add --parent/--follow-up-of', async () => {
+test('task derive is gone; task add --parent/--follow-up-of is the only way', async () => {
   const dir = await makeProject('generic');
   try {
-    const result = await runCli(['task', 'derive', 'T-001', '--title', 'Boundary', '--scope', 'src/child',
-      '--acceptance', 'boundary handled', '--verification', 'manual', '--kind', 'child',
+    const removed = await runCli(['task', 'derive', 'T-001', '--title', 'Boundary', '--scope', 'src/child',
+      '--acceptance', 'boundary handled', '--verification', 'manual',
+      '--by', 'architect:ann', '--dir', dir]);
+    assert.equal(removed.code, 2);
+    assert.match(removed.stderr, /unknown task subcommand 'derive'/);
+
+    const added = await runCli(['task', 'add', '--parent', 'T-001', '--title', 'Boundary',
+      '--scope', 'src/child', '--acceptance', 'boundary handled', '--verification', 'manual',
       '--by', 'architect:ann', '--dir', dir, '--json']);
-    assert.equal(result.code, 0, result.stderr);
-    const payload = JSON.parse(result.stdout);
-    assert.match(payload.meta.deprecated, /task add --parent/);
-    assert.equal(payload.data.task.parent, 'T-001');
+    assert.equal(added.code, 0, added.stderr);
+    assert.equal(JSON.parse(added.stdout).data.task.parent, 'T-001');
   } finally {
     await cleanup(dir);
   }

@@ -63,7 +63,7 @@ test('the unknown-subcommand message lists every real subcommand', async () => {
   try {
     const result = await run(dir, ['task', 'nope', '--dir', dir]);
     assert.equal(result.code, 2);
-    for (const sub of ['finish', 'report-save', 'reports', 'recover', 'derive', 'edit']) {
+    for (const sub of ['finish', 'report-save', 'reports', 'recover', 'edit']) {
       assert.ok(result.stderr.includes(sub), `message omits '${sub}'`);
     }
   } finally {

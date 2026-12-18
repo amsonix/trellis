@@ -80,7 +80,7 @@ export const HINTS = {
 
   // Follow-ups and parents
   FOLLOWUP_PARENT_STATE: 'finish or claim the parent first: `trellis task show <T-NNN>`',
-  FOLLOWUP_DEPTH: 'derive it under a top-level task: `trellis task derive <T-NNN> --kind child --title <t> --scope <s> --acceptance <a> --verification <v> --by <role>:<name>`',
+  FOLLOWUP_DEPTH: 'attach it to a top-level task instead: `trellis task add --parent <T-NNN> --title <t> --scope <s> --acceptance <a> --verification <v> --by <role>:<name>`',
   FOLLOWUP_FANOUT: 'there are already three: `trellis task list --children-of <T-NNN>`',
   FOLLOWUP_SCOPE: 'keep it inside the parent: `trellis task edit <T-NNN> --scope <paths> --by <role>:<name>`',
   PARENT_HAS_OPEN_CHILDREN: 'finish or cancel them: `trellis task list --children-of <T-NNN>`',
