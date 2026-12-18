@@ -50,8 +50,8 @@ test('G6 stores a provenance pointer to the tree, tasks and evidence it covered'
     assert.deepEqual(provenance.tasks, { total: 1, done: 1, canceled: 0 });
     assert.equal(provenance.evidence.failing, 0);
     assert.equal(provenance.evidence.passing, 1);
-    assert.deepEqual(provenance.integrations.map((item) => item.id), [integration.id]);
-    assert.equal(provenance.integrations[0].target, 'main');
+    assert.deepEqual(provenance.integrations, [integration.id]);
+    assert.equal(integration.target, 'main');
     assert.equal(provenance.integrationsTotal, 1);
     assert.equal('ids' in provenance.evidence, false, 'evidence ids stay in their shards, not in the gate record');
 

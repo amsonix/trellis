@@ -266,3 +266,11 @@ exit 0。节点列表上限 10 并给精确总数，breaks 最多显示 100 条�
 
 仍未做：trace 复用 coverage 的读取结果（两者现在共享规则但各自读文档）；
 provenance 仅存 integration id；下个 major 移除 deprecated 入口。
+
+
+## 0.26.0（2026-12-18）
+
+继续收敛：`plan coverage` 与 `plan trace` 共用 `readProjectGraph`（PROJECT/RESEARCH/
+ADR/ROADMAP/TASKS 只读一次、缺文档语义一致）；G6/G7 provenance 的 integrations 改为只存
+id 列表 + 总数，明细仍由 `integrations.jsonl` 解析。测试 520/520。
+仍保留：deprecated 入口（下个 major 处理）。

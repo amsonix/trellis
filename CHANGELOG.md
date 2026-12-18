@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.26.0] - 2026-12-18
+
+### Changed
+
+- `plan coverage` and `plan trace` now share one `readProjectGraph` loader for
+  PROJECT, RESEARCH, ADRs, ROADMAP and TASKS, so the two read surfaces cannot
+  drift on which document is read or how a missing one is treated.
+- G6/G7 `provenance` stores integration-intent **ids** plus the total instead of
+  copying target/state/outcome; `integrations.jsonl` remains the detail.
+- 520 `node:test` cases.
+
 ## [0.25.0] - 2026-12-18
 
 ### Changed
@@ -2020,3 +2031,4 @@ All notable changes to this project are recorded here. The format follows
 [0.23.0]: https://github.com/amsonix/trellis/releases/tag/v0.23.0
 [0.24.0]: https://github.com/amsonix/trellis/releases/tag/v0.24.0
 [0.25.0]: https://github.com/amsonix/trellis/releases/tag/v0.25.0
+[0.26.0]: https://github.com/amsonix/trellis/releases/tag/v0.26.0

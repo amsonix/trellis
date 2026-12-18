@@ -30,7 +30,7 @@ package/versioning, compatibility, signed artifacts, publish/rollback steps.
    that produced the code.
 
 The G7 approval stores a `provenance` pointer (commit, task/evidence counts,
-integration intents) and names the G6 approval it releases, so the release
+integration-intent ids) and names the G6 approval it releases, so the release
 record can be followed back to the integrated tree instead of only saying
 "passed". The operations document at that commit remains the detail.
 

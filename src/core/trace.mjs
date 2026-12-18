@@ -10,15 +10,11 @@
  * documents by hand. It proves references exist, not that a task semantically
  * implements an acceptance item; that stays with review and evidence.
  */
-import path from 'node:path';
-import { readArtifact } from './artifacts.mjs';
-import { projectAcceptanceFromMarkdown, researchReferencesFromMarkdown } from './coverage.mjs';
-import { milestonesFromRoadmap, parseTasks } from './tasks.mjs';
+import { readProjectGraph } from './coverage.mjs';
 import { listEvidence } from './evidence.mjs';
 import { META_DIR } from './constants.mjs';
 import { UnavailableError } from './errors.mjs';
 import { referenceSnapshot, validateSourceRef } from './refs.mjs';
-import { listAdrFiles } from './adr.mjs';
 
 const MAX_LIST = 10;
 const MAX_BREAKS = 100;
@@ -33,28 +29,19 @@ function bounded(values) {
 }
 
 export async function planTrace(root) {
-  const [project, research, milestones, tasksParsed, evidence, adrs] = await Promise.all([
-    readArtifact(root, 'PROJECT'),
-    readArtifact(root, 'RESEARCH'),
-    milestonesFromRoadmap(root),
-    parseTasks(root),
-    listEvidence(root),
-    (await listAdrFiles(root)).filter((item) => item.id !== null)
-  ]);
-  const tasks = tasksParsed.tasks ?? [];
-  if (project.missing) {
+  const [graph, evidence] = await Promise.all([readProjectGraph(root), listEvidence(root)]);
+  if (graph.projectMissing) {
     throw new UnavailableError(`no PROJECT.md under ${root}/${META_DIR}; pass a Trellis project directory`, {
       path: `${root}/${META_DIR}/PROJECT.md`
     });
   }
+  const { tasks, milestones, adrs } = graph;
   const parentById = new Map(tasks.map((task) => [task.id, task]));
   const sourceOf = (task) => task.source || (task.parent ? sourceOf(parentById.get(task.parent) ?? {}) : null);
   const rows = tasks.map((task) => ({ task, refs: refsOf(sourceOf(task)) }));
 
-  const acceptanceParsed = projectAcceptanceFromMarkdown(project.missing ? '' : project.text);
-  const researchParsed = research.missing
-    ? { questions: [], findings: [] }
-    : researchReferencesFromMarkdown(research.text);
+  const acceptanceParsed = graph.acceptance;
+  const researchParsed = graph.research;
   const acceptanceIds = new Set(acceptanceParsed.criteria.map((item) => item.id));
   const adrIds = new Set(adrs.map((item) => item.id));
   const snapshot = referenceSnapshot({

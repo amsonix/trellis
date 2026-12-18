@@ -59,7 +59,7 @@ It answers five questions at every moment:
 4. **A gate is an approval event**, not a file. It is recorded in the state
    ledger with the approver, time and note. `G6` and `G7` also record a
    `provenance` pointer: the approved commit, task/evidence counts and the
-   recent integration intents (G7 also names the `G6` approval it releases).
+   ids of the recent integration intents (G7 also names the `G6` approval it releases).
    The task board and evidence shards at that commit remain the durable detail;
    `status` exposes the pointer, not a second copy of the ledger.
 5. **`init` may run on an existing project.** It creates `.trellis/` and,

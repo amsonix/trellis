@@ -288,7 +288,9 @@ async function gateProvenance(root, gateId, { tasks, state }) {
       failing: evidence.filter((item) => item.verdict === 'fail').length,
       inconclusive: evidence.filter((item) => item.verdict === 'inconclusive').length
     },
-    integrations: recentIntegrations.map(({ id, target, state: status, outcome }) => ({ id, target, state: status, outcome })),
+    // Ids only: integrations.jsonl is append-only, so the detail resolves
+    // later without copying it into every gate record.
+    integrations: recentIntegrations.map((item) => item.id),
     integrationsTotal: integrations.length
   };
   if (gateId === 'G7') {

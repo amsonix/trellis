@@ -83,6 +83,33 @@ export async function adrReferenceIdsFromProject(root) {
   return new Set(files.map((item) => item.id).filter(Boolean));
 }
 
+/**
+ * Read the upstream graph once. `plan coverage` and `plan trace` both start
+ * from exactly these documents; keeping one loader stops them from drifting
+ * on which artifact is read and how a missing one is treated.
+ */
+export async function readProjectGraph(root) {
+  const [project, research, adrs, milestones, parsed] = await Promise.all([
+    readArtifact(root, 'PROJECT'),
+    readArtifact(root, 'RESEARCH'),
+    listAdrFiles(root),
+    milestonesFromRoadmap(root),
+    parseTasks(root)
+  ]);
+  return {
+    projectMissing: project.missing,
+    acceptance: project.missing
+      ? { criteria: [], untracked: [], duplicates: [] }
+      : projectAcceptanceFromMarkdown(project.text),
+    research: research.missing
+      ? { questions: [], findings: [], duplicates: [] }
+      : researchReferencesFromMarkdown(research.text),
+    adrs: adrs.filter((item) => item.id !== null),
+    milestones,
+    tasks: parsed.tasks ?? []
+  };
+}
+
 export function coverageFor(tasks, milestones, projectAcceptance = null, researchRefs = null, adrIds = null) {
   const sources = sourceMap(tasks);
   const sourceList = (task) => (sources.get(task.id) ?? '').split(',').filter(Boolean);
@@ -179,17 +206,12 @@ export function coverageFor(tasks, milestones, projectAcceptance = null, researc
 }
 
 export async function planCoverage(root) {
-  const { tasks } = await parseTasks(root);
-  const [project, research, adrIds] = await Promise.all([
-    readArtifact(root, 'PROJECT'),
-    readArtifact(root, 'RESEARCH'),
-    adrReferenceIdsFromProject(root)
-  ]);
-  const acceptance = project.missing
-    ? null
-    : projectAcceptanceFromMarkdown(project.text);
-  const researchRefs = research.missing
-    ? { questions: [], findings: [], duplicates: [] }
-    : researchReferencesFromMarkdown(research.text);
-  return coverageFor(tasks, await milestonesFromRoadmap(root), acceptance, researchRefs, adrIds);
+  const graph = await readProjectGraph(root);
+  return coverageFor(
+    graph.tasks,
+    graph.milestones,
+    graph.projectMissing ? null : graph.acceptance,
+    graph.research,
+    new Set(graph.adrs.map((item) => item.id))
+  );
 }
