@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.29.0] - 2026-12-18
+
+### Changed
+
+- **Gate read sets live in the gate definition.** The separate `GATE_READS`
+  table is merged into `GATE_DEFS[].reads`, so a gate's approvers, artifacts and
+  read set are declared once.
+- **`report` no longer recounts what `status` already computed.** `progress`
+  is projected from `status.gates`/`status.tasks` and `next` is passed through
+  unchanged instead of being copied field by field.
+- **`NO_TASKS_TO_INTEGRATE`** replaces the G6 use of `TASKS_EMPTY`, which keeps
+  its board-level meaning (the task table has no rows). A consumer matching the
+  old code at G6 must match the new one.
+- **README/README.zh point to SPEC for the exact `Source` grammar** instead of
+  restating every reference form; SPEC §7 stays the contract.
+- 522 `node:test` cases.
+
 ## [0.28.0] - 2026-12-18
 
 ### Added
@@ -2063,3 +2080,4 @@ has no replacement. Both stay marked deprecated/expert.
 [0.26.0]: https://github.com/amsonix/trellis/releases/tag/v0.26.0
 [0.27.0]: https://github.com/amsonix/trellis/releases/tag/v0.27.0
 [0.28.0]: https://github.com/amsonix/trellis/releases/tag/v0.28.0
+[0.29.0]: https://github.com/amsonix/trellis/releases/tag/v0.29.0

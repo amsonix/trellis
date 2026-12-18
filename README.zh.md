@@ -327,14 +327,11 @@ trellis help [command] [subcommand]
 记一条 `task.added`。如果和未完成任务写域重叠，用 `--depends-on` 声明依赖，而
 不是扩大自己的 scope。
 
-G0 的项目验收用稳定 `AC-N` 编号。实现它的任务在 `Source` 中引用
-`PROJECT#AC-N`；`plan coverage --strict` 和 G3 会检查每个编号的项目验收都至少连到
-一个任务。这与任务自身的 `A1/A2` 验收不同：后者由 `evidence --proves` 逐项证明。
+G0 的项目验收使用稳定编号；任务的 `Source` 指明它服务的上游条目（G0 验收、G1 结论、
+G2 ADR、G3 Roadmap 出口）以及账本对象。精确语法与校验规则以 [SPEC.md](SPEC.md) §7
+为准；`plan coverage --strict` 检查 gate 阻塞的连线，`task show --context` 会加载任务
+所引用的文档。这与任务自身的 `A1/A2` 验收不同：后者由 `evidence --proves` 逐项证明。
 旧项目没有编号的验收仍可读，但会显示为未追溯，需逐步迁移。
-依赖 G1 调研的任务可引用 `RESEARCH#F1`（结论）或 `RESEARCH#Q1`（问题）；引用会校验，
-`task show --context` 也会把对应 RESEARCH 文档加入读取集合。
-依赖 G2 架构决定的任务可在 `Source` 引用已有 ADR，如 `ADR#0001`；引用会校验，
-`task show --context` 会纳入被引用的 ADR 文件。
 
 `trellis plan trace` 是只读的整链检查：沿 PROJECT 验收 → RESEARCH 问题/结论 →
 ADR → ROADMAP 出口 → 任务 → 证据遍历，报告悬空引用、无人引用的调研或 ADR、

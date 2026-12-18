@@ -289,3 +289,10 @@ id 列表 + 总数，明细仍由 `integrations.jsonl` 解析。测试 520/520�
 为跨文档重复的引用语法加一致性测试：扫描 SPEC/README/README.zh/AGENTS/主 SKILL/
 G0–G3 guides/templates，任何 `PROJECT#A1`、`ADR#1` 这类漂移 token 会让测试失败；
 CHANGELOG 作为历史记录豁免。测试内自带可失败的反例。测试 521/521。
+
+
+## 0.29.0（2026-12-18）
+
+清掉四项低价值残留：GATE_READS 并入 GATE_DEFS.reads；report 的 progress 与 next 直接投影
+status，不再二次计数/复制；G6 的 TASKS_EMPTY 更名为 NO_TASKS_TO_INTEGRATE（板级语义保留）；
+README/README.zh 的精确 Source 语法改为指向 SPEC §7。测试 522/522。

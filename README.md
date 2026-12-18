@@ -501,16 +501,14 @@ parent's scope, depends on it, and does **not** re-open G3/G4. It is capped at
 three follow-ups per task and two levels deep; anything else still stales the
 plan gates and needs a human.
 
-Project-level acceptance uses stable `AC-N` IDs in `PROJECT.md`. Tasks that
-implement one link it with `PROJECT#AC-N` in `Source`; `plan coverage --strict`
-and G3 verify that each numbered project acceptance reaches a task. This is
+Project-level acceptance uses stable IDs in `PROJECT.md`, and a task's `Source`
+names the upstream items it serves (G0 acceptance, G1 findings, G2 ADRs, G3
+roadmap exits) plus ledger objects. [SPEC.md](SPEC.md) §7 defines the exact
+ref grammar and its validation; `plan coverage --strict` checks the
+gate-blocking links, and `task show --context` loads what a task cites. This is
 distinct from task-local `A1/A2` acceptance, which `evidence --proves` verifies.
 Legacy unnumbered project acceptance stays readable and is reported as
-untracked until migrated. Research-backed tasks may cite `RESEARCH#F1` (a
-finding) or `RESEARCH#Q1` (the question); those anchors are validated, and
-`task show --context` includes the referenced research artifact. Tasks relying on
-a recorded G2 decision can cite `ADR#0001`; the ADR must exist and is added
-to the task's read set.
+untracked until migrated.
 
 `trellis plan trace` is the read-only whole-chain check: it walks
 `PROJECT` acceptance → `RESEARCH` question/finding → ADR → `ROADMAP` exit →

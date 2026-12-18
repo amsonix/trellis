@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = '0.28.0';
+export const PROTOCOL_VERSION = '0.29.0';
 export const SCHEMA_VERSION = 3;
 export const META_DIR = '.trellis';
 export const STATE_DIR = META_DIR;
@@ -26,6 +26,7 @@ export const GATE_DEFS = {
     stage: 'intake',
     approvers: ['human'],
     artifacts: ['PROJECT'],
+    reads: ['PROJECT'],
     summary: 'The problem, users, scope, non-goals, constraints and acceptance are explicit.'
   },
   G1: {
@@ -34,6 +35,7 @@ export const GATE_DEFS = {
     stage: 'discovery',
     approvers: ['architect', 'human'],
     artifacts: ['RESEARCH'],
+    reads: ['PROJECT', 'RESEARCH'],
     summary: 'Prior art, unknowns and risks are written down and owned.'
   },
   G2: {
@@ -42,6 +44,7 @@ export const GATE_DEFS = {
     stage: 'architecture',
     approvers: ['architect', 'human'],
     artifacts: ['ARCHITECTURE'],
+    reads: ['PROJECT', 'RESEARCH', 'ARCHITECTURE'],
     summary: 'Context, containers, components, data, interfaces, failure modes, security and deployment are described.'
   },
   G3: {
@@ -50,6 +53,7 @@ export const GATE_DEFS = {
     stage: 'plan',
     approvers: ['human'],
     artifacts: ['ROADMAP', 'TASKS', 'VERIFICATION'],
+    reads: ['ROADMAP', 'TASKS', 'VERIFICATION'],
     summary: 'Every milestone exit is covered, numbered PROJECT acceptance links to tasks, and every task has scope, acceptance and verification.'
   },
   G4: {
@@ -58,6 +62,7 @@ export const GATE_DEFS = {
     stage: 'ready',
     approvers: ['coordinator', 'human'],
     artifacts: [],
+    reads: ['TASKS'],
     summary: 'The task graph is acyclic, dependencies are satisfied, and concurrent tasks do not share a write domain.'
   },
   G5: {
@@ -66,6 +71,7 @@ export const GATE_DEFS = {
     stage: 'executing',
     approvers: ['reviewer'],
     artifacts: [],
+    reads: ['TASKS', 'VERIFICATION'],
     perTask: true,
     summary: 'A task is done only when its acceptance is backed by evidence.'
   },
@@ -75,6 +81,7 @@ export const GATE_DEFS = {
     stage: 'integrating',
     approvers: ['verifier', 'human'],
     artifacts: ['VERIFICATION'],
+    reads: ['TASKS', 'VERIFICATION'],
     summary: 'All tasks are done, their evidence verifies, and the integration checks pass.'
   },
   G7: {
@@ -83,6 +90,7 @@ export const GATE_DEFS = {
     stage: 'releasing',
     approvers: ['human', 'operator'],
     artifacts: ['OPERATIONS'],
+    reads: ['OPERATIONS', 'TASKS'],
     summary: 'Deploy, rollback, monitoring and runbook are written down.'
   }
 };

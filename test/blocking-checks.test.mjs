@@ -527,6 +527,21 @@ test('an open gap blocks G6', async () => {
   }
 });
 
+test('G6 names an empty integration NO_TASKS_TO_INTEGRATE, not the board-level TASKS_EMPTY', async () => {
+  const dir = await makeProject('generic');
+  try {
+    const { loadState } = await import('../src/core/store.mjs');
+    const { getProfile } = await import('../src/core/profiles.mjs');
+    const { gateChecks } = await import('../src/core/gates.mjs');
+    const state = await loadState(dir);
+    const checks = await gateChecks(dir, 'G6', { profile: getProfile('generic'), state, tasks: [] });
+    assertPinned(checks, 'NO_TASKS_TO_INTEGRATE');
+    assert.equal(checks.some((check) => check.code === 'TASKS_EMPTY'), false);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('a child scope outside its parent is refused', async () => {
   const { addTask } = await import('../src/core/mutations.mjs');
   const dir = await makeProject('generic');

@@ -1226,9 +1226,8 @@ export async function projectReport(root) {
   }
 
   gaps.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
-  const activeGates = activeProjectGates(state);
-  const passedGates = activeGates.filter((id) => ['passed', 'waived'].includes(state.gates?.[id]?.status)).length;
-  const doneTasks = tasks.filter((task) => task.status === 'done').length;
+  // Progress is a projection of `status`, not a second count of the same state.
+  const gateEntries = PROJECT_GATES.map((id) => status.gates[id]).filter((gate) => gate?.active);
   const milestones = await milestonesFromRoadmap(root);
   const milestoneProgress = computeMilestoneProgress(milestones, tasks);
   const metrics = await adoptionMetrics(root, state, status, tasks);
@@ -1237,31 +1236,18 @@ export async function projectReport(root) {
     stage: status.stage,
     metrics,
     progress: {
-      gates: { passed: passedGates, total: activeGates.length },
-      tasks: { done: doneTasks, total: tasks.length }
+      gates: {
+        passed: gateEntries.filter((gate) => ['passed', 'waived'].includes(gate.status)).length,
+        total: gateEntries.length
+      },
+      tasks: { done: status.tasks.done, total: status.tasks.total }
     },
     gaps: gaps.slice(0, 20),
     milestones: milestoneProgress,
     records: await recordSummary(root),
-    next: {
-      kind: status.next.kind,
-      command: status.next.command ?? null,
-      needsUser: status.next.needsUser ?? null,
-      reason: status.next.reason ?? null
-    }
+    next: status.next
   };
 }
-
-const GATE_READS = {
-  G0: ['PROJECT'],
-  G1: ['PROJECT', 'RESEARCH'],
-  G2: ['PROJECT', 'RESEARCH', 'ARCHITECTURE'],
-  G3: ['ROADMAP', 'TASKS', 'VERIFICATION'],
-  G4: ['TASKS'],
-  G5: ['TASKS', 'VERIFICATION'],
-  G6: ['TASKS', 'VERIFICATION'],
-  G7: ['OPERATIONS', 'TASKS']
-};
 
 const ROLE_MUST_NOT = {
   human: ['approve a gate on behalf of an agent', 'let a role approve work it produced'],
@@ -1289,7 +1275,7 @@ export async function agentBrief(root, { role = null } = {}) {
   const artifactPath = (id) => `${META_DIR}/${ARTIFACTS[id].path}`;
   const guideBase = guideForStage(stage);
   const guide = guideBase ? { ...guideBase, available: await exists(path.join(root, guideBase.path)) } : null;
-  const artifactRead = (gateId ? GATE_READS[gateId] ?? gate.artifacts : ['PROJECT', 'OPERATIONS']).map(artifactPath);
+  const artifactRead = (gateId ? gate.reads ?? gate.artifacts : ['PROJECT', 'OPERATIONS']).map(artifactPath);
   const read = [...(guide?.available ? [guide.path] : []), ...artifactRead];
   const write = gate ? gate.artifacts.map(artifactPath) : [];
   if (gateId === 'G2') write.push(`${META_DIR}/docs/adr/*.md`);

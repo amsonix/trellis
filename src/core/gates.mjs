@@ -470,7 +470,9 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
       );
     }
     if (tasks.length === 0) {
-      checks.push(makeCheck('TASKS_EMPTY', 'fail', 'no tasks to integrate', { stage: 'integrating' }));
+      // Distinct from the board-level TASKS_EMPTY: the board may parse fine but
+      // have nothing to integrate.
+      checks.push(makeCheck('NO_TASKS_TO_INTEGRATE', 'fail', 'no tasks to integrate', { stage: 'integrating' }));
     }
     for (const task of tasks) {
       if (task.status === 'canceled') {
