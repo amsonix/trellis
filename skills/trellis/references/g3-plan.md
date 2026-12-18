@@ -71,8 +71,9 @@ execution contract, and `TASKS.md` is the action board.
 
 ## Before asking for G3
 
-Run `trellis plan coverage --strict` and close uncovered PROJECT acceptance and
-ROADMAP exit criteria. Run
+Run `trellis plan coverage --strict` (it exits `3` on the same gaps G3 blocks
+on) and close uncovered PROJECT acceptance, invalid links and uncovered exits of
+active milestones; review the full output for planned milestones too. Run
 `trellis doc check ROADMAP` and `trellis doc check VERIFICATION`. Check that
 each active task has a source and a verification step.
 

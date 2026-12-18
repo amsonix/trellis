@@ -12,9 +12,10 @@ import { listIntegrations } from './integrations.mjs';
 import { loadState, saveState, appendAudit } from './store.mjs';
 import { getProfile } from './profiles.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
-import { nowIso, parseActor, readText, listDirStrict } from './util.mjs';
+import { nowIso, parseActor, readText } from './util.mjs';
 import { headCommit } from './git.mjs';
 import { identityForSigning, loadSigningKey, withProof } from './signing.mjs';
+import { listAdrFiles } from './adr.mjs';
 
 export const GATE_DEPENDENCIES = {
   G0: ['PROJECT'],
@@ -38,11 +39,9 @@ function normalizeArtifact(text) {
 }
 
 async function adrDigest(root) {
-  const dir = path.join(root, META_DIR, 'docs/adr');
-  const names = (await listDirStrict(dir)).filter((name) => name.endsWith('.md')).sort();
   const parts = [];
-  for (const name of names) {
-    const text = await readText(path.join(dir, name));
+  for (const { name, path: file } of await listAdrFiles(root)) {
+    const text = await readText(file);
     parts.push(`${name}\n${normalizeArtifact(text)}`);
   }
   return parts.join('\n');

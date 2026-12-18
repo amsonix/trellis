@@ -92,14 +92,6 @@ export async function writeJson(file, value) {
   await syncDirectory(path.dirname(file));
 }
 
-export async function listDir(dir) {
-  try {
-    return await fs.readdir(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
-
 /** Append text without fsync, for callers that only need the write. */
 export async function appendText(file, text) {
   await fs.mkdir(path.dirname(file), { recursive: true });

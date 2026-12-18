@@ -4,6 +4,22 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.25.0] - 2026-12-18
+
+### Changed
+
+- **One Source reference resolver.** `src/core/refs.mjs` owns the reference
+  grammar and resolution rules; `task add/edit`, gate checks, `plan coverage`
+  and `plan trace` all use it instead of four separate implementations.
+- **One ADR listing.** `listAdrFiles` in `adr.mjs` is shared by artifacts,
+  gates, docs, coverage and trace; the duplicated directory scans are gone.
+- **`plan coverage --strict` mirrors G3.** It exits `3` on the same gaps G3
+  blocks on (uncovered PROJECT acceptance, invalid or duplicate links, and
+  uncovered exits of active milestones). Planned milestones remain advisory,
+  matching the gate; the non-strict output still lists them.
+- `util.listDir` was removed after its last caller moved to the strict helper.
+- 520 `node:test` cases.
+
 ## [0.24.0] - 2026-12-18
 
 ### Added
@@ -2003,3 +2019,4 @@ All notable changes to this project are recorded here. The format follows
 [0.22.0]: https://github.com/amsonix/trellis/releases/tag/v0.22.0
 [0.23.0]: https://github.com/amsonix/trellis/releases/tag/v0.23.0
 [0.24.0]: https://github.com/amsonix/trellis/releases/tag/v0.24.0
+[0.25.0]: https://github.com/amsonix/trellis/releases/tag/v0.25.0

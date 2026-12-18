@@ -120,6 +120,7 @@ test('task derive creates an explicit child that inherits the source', async () 
 test('plan coverage is exposed through the CLI and --strict fails on gaps', async () => {
   const dir = await makeProject('generic');
   try {
+    await replace(dir, '.trellis/docs/ROADMAP.md', '**Status:** planned', '**Status:** active');
     await addTask(dir, {
       title: 'Exit two', scope: 'docs/exit-two', acceptance: 'exit two', verification: 'manual',
       source: 'ROADMAP#M0/exit-2', by: 'coordinator:kim'
@@ -159,6 +160,32 @@ test('plan coverage is exposed through the CLI and --strict fails on gaps', asyn
     });
     const complete = await execFileAsync(process.execPath, [bin, 'plan', 'coverage', '--strict', '--json'], { cwd: dir });
     assert.equal(JSON.parse(complete.stdout).ok, true, 'all tracked G0 acceptance and G3 exits now link to tasks');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('--strict mirrors G3: planned milestone gaps are advisory, active ones block', async () => {
+  const dir = await makeProject('generic');
+  try {
+    const cli = async (args) => {
+      try {
+        const { stdout } = await execFileAsync(process.execPath, [bin, ...args, '--dir', dir]);
+        return { code: 0, stdout };
+      } catch (error) {
+        return { code: error.code, stdout: error.stdout };
+      }
+    };
+    // The template has M0/M1 planned with uncovered exits; G3 accepts that.
+    const data = await planCoverage(dir);
+    assert.ok(data.totals.uncovered > 0);
+    const lenient = await cli(['plan', 'coverage', '--strict']);
+    assert.equal(lenient.code, 0, 'planned milestones do not fail strict');
+
+    await replace(dir, '.trellis/docs/ROADMAP.md', '**Status:** planned', '**Status:** active');
+    const strict = await cli(['plan', 'coverage', '--strict']);
+    assert.equal(strict.code, 3);
+    assert.match(strict.stdout, /note: M1 not active/);
   } finally {
     await cleanup(dir);
   }
@@ -277,7 +304,9 @@ test('G3 rejects a manually edited task Source with an unknown RESEARCH finding'
       '| T-002 | M0 | Invalid research link | executor | src/invalid-research-link | - | a | manual | todo | medium | - | - | RESEARCH#F9 |'
     );
     const coverage = await planCoverage(dir);
-    assert.deepEqual(coverage.research.invalidRefs, [{ task: 'T-002', source: 'RESEARCH#F9' }]);
+    assert.deepEqual(coverage.research.invalidRefs, [
+      { task: 'T-002', source: 'RESEARCH#F9', reason: 'names no RESEARCH question or finding' }
+    ]);
     for (const [gate, by] of [
       ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann']
     ]) await approveGate(dir, gate, { by });

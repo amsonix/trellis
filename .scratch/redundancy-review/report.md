@@ -189,3 +189,80 @@ ROADMAP 出口 → 任务 → 证据遍历，报告悬空 Source、无人引用�
 验收、无上游 PROJECT 连接的出口与孤儿任务。`--strict` 在断链时 exit 3；默认只读且
 exit 0。节点列表上限 10 并给精确总数，breaks 最多显示 100 条，保持载荷为摘要。
 它只证明引用可达，不证明语义实现；不写入状态。测试 519/519。
+
+
+## 0.24.0 设计冗余复核（2026-12-18）
+
+基线 v0.24.0。结论：核心状态机、gate、证据、租约、变更、记录对象没有结构性重复；
+新增冗余集中在 0.20–0.24 补的追溯边上，主要是同一引用被多处独立校验。
+
+### 当前表面
+
+| 指标 | 数量 |
+|---|---:|
+| 顶层 CLI 命令（含 help） | 36 |
+| MCP 工具（full） | 41（22 读 + 19 写）；默认 core 14/25 |
+| 安装 skill | 6（主 + 5 companion） |
+| 方法 guide | 8 |
+| agent-facing skill 包 | 51,303 B |
+| src/core 模块 | 41 |
+| 测试文件 / 用例 | 117 / 519 |
+| 不同 check code | 74 |
+
+### 发现
+
+1. **Source 引用被四处独立解析/校验**：
+   `util.mjs normalizeSource`（语法）、`tasks.mjs validateTasks`（PROJECT/RESEARCH/ADR/ROADMAP 存在性）、
+   `coverage.mjs coverageFor`（invalidRefs、重复 ID）、`trace.mjs planTrace`（dangling refs）。
+   `project.mjs sourceReferenceIdsFor` 又为 add/edit/runChecks 聚合一份。四种实现回答同一个问题。
+2. **ADR 目录有 6 个独立读取者**：`adr.mjs`、`artifacts.mjs`、`gates.mjs adrDigest`、
+   `docs.mjs`、`coverage.mjs adrReferenceIdsFromProject`、`trace.mjs adrFiles`。
+3. **`plan coverage` 与 `plan trace` 重叠**：两者都读 PROJECT/RESEARCH/ADR/TASKS/ROADMAP，
+   都报无效引用；trace 额外做引用计数与出口反向连接。0.24.0 的实现没有复用 coverage 的解析结果。
+4. **契约不一致（不是纯冗余）**：同一模板项目上 `trellis plan coverage --strict` 退出 3
+   （M0 的 exit-2/3 与 M1 未覆盖），而 `trellis gate G3 --approve` 成功，因为 G3 只对
+   active milestone 的未覆盖项判 fail，其余是 warn。两处对“计划是否完整”定义不同。
+5. **视图重叠**：`status` = checks + next 摘要 + health；`report` 再调 status 并加 gaps/metrics/
+   progress/milestones/records；`brief` 与 `next` 各自再跑一次 runChecks；`doctor` 与 `check`
+   都报 TASKS/EVIDENCE/LEASES 类健康码。消费者不同，但字段和计算重复。
+6. **G6/G7 provenance 复制 integration 字段**（id/target/state/outcome）；账本已持久，
+   只存 id 即可，任务/证据计数作为批准时快照是合理的。
+7. **旧入口仍在**：`task report --state done`、`task derive`、`board strip` 已标 deprecated/expert，
+   但仍是可执行表面。
+8. **文档承载重复**：`PROJECT#AC-` 出现在 7 个文件（SPEC、README、README.zh、G0/G3 guide、
+   TASKS/ROADMAP 模板），`ADR#` 6 个，`RESEARCH#F` 5 个。契约/方法/脚手架/翻译各有职责，
+   但精确语法多处复述，除少数行为外没有一致性测试。
+
+### 建议
+
+- **P0 统一引用解析**：一个 resolver（解析、分类、对 PROJECT/RESEARCH/ADR/ROADMAP 快照解析），
+  validateTasks 接收解析结果，coverage 与 trace 共用；ADR 文件枚举只保留一处导出。
+- **P0 统一 strict 与 G3 的口径**：要么 strict 只对 active milestone 与编号验收失败，
+  要么文档明确 strict 是更严格的规划纪律、不镜像 gate。
+- **P1 trace 复用 coverage 输出**，只补它独有的遍历，不重复校验。
+- **P1 provenance 只存 integration ids + total**。
+- **P2 下个 major 移除 deprecated 入口**；README 的精确语法改为指向 SPEC。
+
+### 不应动
+
+`gate`/`evidence`/`lease`/`change`/`record` 对象、G0–G7 阶段、`status`（摘要）与 `next`
+（唯一候选集）的分工、`verify`/G5/`task show` 共享同一证据引擎。
+
+
+## 0.25.0 收敛记录（2026-12-18）
+
+按 0.24.0 复核的 P0 做了两项收敛：
+
+- **引用规则单一实现**：新增 `src/core/refs.mjs`（纯函数：语法、快照、逐族解析）。
+  `validateTasks`、`coverageFor`、`planTrace` 都改为调用 `validateSourceRef`，
+  不再各自维护一套 PROJECT/RESEARCH/ADR/ROADMAP 判断。
+- **ADR 目录单一枚举**：`adr.mjs` 导出 `listAdrFiles`，artifacts、gates、docs、
+  coverage、trace、project 全部复用；重复目录扫描删除。顺带删除已无调用者的
+  `util.listDir`。
+- **strict 与 G3 口径统一**：`plan coverage --strict` 现在只在 G3 会阻塞的条件上
+  退出 3（编号验收未连接、无效/重复引用、active milestone 未覆盖出口）；planned
+  milestone 仍按 gate 语义作为建议项，非 strict 输出照旧列出。
+- 测试 520/520；覆盖率门、health、负控全过。
+
+仍未做：trace 复用 coverage 的读取结果（两者现在共享规则但各自读文档）；
+provenance 仅存 integration id；下个 major 移除 deprecated 入口。

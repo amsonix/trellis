@@ -8,15 +8,20 @@ const ADR_DIR = path.join(META_DIR, 'docs/adr');
 const STATUSES = ['proposed', 'accepted', 'rejected', 'superseded'];
 const TERMINAL = ['superseded'];
 
-async function adrFiles(root) {
+// One listing for every consumer (artifacts, gates, docs, coverage, trace):
+// `id` is the stable 4-digit number or null for a hand-named file.
+export async function listAdrFiles(root) {
   const dir = path.join(root, ADR_DIR);
-  let names = [];
-  try {
-    names = (await listDirStrict(dir)).filter((name) => name.endsWith('.md')).sort();
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  return names.map((name) => path.join(dir, name));
+  const names = (await listDirStrict(dir)).filter((name) => name.endsWith('.md')).sort();
+  return names.map((name) => ({
+    name,
+    path: path.join(dir, name),
+    id: /^\d{4}-/.test(name) ? name.slice(0, 4) : null
+  }));
+}
+
+async function adrFiles(root) {
+  return (await listAdrFiles(root)).map((item) => item.path);
 }
 
 function parseAdr(text, file) {

@@ -519,6 +519,11 @@ and exits that cannot be traced back to a project acceptance. `--strict` exits
 `3` when it finds a break. It proves references are reachable, not that a task
 semantically implements a criterion; that stays with review and evidence.
 
+`trellis plan coverage --strict` is the G3 preflight: it exits `3` on the same
+gaps G3 blocks on (uncovered PROJECT acceptance, invalid or duplicate links,
+and uncovered exits of **active** milestones). Exits in planned milestones stay
+advisory, exactly as at the gate; the non-strict output still lists them.
+
 New work after the plan is approved uses a **change**: `trellis change add
 --title ... --scope ... --acceptance ... --by ...` opens `C-NNN`; `task add
 --change C-NNN` links tasks to it, and those tasks are excluded from the G3/G4

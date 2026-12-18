@@ -359,6 +359,8 @@ Rules:
     includes that ADR file. `RECORD#R-NNN` is traceability only and never covers
     an exit criterion. `CHANGE#C-NNN` links a task to a change (rule 10). Other
     prefixes name artifacts. Malformed refs are `TASK_SOURCE_INVALID`.
+    `plan coverage --strict` exits `3` on the same conditions `G3` blocks on;
+    uncovered exits in a `planned` milestone stay advisory, as at the gate.
     Only a human may resolve a decision. `status` raises `GAP_OPEN` /
     `DECISION_OPEN`; `report` lists them as gaps; `G6` fails while a decision is
     open or a high-severity gap is unresolved.

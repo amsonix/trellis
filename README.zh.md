@@ -341,6 +341,10 @@ ADR → ROADMAP 出口 → 任务 → 证据遍历，报告悬空引用、无人
 以及无法回溯到项目验收的出口。`--strict` 在发现断链时以 `3` 退出。它只证明引用可
 达，不证明任务在语义上实现了某条验收——后者仍归评审和证据。
 
+`trellis plan coverage --strict` 是 G3 预检：它与 G3 的阻塞条件一致（未连接的
+PROJECT 验收、无效或重复引用、以及 **active** 里程碑的未覆盖出口），不满足时退出
+`3`。planned 里程碑的未覆盖出口仍是建议项，与 gate 行为一致；非 strict 输出仍会列出它们。
+
 失败证据可以由 human、reviewer 或 verifier 带理由撤回：`evidence retract <EV-id>
 --reason "..."`。记录仍留在该任务的 shard 里并标为 `retracted`，但不再阻塞
 `done`，所以 bug 流程是真实的：先记录失败的复现，修好后撤回失败证据，再补一条

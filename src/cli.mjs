@@ -981,7 +981,10 @@ async function dispatch(args) {
   if (command === 'plan') {
     if (subcommand === 'coverage') {
       const data = await planCoverage(dirOf(args));
-      const failed = data.totals.uncovered > 0 || data.totals.orphanTasks > 0 ||
+      // --strict is the G3 preflight: fail exactly where G3 blocks. Planned
+      // milestones with uncovered exits stay advisory, as they are at the gate.
+      const activeGaps = data.milestones.filter((report) => report.declared === 'active' && report.uncovered.length > 0);
+      const failed = activeGaps.length > 0 ||
         data.totals.projectAcceptanceUncovered > 0 || data.totals.invalidProjectRefs > 0 ||
         data.totals.duplicateProjectAcceptanceIds > 0 || data.totals.invalidResearchRefs > 0 ||
         data.totals.duplicateResearchIds > 0 || data.totals.invalidAdrRefs > 0;
@@ -989,6 +992,10 @@ async function dispatch(args) {
         data,
         exitCode: options.strict && failed ? 3 : 0,
         print: () => {
+          const plannedGaps = data.milestones.filter((report) => report.declared !== 'active' && report.uncovered.length > 0);
+          if (options.strict && plannedGaps.length > 0) {
+            console.log(`note: ${plannedGaps.map((report) => report.id).join(', ')} not active; uncovered exits there are advisory for G3`);
+          }
           if (data.projectAcceptance.criteria.length > 0) {
             console.log(`PROJECT acceptance ${data.totals.projectAcceptanceCovered}/${data.totals.projectAcceptance} criteria linked`);
             for (const criterion of data.projectAcceptance.criteria) {

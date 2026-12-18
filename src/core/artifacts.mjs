@@ -2,6 +2,7 @@ import path from 'node:path';
 import { makeCheck } from './checks.mjs';
 import { META_DIR } from './constants.mjs';
 import { parseFrontMatter } from './frontmatter.mjs';
+import { listAdrFiles } from './adr.mjs';
 import {
   exists,
   readText,
@@ -9,8 +10,7 @@ import {
   getSection,
   parseMarkdownTable,
   hasListItem,
-  hasMermaid,
-  listDir
+  hasMermaid
 } from './util.mjs';
 
 export const ARTIFACTS = {
@@ -110,12 +110,6 @@ export async function readArtifact(root, id) {
     missing: false,
     error: frontMatter.error
   };
-}
-
-async function adrFiles(root) {
-  const dir = path.join(root, META_DIR, 'docs/adr');
-  const entries = await listDir(dir);
-  return entries.filter((entry) => entry.isFile() && entry.name.endsWith('.md')).map((entry) => path.join(dir, entry.name));
 }
 
 function tableHeaders(section) {
@@ -249,7 +243,7 @@ export async function checkArtifact(root, id, profile) {
         })
       );
     }
-    const adrs = await adrFiles(root);
+    const adrs = await listAdrFiles(root);
     if (adrs.length === 0) {
       checks.push(
         makeCheck('ADR_MISSING', 'warn', 'docs/adr/ has no ADR; record at least the first key decision', {

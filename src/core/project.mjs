@@ -41,6 +41,7 @@ import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeTex
 import { currentAgent } from './identity.mjs';
 import { guideForStage, listGuides, readGuide } from './guides.mjs';
 import { assertCanonicalBoard } from './canonical.mjs';
+import { listAdrFiles } from './adr.mjs';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const TEMPLATE_DIR = path.join(PACKAGE_ROOT, 'templates');
@@ -1932,10 +1933,10 @@ export async function taskShow(root, taskId, { context = false } = {}) {
   const adrIds = sourceRefs
     .filter((reference) => /^ADR#\d{4}$/.test(reference))
     .map((reference) => reference.slice('ADR#'.length));
-  const adrNames = adrIds.length > 0 ? await listDirStrict(path.join(root, META_DIR, 'docs/adr')) : [];
+  const adrFiles = adrIds.length > 0 ? await listAdrFiles(root) : [];
   const adrRead = adrIds.flatMap((id) => {
-    const file = adrNames.find((name) => name.startsWith(`${id}-`) && name.endsWith('.md'));
-    return file ? [`${META_DIR}/docs/adr/${file}`] : [];
+    const file = adrFiles.find((item) => item.id === id);
+    return file ? [`${META_DIR}/docs/adr/${file.name}`] : [];
   });
   const read = [
     ...new Set([

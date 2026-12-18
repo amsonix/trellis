@@ -16,8 +16,9 @@ import { projectAcceptanceFromMarkdown, researchReferencesFromMarkdown } from '.
 import { milestonesFromRoadmap, parseTasks } from './tasks.mjs';
 import { listEvidence } from './evidence.mjs';
 import { META_DIR } from './constants.mjs';
-import { listDirStrict } from './util.mjs';
 import { UnavailableError } from './errors.mjs';
+import { referenceSnapshot, validateSourceRef } from './refs.mjs';
+import { listAdrFiles } from './adr.mjs';
 
 const MAX_LIST = 10;
 const MAX_BREAKS = 100;
@@ -31,14 +32,6 @@ function bounded(values) {
   return { items: list.slice(0, MAX_LIST), total: list.length, truncated: list.length > MAX_LIST };
 }
 
-async function adrFiles(root) {
-  const dir = path.join(root, META_DIR, 'docs/adr');
-  const names = await listDirStrict(dir);
-  return names
-    .filter((name) => /^\d{4}-.+\.md$/.test(name))
-    .map((name) => ({ id: name.slice(0, 4), path: `${META_DIR}/docs/adr/${name}` }));
-}
-
 export async function planTrace(root) {
   const [project, research, milestones, tasksParsed, evidence, adrs] = await Promise.all([
     readArtifact(root, 'PROJECT'),
@@ -46,7 +39,7 @@ export async function planTrace(root) {
     milestonesFromRoadmap(root),
     parseTasks(root),
     listEvidence(root),
-    adrFiles(root)
+    (await listAdrFiles(root)).filter((item) => item.id !== null)
   ]);
   const tasks = tasksParsed.tasks ?? [];
   if (project.missing) {
@@ -63,9 +56,14 @@ export async function planTrace(root) {
     ? { questions: [], findings: [] }
     : researchReferencesFromMarkdown(research.text);
   const acceptanceIds = new Set(acceptanceParsed.criteria.map((item) => item.id));
-  const researchIds = new Set([...researchParsed.questions, ...researchParsed.findings]);
   const adrIds = new Set(adrs.map((item) => item.id));
-  const milestoneById = new Map(milestones.map((item) => [item.id, item]));
+  const snapshot = referenceSnapshot({
+    acceptanceIds: [...acceptanceIds],
+    researchQuestionIds: researchParsed.questions,
+    researchFindingIds: researchParsed.findings,
+    adrIds: [...adrIds],
+    milestones
+  });
 
   const tasksWith = (predicate) => rows.filter((row) => row.refs.some(predicate)).map((row) => row.task.id);
   const hasRoadmapRef = (refs) => refs.some((ref) => ref.startsWith('ROADMAP#'));
@@ -84,24 +82,12 @@ export async function planTrace(root) {
       pushBreak('TASK_ORPHAN', 'warn', `${task.id} has no Source reference`, { task: task.id });
     }
     for (const ref of refs) {
-      const [prefix, value = ''] = ref.split('#');
-      let valid = true;
-      if (prefix === 'PROJECT') valid = acceptanceIds.has(value);
-      else if (prefix === 'RESEARCH') valid = researchIds.has(value);
-      else if (prefix === 'ADR') valid = adrIds.has(value);
-      else if (prefix === 'ROADMAP') {
-        const [milestoneId, criterion] = value.split('/');
-        const milestone = milestoneById.get(milestoneId);
-        if (!milestone) valid = false;
-        else if (criterion) {
-          const exit = /^exit-(\d+)$/.exec(criterion);
-          valid = Boolean(exit) && Number(exit[1]) >= 1 && Number(exit[1]) <= milestone.criteria.length;
-        }
-      }
-      if (!valid) {
+      const result = validateSourceRef(ref, snapshot);
+      if (!result.valid) {
         pushBreak('TASK_SOURCE_DANGLING', 'fail', `${task.id} cites ${ref}, which names no node`, {
           task: task.id,
-          source: ref
+          source: ref,
+          reason: result.reason
         });
       }
     }
@@ -158,7 +144,7 @@ export async function planTrace(root) {
     if (covering.length === 0) {
       pushBreak('ADR_UNCITED', 'info', `ADR ${adr.id} is not cited by any task`, { adr: adr.id });
     }
-    return { id: adr.id, path: adr.path, tasks: bounded(covering) };
+    return { id: adr.id, path: `${META_DIR}/docs/adr/${adr.name}`, tasks: bounded(covering) };
   });
 
   let exitCount = 0;

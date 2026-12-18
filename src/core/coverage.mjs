@@ -1,8 +1,8 @@
-import path from 'node:path';
 import { milestonesFromRoadmap, parseTasks } from './tasks.mjs';
 import { readArtifact } from './artifacts.mjs';
-import { META_DIR } from './constants.mjs';
-import { getSection, listDirStrict, splitSections } from './util.mjs';
+import { getSection, splitSections } from './util.mjs';
+import { referenceSnapshot, validateSourceRef } from './refs.mjs';
+import { listAdrFiles } from './adr.mjs';
 
 const CLOSED = ['done', 'canceled'];
 
@@ -79,13 +79,8 @@ export function researchReferencesFromMarkdown(markdown) {
 }
 
 export async function adrReferenceIdsFromProject(root) {
-  const directory = path.join(root, META_DIR, 'docs/adr');
-  const names = await listDirStrict(directory);
-  return new Set(
-    names
-      .filter((name) => /^\d{4}-.+\.md$/.test(name))
-      .map((name) => name.slice(0, 4))
-  );
+  const files = await listAdrFiles(root);
+  return new Set(files.map((item) => item.id).filter(Boolean));
 }
 
 export function coverageFor(tasks, milestones, projectAcceptance = null, researchRefs = null, adrIds = null) {
@@ -126,29 +121,31 @@ export function coverageFor(tasks, milestones, projectAcceptance = null, researc
     const covering = tasks.filter((task) => sourceList(task).includes(reference)).map((task) => task.id);
     return { ...criterion, tasks: covering, covered: covering.length > 0 };
   });
-  const invalidProjectRefs = [];
-  const invalidResearchRefs = [];
-  const invalidAdrRefs = [];
+  const snapshot = referenceSnapshot({
+    acceptanceIds: [...acceptanceIds],
+    researchQuestionIds: [...researchQuestionIds],
+    researchFindingIds: [...researchFindingIds],
+    adrIds: [...(adrIds ?? [])],
+    milestones
+  });
+  // A family that was not loaded is not judged: the caller may only have read
+  // some artifacts. Existing outputs keep the same three families.
+  if (!projectAcceptance) snapshot.acceptanceIds = null;
+  if (!researchRefs) {
+    snapshot.researchQuestionIds = null;
+    snapshot.researchFindingIds = null;
+  }
+  if (!adrIds) snapshot.adrIds = null;
+  const invalidRefs = [];
   for (const task of tasks) {
-    for (const reference of sourceList(task).filter((item) => item.startsWith('PROJECT#AC-'))) {
-      const id = reference.slice('PROJECT#'.length);
-      if (!acceptanceIds.has(id)) invalidProjectRefs.push({ task: task.id, source: reference });
-    }
-    if (researchRefs) {
-      for (const reference of sourceList(task).filter((item) => /^RESEARCH#[FQ](?:-|\d)/i.test(item))) {
-        const id = reference.slice('RESEARCH#'.length);
-        const canonical = id.toUpperCase();
-        const valid = canonical.startsWith('F') ? researchFindingIds.has(canonical) : researchQuestionIds.has(canonical);
-        if (!valid) invalidResearchRefs.push({ task: task.id, source: reference });
-      }
-    }
-    if (adrIds) {
-      for (const reference of sourceList(task).filter((item) => item.startsWith('ADR#'))) {
-        const id = reference.slice('ADR#'.length);
-        if (!adrIds.has(id)) invalidAdrRefs.push({ task: task.id, source: reference });
-      }
+    for (const reference of sourceList(task)) {
+      const result = validateSourceRef(reference, snapshot);
+      if (!result.valid) invalidRefs.push({ task: task.id, source: reference, reason: result.reason });
     }
   }
+  const invalidProjectRefs = invalidRefs.filter((item) => item.source.startsWith('PROJECT#'));
+  const invalidResearchRefs = invalidRefs.filter((item) => item.source.startsWith('RESEARCH#'));
+  const invalidAdrRefs = invalidRefs.filter((item) => item.source.startsWith('ADR#'));
   const criteria = reports.flatMap((report) => report.criteria);
   return {
     milestones: reports,

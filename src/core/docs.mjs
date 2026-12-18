@@ -5,8 +5,9 @@ import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
 import { TEMPLATE_DIR, TEMPLATE_MAP } from './project.mjs';
 import { getProfile } from './profiles.mjs';
+import { listAdrFiles } from './adr.mjs';
 import { appendAudit, loadState, saveState } from './store.mjs';
-import { assertMaxLength, ensureDir, exists, listDirStrict, nowIso, parseActor, readText, writeText } from './util.mjs';
+import { assertMaxLength, ensureDir, exists, nowIso, parseActor, readText, writeText } from './util.mjs';
 
 const ADR_DIR = 'docs/adr';
 const ADR_STATUSES = ['proposed', 'accepted', 'superseded'];
@@ -121,7 +122,7 @@ export async function createAdr(root, { title, status = 'proposed', by } = {}) {
 
   const dir = path.join(root, META_DIR, ADR_DIR);
   await ensureDir(dir);
-  const names = (await listDirStrict(dir)).filter((name) => /^\d{4}-.*\.md$/.test(name));
+  const names = (await listAdrFiles(root)).filter((item) => item.id !== null).map((item) => item.name);
   const next = names.reduce((max, name) => Math.max(max, Number.parseInt(name.slice(0, 4), 10)), 0) + 1;
   const number = String(next).padStart(4, '0');
   const file = path.join(dir, `${number}-${slugify(title)}.md`);

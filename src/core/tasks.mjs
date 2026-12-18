@@ -3,6 +3,7 @@ import path from 'node:path';
 import { ROLES, TASK_STATUSES, TASK_PRIORITIES, TASK_PRIORITY_RANK, META_DIR } from './constants.mjs';
 import { ARTIFACTS } from './artifacts.mjs';
 import { makeCheck } from './checks.mjs';
+import { referenceSnapshot, validateSourceRef } from './refs.mjs';
 import { RefusedError } from './errors.mjs';
 import { UsageError } from './errors.mjs';
 import {
@@ -290,60 +291,21 @@ export function validateTasks(tasks, {
   }
   for (const task of tasks) {
     if (task.source) {
+      const snapshot = referenceSnapshot({
+        acceptanceIds: projectAcceptanceIds ?? [],
+        researchQuestionIds: researchQuestionIds ?? [],
+        researchFindingIds: researchFindingIds ?? [],
+        adrIds: adrIds ?? [],
+        milestones,
+        knownArtifacts: Object.keys(ARTIFACTS)
+      });
       for (const part of task.source.split(',')) {
-        const match = /^([A-Z]+)#(.+)$/.exec(part);
-        if (!match) {
-          add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' must look like ROADMAP#M2/exit-1`, { task: task.id });
-        } else if (match[1] !== 'ADR' && match[1] !== 'RECORD' && match[1] !== 'CHANGE' && !ARTIFACTS[match[1]]) {
-          add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source names unknown artifact '${match[1]}'`, { task: task.id });
-        } else if (match[1] === 'CHANGE') {
-          if (!/^C-\d+$/.test(match[2])) {
-            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no change`, { task: task.id });
-          }
-        } else if (match[1] === 'ADR') {
-          const id = match[2].toUpperCase();
-          if (!/^\d{4}$/.test(id) || (adrIds && !adrIds.has(id))) {
-            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no ADR`, {
-              task: task.id,
-              source: part
-            });
-          }
-        } else if (match[1] === 'PROJECT' && /^AC-/i.test(match[2])) {
-          const id = match[2].toUpperCase();
-          if (!/^AC-[1-9]\d*$/.test(id) || (projectAcceptanceIds && !projectAcceptanceIds.has(id))) {
-            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no PROJECT acceptance criterion`, {
-              task: task.id,
-              source: part
-            });
-          }
-        } else if (match[1] === 'RESEARCH' && /^[FQ](?:[-\d])/i.test(match[2])) {
-          const id = match[2].toUpperCase();
-          const isQuestion = /^Q[1-9]\d*$/.test(id);
-          const isFinding = /^F[1-9]\d*$/.test(id);
-          const known = isQuestion
-            ? !researchQuestionIds || researchQuestionIds.has(id)
-            : isFinding && (!researchFindingIds || researchFindingIds.has(id));
-          if (!known) {
-            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no RESEARCH question or finding`, {
-              task: task.id,
-              source: part
-            });
-          }
-        } else if (match[1] === 'RECORD') {
-          if (!/^R-\d+$/.test(match[2])) {
-            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no record`, { task: task.id });
-          }
-        } else if (match[1] === 'ROADMAP') {
-          const [milestoneId, criterion] = match[2].split('/');
-          const milestone = milestones.find((item) => item.id === milestoneId);
-          if (!milestone) {
-            add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source names unknown milestone '${milestoneId}'`, { task: task.id });
-          } else if (criterion) {
-            const exit = /^exit-(\d+)$/.exec(criterion);
-            if (!exit || Number(exit[1]) < 1 || Number(exit[1]) > (milestone.criteria ?? []).length) {
-              add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' names no exit criterion`, { task: task.id });
-            }
-          }
+        const result = validateSourceRef(part, snapshot);
+        if (!result.valid) {
+          add('TASK_SOURCE_INVALID', 'fail', `task ${task.id} source '${part}' ${result.reason}`, {
+            task: task.id,
+            source: part
+          });
         }
       }
     }
