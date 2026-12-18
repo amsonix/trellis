@@ -76,6 +76,12 @@ ROADMAP exit criteria. Run
 `trellis doc check ROADMAP` and `trellis doc check VERIFICATION`. Check that
 each active task has a source and a verification step.
 
+Then run `trellis plan trace` to walk the chain from PROJECT acceptance through
+RESEARCH/ADR references to ROADMAP exits, tasks and evidence. It reports
+dangling references, uncited research/ADRs and exits with no upstream PROJECT
+link; `--strict` exits `3` on a break. It checks reachability only: a green
+trace is not proof that a task implements a criterion correctly.
+
 ## Approver checklist
 
 - Can a person tell when each milestone is done without asking the author?

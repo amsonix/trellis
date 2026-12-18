@@ -425,6 +425,7 @@ trellis adr accept <number|file> --by <role>:<name>
 trellis milestone list [dir] [--json]
 trellis milestone close <M0> --by <role>:<name> [--note <text>]
 trellis plan coverage [dir] [--strict] [--json]
+trellis plan trace [dir] [--strict] [--json]
 trellis task show <T-NNN> [dir] [--context] [--json]
 trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>]
 trellis task report <T-NNN> --state <todo|ready|in_progress|done> [--reason <text>] [--note <text>] [--by <role>:<name>]
@@ -510,6 +511,13 @@ finding) or `RESEARCH#Q1` (the question); those anchors are validated, and
 `task show --context` includes the referenced research artifact. Tasks relying on
 a recorded G2 decision can cite `ADR#0001`; the ADR must exist and is added
 to the task's read set.
+
+`trellis plan trace` is the read-only whole-chain check: it walks
+`PROJECT` acceptance → `RESEARCH` question/finding → ADR → `ROADMAP` exit →
+task → evidence, and reports dangling references, uncited research or ADRs,
+and exits that cannot be traced back to a project acceptance. `--strict` exits
+`3` when it finds a break. It proves references are reachable, not that a task
+semantically implements a criterion; that stays with review and evidence.
 
 New work after the plan is approved uses a **change**: `trellis change add
 --title ... --scope ... --acceptance ... --by ...` opens `C-NNN`; `task add

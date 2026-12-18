@@ -336,6 +336,11 @@ G0 的项目验收用稳定 `AC-N` 编号。实现它的任务在 `Source` 中�
 依赖 G2 架构决定的任务可在 `Source` 引用已有 ADR，如 `ADR#0001`；引用会校验，
 `task show --context` 会纳入被引用的 ADR 文件。
 
+`trellis plan trace` 是只读的整链检查：沿 PROJECT 验收 → RESEARCH 问题/结论 →
+ADR → ROADMAP 出口 → 任务 → 证据遍历，报告悬空引用、无人引用的调研或 ADR、
+以及无法回溯到项目验收的出口。`--strict` 在发现断链时以 `3` 退出。它只证明引用可
+达，不证明任务在语义上实现了某条验收——后者仍归评审和证据。
+
 失败证据可以由 human、reviewer 或 verifier 带理由撤回：`evidence retract <EV-id>
 --reason "..."`。记录仍留在该任务的 shard 里并标为 `retracted`，但不再阻塞
 `done`，所以 bug 流程是真实的：先记录失败的复现，修好后撤回失败证据，再补一条

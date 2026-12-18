@@ -8,6 +8,7 @@ import { summarize } from './core/checks.mjs';
 import { listDocs, showDoc, checkDoc, scaffoldDoc, createAdr } from './core/docs.mjs';
 import { closeMilestone, getMilestone, listMilestones, reopenMilestone } from './core/milestones.mjs';
 import { planCoverage, sourceMap } from './core/coverage.mjs';
+import { planTrace } from './core/trace.mjs';
 import { listAdrs, setAdrStatus } from './core/adr.mjs';
 import { loadState, saveState, appendAudit } from './core/store.mjs';
 import { renderStatusPanel } from './core/text.mjs';
@@ -177,6 +178,7 @@ const FLAG_SCOPES = {
   'record:list': ['open', 'full'],
   'record:add': ['severity', 'global'],
   'plan:coverage': ['strict'],
+  'plan:trace': ['strict'],
   restore: ['force'],
   'lease:reap': ['observe'],
   'integration:list': ['open'],
@@ -200,7 +202,7 @@ const SUBCOMMANDS = {
   milestone: ['list', 'status', 'close', 'reopen'],
   adr: ['new', 'list', 'status', 'accept', 'reject', 'supersede', 'set-status'],
   doc: ['list', 'show', 'check', 'scaffold'],
-  plan: ['coverage'],
+  plan: ['coverage', 'trace'],
   skill: ['sync'],
   board: ['stats', 'strip']
 };
@@ -336,6 +338,7 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis milestone list [dir] [--json]
   trellis milestone close <M0> --by <role>:<name> [--note <text>] [dir]
   trellis plan coverage [dir] [--strict] [--json]
+  trellis plan trace [dir] [--strict] [--json]
   trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit>
                               --verdict <pass|fail|inconclusive> --by <role>:<name> [--dir <dir>]
   trellis evidence retract <EV-id> --by <role>:<name> --reason <text> [--dir <dir>]
@@ -404,7 +407,7 @@ const HELP = {
   'doc:show': ['Print one document (or its path/metadata with --json).', 'trellis doc show <ID> [dir] [--json]'],
   'doc:check': ['Run the structural checks for one document.', 'trellis doc check <ID> [dir] [--json]'],
   'doc:scaffold': ['Create a missing document from its template (never overwrites).', 'trellis doc scaffold <ID> --by <role>:<name> [dir] [--json]'],
-  plan: ['Plan coverage and derivations.', 'trellis plan <coverage> ...'],
+  plan: ['Plan coverage and chain tracing.', 'trellis plan <' + subcommandsOf('plan') + '> ...'],
   search: ['Find related records and tasks by text.', 'trellis search <query> [--limit <n>] [--dir <dir>] [--json]'],
   board: ['Inspect or trim the task board.', 'trellis board <stats|strip> [dir] [--column <name>] [--dry-run] [--json]'],
   skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force] [--agents-md] (pointer is created when AGENTS.md is absent; --agents-md also updates an existing one)'],
@@ -418,6 +421,7 @@ const HELP = {
   'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN> | --global] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
   'record:resolve': ['Resolve a record; decisions require a human and --follow-up.', 'trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>'],
   'plan:coverage': ['Map PROJECT acceptance and ROADMAP exits to tasks; validate linked RESEARCH and ADR anchors.', 'trellis plan coverage [dir] [--strict] [--json]'],
+  'plan:trace': ['Read-only traversal of PROJECT -> RESEARCH/ADR -> ROADMAP -> tasks -> evidence; reports breaks.', 'trellis plan trace [dir] [--strict] [--json]'],
   milestone: ['Milestone declared status (computed vs declared).', 'trellis milestone <list|status|close|reopen> ...'],
   'milestone:list': ['List milestones with computed and declared status.', 'trellis milestone list [dir] [--json]'],
   'milestone:status': ['Show one milestone.', 'trellis milestone status <M0> [dir] [--json]'],
@@ -1021,6 +1025,28 @@ async function dispatch(args) {
             if (report.orphans.length > 0) console.log(`  orphans: ${report.orphans.join(', ')}`);
           }
           if (data.totals.orphanTasks > 0) console.log(`tasks without Source: ${data.totals.orphanTasks}`);
+        }
+      };
+    }
+    if (subcommand === 'trace') {
+      const data = await planTrace(dirOf(args));
+      const { breaks } = data.summary;
+      const failed = breaks.fail > 0 || breaks.warn > 0;
+      return {
+        data,
+        exitCode: options.strict && failed ? 3 : 0,
+        print: () => {
+          const { acceptance, research, adrs, roadmap, tasks } = data.summary;
+          console.log(`PROJECT acceptance ${acceptance.linked}/${acceptance.total} linked, ${acceptance.inPlan} reaching a ROADMAP exit${acceptance.untracked ? `, ${acceptance.untracked} untracked` : ''}`);
+          console.log(`RESEARCH         ${research.cited}/${research.total} cited by tasks`);
+          console.log(`ADR              ${adrs.cited}/${adrs.total} cited by tasks`);
+          console.log(`ROADMAP          ${roadmap.withProject}/${roadmap.exits} exit(s) with a PROJECT link (${roadmap.milestones} milestone(s))`);
+          console.log(`TASKS            ${tasks.withSource}/${tasks.total} with Source`);
+          console.log(`breaks           ${breaks.fail} fail, ${breaks.warn} warn, ${breaks.info} info`);
+          for (const item of data.breaks) {
+            console.log(`  [${item.code}] ${item.message}`);
+          }
+          if (data.breaksTruncated) console.log(`  ... ${data.breaksTotal - data.breaks.length} more`);
         }
       };
     }

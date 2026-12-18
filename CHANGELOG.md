@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.24.0] - 2026-12-18
+
+### Added
+
+- **`trellis plan trace`**: a read-only traversal of
+  `PROJECT` acceptance → `RESEARCH` question/finding → ADR → `ROADMAP` exit →
+  task → evidence. It reports dangling `Source` references, research or ADRs no
+  task cites, PROJECT acceptance that reaches no ROADMAP exit, ROADMAP exits
+  with no upstream PROJECT link, and orphan tasks. `--strict` exits `3` on a
+  break; without it the command always exits `0`. It never writes the project.
+- Per-node lists are capped (10) with exact totals, and at most 100 breaks are
+  shown, so the payload stays a summary on a large board.
+- 519 `node:test` cases.
+
 ## [0.23.0] - 2026-12-18
 
 ### Changed
@@ -1988,3 +2002,4 @@ All notable changes to this project are recorded here. The format follows
 [0.21.0]: https://github.com/amsonix/trellis/releases/tag/v0.21.0
 [0.22.0]: https://github.com/amsonix/trellis/releases/tag/v0.22.0
 [0.23.0]: https://github.com/amsonix/trellis/releases/tag/v0.23.0
+[0.24.0]: https://github.com/amsonix/trellis/releases/tag/v0.24.0
