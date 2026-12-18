@@ -20,7 +20,7 @@ import { listIntegrations } from './core/integrations.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
 import { searchProject } from './core/search.mjs';
 import { paginate, parseLimit, taskCard, fullTask, recordCard, childrenOf } from './core/page.mjs';
-import { boardStats, stripBoardColumn } from './core/board.mjs';
+import { boardStats } from './core/board.mjs';
 import {
   initProject,
   syncSkill,
@@ -96,7 +96,6 @@ const VALUE_OPTIONS = new Set([
   'related',
   'report-file',
   'report',
-  'column',
   'session',
   'limit',
   'scope',
@@ -125,7 +124,6 @@ const VALUE_OPTIONS = new Set([
   'related',
   'report-file',
   'report',
-  'column',
   'session',
   'limit',
   'children-of',
@@ -184,7 +182,6 @@ const FLAG_SCOPES = {
   'integration:list': ['open'],
   init: INIT_FLAGS,
   'skill:sync': ['force', 'agents-md'],
-  'board:strip': ['dry-run']
 };
 
 // One list per command, used by both HELP and the "unknown subcommand"
@@ -204,7 +201,7 @@ const SUBCOMMANDS = {
   doc: ['list', 'show', 'check', 'scaffold'],
   plan: ['coverage', 'trace'],
   skill: ['sync'],
-  board: ['stats', 'strip']
+  board: ['stats']
 };
 
 function subcommandsOf(command) {
@@ -279,11 +276,6 @@ function dirOf(args, positionalIndex = 0) {
   return path.resolve(looksLikeId ? process.cwd() : candidate || process.cwd());
 }
 
-const DEPRECATED_TASK_REPORT_DONE =
-  '`task report --state done` is kept for compatibility; use `trellis task finish` (it runs verification, records machine evidence and takes a disposition).';
-const EXPERT_BOARD_STRIP =
-  '`board strip` is an expert command: it removes a column outright. Use `trellis compact --board-only` for routine board cleanup.';
-
 function usage() {
   return `trellis ${PROTOCOL_VERSION}
 
@@ -299,7 +291,6 @@ Usage:
   trellis status [dir] [--panel] [--json]
   trellis check [dir] [--stage <stage>] [--json]
   trellis board stats [dir] [--json]
-  trellis board strip [dir] --column <name> [--dry-run]   (expert: removes a column outright; prefer compact --board-only for routine cleanup)
   trellis search <query> [--limit <n>] [--dir <dir>]
   trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
   trellis brief [dir] [--role <role>] [--json]
@@ -325,7 +316,7 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>
   trellis task reports [<T-NNN>] [--all]
   trellis task report-show <RP-NNN>
-  trellis task report <T-NNN> --state <status> [--note <text>] [--by <role>:<name>] [--dir <dir>]
+  trellis task report <T-NNN> --state <todo|ready|in_progress> [--note <text>] [--by <role>:<name>] [--dir <dir>]
   trellis doc list [dir] [--json]
   trellis doc show <ID> [dir] [--json]
   trellis doc check <ID> [dir] [--json]
@@ -406,7 +397,7 @@ const HELP = {
   'doc:scaffold': ['Create a missing document from its template (never overwrites).', 'trellis doc scaffold <ID> --by <role>:<name> [dir] [--json]'],
   plan: ['Plan coverage and chain tracing.', 'trellis plan <' + subcommandsOf('plan') + '> ...'],
   search: ['Find related records and tasks by text.', 'trellis search <query> [--limit <n>] [--dir <dir>] [--json]'],
-  board: ['Inspect or trim the task board.', 'trellis board <stats|strip> [dir] [--column <name>] [--dry-run] [--json]'],
+  board: ['Inspect the task board size and columns.', 'trellis board stats [dir] [--json]'],
   skill: ['Manage the agent skill in a project.', 'trellis skill sync [dir] [--force] [--agents-md] (pointer is created when AGENTS.md is absent; --agents-md also updates an existing one)'],
   change: ['Change-level work: a small object for new work after the plan is approved.', 'trellis change <' + subcommandsOf('change') + '> ...'],
   'change:list': ['List changes (optionally only one status).', 'trellis change list [dir] [--status open|archived] [--json]'],
@@ -442,7 +433,7 @@ const HELP = {
   'task:reports': ['List archived task reports.', 'trellis task reports [<T-NNN>] [dir] [--all] [--json]'],
   'task:report-show': ['Read an archived report.', 'trellis task report-show <RP-NNN> [dir] [--json]'],
   'task:report-save': ['Archive a narrative task report.', 'trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>'],
-  'task:report': ['Report a task state; done requires passing evidence.', 'trellis task report <T-NNN> --state <status> [--note <text>] [--by <role>:<name>] [--dry-run]'],
+  'task:report': ['Report a task state (todo, ready, in_progress); done is set by task finish.', 'trellis task report <T-NNN> --state <todo|ready|in_progress> [--note <text>] [--by <role>:<name>] [--dry-run]'],
   'task:recover': ['Return an in_progress task with no lease to ready or todo.', 'trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]'],
   'task:cancel': ['Cancel work that is no longer needed; canceled tasks do not satisfy dependencies.', 'trellis task cancel <T-NNN> --by human:<name> --reason <text> [--cascade]'],
   'task:finish': ['Run verification, record evidence and declare disposition.', 'trellis task finish <T-NNN> --run <command> (--disposition clear | --gap <text> | --decision <text>) [--proves <A1,A2>] [--report <text> | --report-file <path>] --by <role>:<name>'],
@@ -842,13 +833,6 @@ async function dispatch(args) {
         console.log(`${data.path}: ${data.bytes} B, ${data.rows} rows, largest row ${data.maxRow.bytes} B (line ${data.maxRow.line})`);
         for (const column of data.columns.slice(0, 6)) console.log(`  ${column.name.padEnd(16)} ${column.bytes} B  ${column.percent}%`);
         for (const warning of data.warnings) console.log(`  ${warning.level}: ${warning.code} (${warning.bytes} B)`);
-      } };
-    }
-    if (subcommand === 'strip') {
-      const data = await stripBoardColumn(dirOf(args), options.column, { dryRun: Boolean(options['dry-run']) });
-      return { data, exitCode: 0, meta: { expert: EXPERT_BOARD_STRIP }, print: () => {
-        console.log(`${data.dryRun ? 'would remove' : 'removed'} column '${data.column}' from ${data.rows} rows`);
-        console.log(`  ${data.bytesBefore} B -> ${data.bytesAfter} B (saved ${data.bytesSaved} B)`);
       } };
     }
     throw new UsageError(`unknown board subcommand '${subcommand}' (${subcommandsOf('board')})`);
@@ -1488,12 +1472,13 @@ async function dispatch(args) {
         state: options.state,
         note: options.note || null,
         by: options.by || null,
-        dryRun: Boolean(options['dry-run'])
+        dryRun: Boolean(options['dry-run']),
+        // `done` belongs to `task finish`, which records a verification run.
+        allowDone: false
       });
       return {
         data,
         exitCode: 0,
-        ...(options.state === 'done' ? { meta: { deprecated: DEPRECATED_TASK_REPORT_DONE } } : {}),
         print: () => {
           console.log(data.dryRun ? `would move ${taskId} -> ${data.task.status}` : `${taskId}: ${data.task.status}`);
           for (const warning of data.warnings ?? []) console.log(`  warning ${warning.code}: ${warning.message}`);
@@ -1944,8 +1929,6 @@ export async function main(argv) {
 
   try {
     const result = await dispatch(args);
-    if (!args.options.json && result.meta?.deprecated) console.error(`warning: ${result.meta.deprecated}`);
-    if (!args.options.json && result.meta?.expert) console.error(`note: ${result.meta.expert}`);
     if (args.options.json) {
       const envelope = { ok: result.exitCode === 0, command: args.command, data: result.data };
       if (result.meta) envelope.meta = result.meta;

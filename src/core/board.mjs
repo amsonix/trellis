@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { META_DIR } from './constants.mjs';
-import { RefusedError, UsageError } from './errors.mjs';
+import { RefusedError } from './errors.mjs';
 import { appendDurable, ensureDir, nowIso, parseMarkdownTable, readText, writeText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
 import { TASKS_FILE, isTaskId } from './tasks.mjs';
 
@@ -60,62 +60,6 @@ export async function boardStats(root) {
     warnings
   };
 }
-
-export async function stripBoardColumn(root, column, { dryRun = false } = {}) {
-  if (!column) throw new UsageError('board strip needs --column <name>');
-  const file = boardPath(root);
-  const text = await readText(file);
-  const lines = text.split('\n');
-
-  let headerIndex = -1;
-  let columnIndex = -1;
-  for (let i = 0; i < lines.length; i += 1) {
-    if (!/^\s*\|/.test(lines[i])) continue;
-    const cells = splitTableRow(lines[i]);
-    const found = cells.findIndex((cell) => cell.trim() === String(column).trim());
-    if (found !== -1) {
-      headerIndex = i;
-      columnIndex = found;
-      break;
-    }
-  }
-  if (headerIndex === -1) {
-    throw new RefusedError('BOARD_COLUMN_UNKNOWN', `${TASKS_FILE} has no column named '${column}'`, { column });
-  }
-
-  const dropped = [];
-  let removedRows = 0;
-  for (let i = headerIndex; i < lines.length; i += 1) {
-    if (!/^\s*\|/.test(lines[i])) continue;
-    const cells = splitTableRow(lines[i]);
-    if (cells.length <= columnIndex) continue;
-    if (i > headerIndex && /^\s*\|[\s:-]+\|\s*$/.test(lines[i])) {
-      // separator row: keep the shape by dropping the same cell
-    }
-    dropped.push(cells[columnIndex]);
-    cells.splice(columnIndex, 1);
-    lines[i] = `| ${cells.join(' | ')} |`;
-    if (i > headerIndex) removedRows += 1;
-  }
-
-  const next = lines.join('\n');
-  const before = Buffer.byteLength(text);
-  const after = Buffer.byteLength(next);
-  if (!dryRun) {
-    await writeText(file, next);
-    await syncFile(file);
-    await syncDirectory(path.dirname(file));
-  }
-  return {
-    column,
-    dryRun,
-    rows: removedRows,
-    bytesBefore: before,
-    bytesAfter: after,
-    bytesSaved: before - after
-  };
-}
-
 
 const GRAPH_HEADERS = new Set([
   'id', 'milestone', 'role', 'scope', 'dependson', 'depends', 'dependencies',

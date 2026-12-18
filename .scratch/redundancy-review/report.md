@@ -296,3 +296,10 @@ CHANGELOG 作为历史记录豁免。测试内自带可失败的反例。测试 
 清掉四项低价值残留：GATE_READS 并入 GATE_DEFS.reads；report 的 progress 与 next 直接投影
 status，不再二次计数/复制；G6 的 TASKS_EMPTY 更名为 NO_TASKS_TO_INTEGRATE（板级语义保留）；
 README/README.zh 的精确 Source 语法改为指向 SPEC §7。测试 522/522。
+
+
+## 0.30.0（2026-12-18）
+
+按用户决定删除 `task report --state done`（CLI/MCP；库层 reportTask 保留）与 `board strip`
+（board stats 保留）。`task finish` 成为这两个接口上唯一的完成路径；`compact --board-only`
+是常规板清理路径。帮助页、子命令列表、`--column` 选项与 meta 提示一并删除。测试 519/519。

@@ -144,6 +144,10 @@ test('write tools appear only with TRELLIS_MCP_WRITE=1 and claim tasks', async (
       const tasks = await call(client, 'trellis_task_list', { dir });
       assert.equal(payload(tasks).tasks[0].status, 'in_progress');
 
+      const doneReport = await call(client, 'trellis_task_report', { dir, task: 'T-001', state: 'done', by: 'executor:w1' });
+      assert.equal(doneReport.result.isError, true);
+      assert.match(doneReport.result.content[0].text, /task finish/);
+
       // The tool used to pass only run/by, so a disposition could never reach
       // the library and every finish failed.
       const finish = await call(client, 'trellis_task_finish', {

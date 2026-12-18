@@ -313,7 +313,8 @@ Rules:
     `task.done` audit event (`idempotent: true`); it never returns silently, so
     a hand-edited row cannot acquire a `done` with no proof and no trace. This
     is also the supported way to backfill the audit trail for an old row that
-    already has passing evidence.
+    already has passing evidence (library surface: the CLI and MCP refuse
+    `done` and use `task finish`).
 15. New work — a requirement, a bug report, test feedback — is added with
     `task add`, which validates rules 1–9 before appending the row and records
     `task.added` with the actor. Overlapping scope without a dependency is
@@ -384,14 +385,15 @@ done        → in_progress | todo        (audited reopen)
 ```
 
 `task report --state pending|review|blocked` is refused with
-`TASK_STATE_LEGACY`. `task finish` is the normal route to `done`.
+`TASK_STATE_LEGACY`. `task finish` is the route to `done`.
 
 `task claim` sets `in_progress` and acquires a lease over the task's scope.
 `task finish` runs the verification command, records passing evidence and moves
 the task to `done`. It requires a disposition — `--disposition clear`,
 `--gap <text>` or `--decision <text>` — so a task cannot close silently without
-saying whether it left anything behind. `task report --state done` is refused
-without passing evidence.
+saying whether it left anything behind. `task report` cannot set `done`; the
+CLI and MCP refuse it and point at `task finish` (the public library operation
+keeps the lower-level path for an already-`done` audit backfill).
 
 `task cancel <T-NNN> --by human|coordinator --reason ...` closes work that is no
 longer needed: it releases the lease, records `task.canceled` and moves the task
@@ -539,12 +541,10 @@ board and leaves evidence, audit rotation and logs untouched; it implies
 `--board` and rejects `--archive-retracted`/`--logs-keep`. `TRELLIS_STRICT=1` makes `task claim`
 refuse before `G4` instead of only warning.
 
-Compatibility entry points: `task report --state done` is **deprecated**
-(prefer `task finish`). It still runs and returns `meta.deprecated` in the JSON
-envelope (human output prints a warning to stderr). `task derive` was removed:
-use `task add --parent <T-NNN>` or `--follow-up-of <T-NNN>`. `board strip` is an
-expert command and returns `meta.expert`; `compact --board-only` is the routine
-board-cleanup path.
+Retired entry points: `task derive` (use `task add --parent <T-NNN>` or
+`--follow-up-of <T-NNN>`), `task report --state done` (use `task finish`) and
+`board strip` (use `compact --board-only` for routine board cleanup) are no
+longer CLI or MCP commands.
 
 `doctor` reports the node version, git availability, state, task table, evidence
 log, lease file, lock and write permission (plus skill/guide hashes) without
@@ -600,7 +600,7 @@ A lease is a held claim over write domains. Active leases are recorded in
 - `task claim` acquires a lease over the task's scope; a conflicting lease
   refuses the claim. `TRELLIS_MAX_LEASES` caps the number of leases one actor
   may hold (`LEASE_LIMIT`).
-- `task finish` releases the lease (`task report --state done` does not claim one).
+- `task finish` releases the lease; closing a task always releases it.
 - `lease heartbeat <T-NNN> --by <role>:<name>` refreshes the holder's
   `heartbeatAt` (the holder must match the lease actor; wrong holder is
   `LEASE_NOT_HOLDER`). `lease reap` measures age from `heartbeatAt ?? createdAt`;

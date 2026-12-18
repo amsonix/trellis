@@ -58,16 +58,12 @@ test('human output branches for brief, next, report and task show', async () => 
   }
 });
 
-test('no command prints usage; board strip --dry-run; search with no hits', async () => {
+test('an empty command prints usage and search reports no hits', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-out-'));
   try {
     await initProject({ dir, name: 'out', profile: 'generic' });
     const usage = await cli(dir, []);
     assert.match(usage.stdout, /Usage:/);
-
-    const strip = await cli(dir, ['board', 'strip', '--column', 'Priority', '--dry-run']);
-    assert.match(strip.stdout, /would remove column 'Priority'/);
-    assert.match(strip.stdout, /saved \d+ B/);
 
     const none = await cli(dir, ['search', 'zzzz-no-such-term']);
     assert.match(none.stdout, /no matches/);

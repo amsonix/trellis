@@ -81,18 +81,22 @@ test('next is bounded as documented, and the spec says so', async () => {
 });
 
 
-test('a done report needs passing evidence, and the docs say so', async () => {
+test('task finish needs passing evidence for every acceptance, and the docs say so', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-doc-'));
   try {
     await initProject({ dir, name: 'doc', profile: 'generic' });
     await admitted(dir);
     await claimTask(dir, 'T-001', { by: 'executor:w1' });
-    const refused = await runCli(['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1', '--dir', dir]);
+    await runCli(['task', 'edit', 'T-001', '--acceptance', 'A1: build passes; A2: tests pass',
+      '--by', 'coordinator:kim', '--dir', dir]);
+    const refused = await runCli(['task', 'finish', 'T-001', '--run', 'true', '--disposition', 'clear',
+      '--by', 'executor:w1', '--dir', dir]);
     assert.equal(refused.code, 3);
     assert.match(refused.stderr, /EVIDENCE_REQUIRED/);
     await runCli(['evidence', 'add', '--task', 'T-001', '--kind', 'test', '--uri', 'manual',
-      '--verdict', 'pass', '--by', 'executor:w1', '--dir', dir]);
-    const done = await runCli(['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1', '--dir', dir]);
+      '--verdict', 'pass', '--proves', 'A1,A2', '--by', 'executor:w1', '--dir', dir]);
+    const done = await runCli(['task', 'finish', 'T-001', '--run', 'true', '--disposition', 'clear',
+      '--by', 'executor:w1', '--dir', dir]);
     assert.equal(done.code, 0, done.stderr);
 
     const agents = await readFile(path.join(root, 'AGENTS.md'), 'utf8');

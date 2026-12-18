@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.30.0] - 2026-12-18
+
+### Removed
+
+- **`task report --state done`** (breaking at the CLI and MCP). `task finish` is
+  the only completion path on those surfaces; it records the verification run.
+  The public library `reportTask` keeps the lower-level operation, including the
+  idempotent audit backfill for an already-done row.
+- **`board strip --column`** (breaking). `board stats` remains; `compact
+  --board-only` is the routine board-cleanup path. Removing a column outright is
+  no longer supported.
+- Their help pages, subcommand listings, `--column` option, and the
+  `meta.deprecated` / `meta.expert` notices are gone.
+- 519 `node:test` cases.
+
 ## [0.29.0] - 2026-12-18
 
 ### Changed
@@ -2081,3 +2096,4 @@ has no replacement. Both stay marked deprecated/expert.
 [0.27.0]: https://github.com/amsonix/trellis/releases/tag/v0.27.0
 [0.28.0]: https://github.com/amsonix/trellis/releases/tag/v0.28.0
 [0.29.0]: https://github.com/amsonix/trellis/releases/tag/v0.29.0
+[0.30.0]: https://github.com/amsonix/trellis/releases/tag/v0.30.0

@@ -587,18 +587,16 @@ Exit codes are part of the contract:
 
 ### Canonical entry points
 
-Where two old and new paths overlap, prefer the first; the second stays tested
-for compatibility and prints a notice:
+Two related paths share one ledger; use the first unless you need the second:
 
-| Prefer | Compatibility / expert path |
+| Use | When |
 |---|---|
-| `task finish` | `task report --state done` — **deprecated**; prints a notice and sets `meta.deprecated` |
-| `compact --board-only` for board cleanup | `board strip --column` — expert; prints a note and sets `meta.expert` (removes the column outright) |
-| `task ask` for a task-scoped question | `record add --kind decision --global` for a project-level one |
+| `task ask` | the question belongs to one task |
+| `record add --kind decision --global` | the decision is project-level |
 
-The human form writes these notices to stderr; `--json` carries them in the
-envelope's `meta`. These paths share one ledger; the lists differ only in entry
-point. Do not add another synonym when the existing path covers the job.
+`board strip`, `task derive` and `task report --state done` have been removed;
+`compact --board-only`, `task add --parent/--follow-up-of` and `task finish`
+replace them.
 
 ---
 
@@ -608,8 +606,8 @@ point. Do not add another synonym when the existing path covers the job.
    JSON ledger is an index and an audit trail. `reindex` can rebuild it.
 2. **No LLM in the core.** The protocol validates structure, roles, tasks and
    evidence. The model writes the content; the protocol checks it.
-3. **Evidence over claims.** `task report --state done` and `task finish` refuse
-   unless there is passing evidence. `inconclusive` is not a pass.
+3. **Evidence over claims.** `task finish` refuses to close a task unless there is
+   passing evidence. `inconclusive` is not a pass.
 4. **No self-approval.** A gate's approver role cannot be the role that produced
    the work.
 5. **Write domains are explicit.** `task claim` acquires a lease over the task's

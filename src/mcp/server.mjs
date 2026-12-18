@@ -391,12 +391,12 @@ const writeTools = [
   },
   {
     name: 'trellis_task_report',
-    description: 'Change a task status (todo, ready, in_progress, done). Use when moving a task; not for reading archived reports (use trellis_task_reports) and not for finishing a task (use trellis_task_finish). done requires passing evidence.',
+    description: 'Change a task status (todo, ready, in_progress). Use when moving a task; not for reading archived reports (use trellis_task_reports) and not for finishing one (use trellis_task_finish, which records a verification run).',
     inputSchema: object(
       {
         dir: dirProp,
         task: text('Task id.'),
-        state: text('todo, ready, in_progress or done.'),
+        state: text('todo, ready or in_progress.'),
         by: text('Actor as role:name.'),
         note: text('Short note or the one question when blocked.'),
         dryRun: { type: 'boolean', description: 'Validate the transition without writing.' }
@@ -408,7 +408,8 @@ const writeTools = [
         state: args.state,
         note: args.note ?? null,
         by: args.by ?? null,
-        dryRun: Boolean(args.dryRun)
+        dryRun: Boolean(args.dryRun),
+        allowDone: false
       })
   },
   {

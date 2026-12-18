@@ -260,8 +260,9 @@ use `trellis doc list` (gate state), not a `status:` line in the file.
    requires; `trellis check` names the ones that fail.
 2. **Claim before you write.** `trellis task claim T-00N --by <role>:<name>`
    creates the lease; `trellis guard commit --task T-00N --staged` enforces it.
-3. **Done needs evidence.** `task report --state done` is refused without a
-   passing evidence record. `inconclusive` is not a pass.
+3. **Done needs evidence.** `task finish` will not close a task without a
+   passing evidence record; `task report` cannot set `done`. `inconclusive` is
+   not a pass.
 4. **Never approve your own work.** A gate approver must not be the role that
    produced the work. A human approves; you produce the evidence and ask.
 5. **A decision is a record, not a status.** Use `trellis task ask T-NNN

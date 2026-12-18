@@ -97,8 +97,8 @@ test('refusals exit 3 and missing state exits 4', async () => {
     const wrongOrder = await run(['gate', 'G1', '--approve', '--by', 'architect:a', '--dir', dir, '--json']);
     assert.equal(wrongOrder.code, 3);
 
-    const noEvidence = await run(['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1', '--dir', dir, '--json']);
-    assert.equal(noEvidence.code, 3);
+    const failedRun = await run(['task', 'finish', 'T-001', '--run', 'false', '--disposition', 'clear', '--by', 'executor:w1', '--dir', dir, '--json']);
+    assert.equal(failedRun.code, 3);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -216,7 +216,7 @@ test('a failing evidence can be retracted by a reviewer', async () => {
     assert.equal(added.code, 0);
     const evidenceId = JSON.parse(added.stdout).data.id;
 
-    const refusedDone = await run(['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1', '--dir', dir, '--json']);
+    const refusedDone = await run(['task', 'finish', 'T-001', '--run', 'true', '--disposition', 'clear', '--by', 'executor:w1', '--dir', dir, '--json']);
     assert.equal(refusedDone.code, 3);
 
     const wrongRole = await run([
@@ -233,7 +233,7 @@ test('a failing evidence can be retracted by a reviewer', async () => {
       'evidence', 'add', '--task', 'T-001', '--kind', 'test', '--uri', 'npm test',
       '--verdict', 'pass', '--by', 'executor:w1', '--dir', dir, '--json'
     ]);
-    const done = await run(['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1', '--dir', dir, '--json']);
+    const done = await run(['task', 'finish', 'T-001', '--run', 'true', '--disposition', 'clear', '--by', 'executor:w1', '--dir', dir, '--json']);
     assert.equal(done.code, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -336,17 +336,13 @@ test('the read side of the CLI returns envelopes', async () => {
   }
 });
 
-test('passing evidence unlocks a done report and releases the lease', async () => {
+test('task finish closes the task and releases the lease', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'pp-cli-done-'));
   try {
     await run(['init', dir, '--name', 'demo', '--json']);
     await run(['task', 'claim', 'T-001', '--by', 'executor:w1', '--dir', dir, '--json']);
-    await run([
-      'evidence', 'add', '--task', 'T-001', '--kind', 'test', '--uri', 'npm test',
-      '--verdict', 'pass', '--by', 'executor:w1', '--dir', dir, '--json'
-    ]);
 
-    const done = await run(['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1', '--dir', dir, '--json']);
+    const done = await run(['task', 'finish', 'T-001', '--run', 'true', '--disposition', 'clear', '--by', 'executor:w1', '--dir', dir, '--json']);
     assert.equal(done.code, 0);
     assert.equal(JSON.parse(done.stdout).data.task.status, 'done');
 

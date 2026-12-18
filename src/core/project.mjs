@@ -2119,8 +2119,20 @@ export async function answerTask(root, questionId, { decision, by, followUp = nu
   };
 }
 
-export async function reportTask(root, taskId, { state: newStatus, note = null, reason = null, by, dryRun = false } = {}) {
+export async function reportTask(root, taskId, {
+  state: newStatus,
+  note = null,
+  reason = null,
+  by,
+  dryRun = false,
+  allowDone = true
+} = {}) {
   if (!newStatus) throw new UsageError('task report needs --state <status>');
+  if (newStatus === 'done' && !allowDone) {
+    throw new UsageError(
+      '`task report --state done` was removed; use `trellis task finish <T-NNN> --run "<verification>" --disposition clear --by <role>:<name>`'
+    );
+  }
   const actor = by ? parseActor(by) : null;
   const state = await loadState(root);
   const { tasks } = await parseTasks(root);

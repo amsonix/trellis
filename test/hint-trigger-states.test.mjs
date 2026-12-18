@@ -33,14 +33,15 @@ test('EVIDENCE_REQUIRED hint path: add a pass, or retract the failed record firs
   try {
     await admitted(dir);
     await claimTask(dir, 'T-001', { by: 'executor:w1' });
-    const refused = await cli(dir, ['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1']);
+    await cli(dir, ['task', 'edit', 'T-001', '--acceptance', 'A1: build; A2: test', '--by', 'coordinator:kim']);
+    const refused = await cli(dir, ['task', 'finish', 'T-001', '--run', 'true', '--disposition', 'clear', '--by', 'executor:w1']);
     assert.match(refused.stderr, /EVIDENCE_REQUIRED/);
     assert.match(refused.stderr, /evidence add --task <T-NNN>/);
 
     const added = await cli(dir, ['evidence', 'add', '--task', 'T-001', '--kind', 'test',
-      '--uri', 'manual', '--verdict', 'pass', '--by', 'executor:w1']);
+      '--uri', 'manual', '--verdict', 'pass', '--proves', 'A1,A2', '--by', 'executor:w1']);
     assert.equal(added.code, 0, added.stderr);
-    const done = await cli(dir, ['task', 'report', 'T-001', '--state', 'done', '--by', 'executor:w1']);
+    const done = await cli(dir, ['task', 'finish', 'T-001', '--run', 'true', '--disposition', 'clear', '--by', 'executor:w1']);
     assert.equal(done.code, 0, done.stderr);
   } finally {
     await cleanup(dir);
