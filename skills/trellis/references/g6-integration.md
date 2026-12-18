@@ -29,6 +29,10 @@ that the evidence still supports the whole result.
 4. Ask a verifier or human to approve G6. Do not use G6 to hide a per-task
    review failure; fix the evidence or decision first.
 
+The approval stores a `provenance` pointer (approved commit, task and evidence
+counts, recent integration intents) on the G6 record. It is a pointer, not a
+second ledger: use the board and evidence shards at that commit for detail.
+
 ## Anti-patterns
 
 - "Every task passed" with no cross-task test.

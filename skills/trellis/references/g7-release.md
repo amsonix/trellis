@@ -29,6 +29,11 @@ package/versioning, compatibility, signed artifacts, publish/rollback steps.
 5. Ask a human or operator to approve G7. Release is not approved by the role
    that produced the code.
 
+The G7 approval stores a `provenance` pointer (commit, task/evidence counts,
+integration intents) and names the G6 approval it releases, so the release
+record can be followed back to the integrated tree instead of only saying
+"passed". The operations document at that commit remains the detail.
+
 ## After the release
 
 Run a short retrospective against the release evidence. Record each useful

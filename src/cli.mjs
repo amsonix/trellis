@@ -607,7 +607,8 @@ function printStatus(data) {
   for (const gate of Object.values(data.gates)) {
     const who = gate.approvedBy ? ` ${gate.approvedBy}` : '';
     const stale = gate.stale ? ' [STALE]' : '';
-    console.log(`  ${gate.id} ${gate.title.padEnd(14)} ${gateSymbol(gate.status)}${who}${stale}`);
+    const proof = gate.provenance?.commit ? ` @${gate.provenance.commit.slice(0, 7)}` : '';
+    console.log(`  ${gate.id} ${gate.title.padEnd(14)} ${gateSymbol(gate.status)}${who}${proof}${stale}`);
   }
   console.log(`Tasks:   ${data.tasks.total} total | todo ${data.tasks.todo} | in_progress ${data.tasks.in_progress} | done ${data.tasks.done} | records ${data.health?.records?.open ?? 0} open`);
   if (data.attention.length > 0) {
@@ -918,7 +919,14 @@ async function dispatch(args) {
     } else {
       data = await approveGate(dir, gateId, { by: options.by, note: options.note || null, taskId: options.task || null });
     }
-    return { data, exitCode: 0, print: () => console.log(`${data.gate}${data.taskId ? ` ${data.taskId}` : ''}: ${data.status} by ${data.approvedBy}`) };
+    return {
+      data,
+      exitCode: 0,
+      print: () => {
+        const proof = data.provenance?.commit ? ` @${data.provenance.commit.slice(0, 7)}` : '';
+        console.log(`${data.gate}${data.taskId ? ` ${data.taskId}` : ''}: ${data.status} by ${data.approvedBy}${proof}`);
+      }
+    };
   }
 
   if (command === 'doc') {

@@ -4,6 +4,22 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.0] - 2026-12-18
+
+### Changed
+
+- **G6/G7 approvals now point back at the delivery they covered.** A passed G6
+  or G7 gate record carries `provenance`: the approved commit, task counts
+  (total/done/canceled), evidence counts by verdict, and the most recent 50
+  integration intents with their total. G7 also names the G6 approval it
+  releases. `status` shows the short commit beside the gate and `--json`
+  exposes the pointer; the board and evidence shards at that commit remain the
+  detail, so no second ledger or delivery document is created.
+- The G6/G7 guides, README/README.zh and SPEC describe the pointer and its
+  limits (a snapshot, not a live view; absent on gates approved by older
+  versions).
+- 512 `node:test` cases.
+
 ## [0.22.0] - 2026-12-18
 
 ### Changed
@@ -1971,3 +1987,4 @@ All notable changes to this project are recorded here. The format follows
 [0.20.0]: https://github.com/amsonix/trellis/releases/tag/v0.20.0
 [0.21.0]: https://github.com/amsonix/trellis/releases/tag/v0.21.0
 [0.22.0]: https://github.com/amsonix/trellis/releases/tag/v0.22.0
+[0.23.0]: https://github.com/amsonix/trellis/releases/tag/v0.23.0

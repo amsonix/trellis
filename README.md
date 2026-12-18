@@ -534,6 +534,12 @@ the task's status, `next`/`report` surface it as an open record, and only a
 human can resolve it with `task answer`. A resolved decision that requires work
 must name a follow-up task with `RECORD#R-NNN` in its Source.
 
+Approving `G6` or `G7` also stores a `provenance` pointer on the gate record:
+the approved commit, task and evidence counts, and the recent integration
+intents; `G7` names the `G6` approval it releases. `status` prints the short
+commit next to the gate, so a release can be traced back to the tree it
+approved while the board and evidence shards at that commit remain the detail.
+
 Lease liveness: `lease heartbeat` refreshes the holder's heartbeat; `lease reap`
 measures age from it and `--observe` reports would-be reaps without changing a
 lease. `integration open/list/close` records who is landing on a branch; one

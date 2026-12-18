@@ -8,10 +8,12 @@ import { listEvidence, verifyTaskEvidence } from './evidence.mjs';
 import { adrReferenceIdsFromProject, coverageFor, projectAcceptanceFromMarkdown, researchReferencesFromMarkdown } from './coverage.mjs';
 import { listRecords } from './records.mjs';
 import { isChangeTask } from './changes.mjs';
+import { listIntegrations } from './integrations.mjs';
 import { loadState, saveState, appendAudit } from './store.mjs';
 import { getProfile } from './profiles.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
 import { nowIso, parseActor, readText, listDirStrict } from './util.mjs';
+import { headCommit } from './git.mjs';
 import { identityForSigning, loadSigningKey, withProof } from './signing.mjs';
 
 export const GATE_DEPENDENCIES = {
@@ -255,10 +257,48 @@ export function gateSummary(state) {
       at: gate?.at ?? null,
       note: gate?.note ?? null,
       waiver: gate?.waiver ?? null,
-      identity: gate?.identity ?? null
+      identity: gate?.identity ?? null,
+      provenance: gate?.provenance ?? null
     };
   }
   return summary;
+}
+
+// A passed G6/G7 record must say what it covered: the tree (commit), the task
+// snapshot and the evidence counts at approval time. Without it, a later reader
+// only sees "passed" and cannot tell which delivery it approved. The board and
+// evidence shards at that commit remain the durable detail; this is the pointer.
+async function gateProvenance(root, gateId, { tasks, state }) {
+  const commit = await headCommit(root);
+  const evidence = (await listEvidence(root)).filter((item) => !item.retracted);
+  const integrations = await listIntegrations(root);
+  // The intent log is append-only and can outlive many releases; keep the
+  // pointer bounded instead of copying its whole history into state.json.
+  const recentIntegrations = integrations.slice(-50);
+  const base = {
+    at: nowIso(),
+    commit,
+    tasks: {
+      total: tasks.length,
+      done: tasks.filter((task) => task.status === 'done').length,
+      canceled: tasks.filter((task) => task.status === 'canceled').length
+    },
+    evidence: {
+      total: evidence.length,
+      passing: evidence.filter((item) => item.verdict === 'pass').length,
+      failing: evidence.filter((item) => item.verdict === 'fail').length,
+      inconclusive: evidence.filter((item) => item.verdict === 'inconclusive').length
+    },
+    integrations: recentIntegrations.map(({ id, target, state: status, outcome }) => ({ id, target, state: status, outcome })),
+    integrationsTotal: integrations.length
+  };
+  if (gateId === 'G7') {
+    const g6 = state.gates?.G6;
+    base.integrationGate = g6
+      ? { id: 'G6', status: g6.status, approvedBy: g6.approvedBy ?? null, at: g6.at ?? null }
+      : null;
+  }
+  return base;
 }
 
 export async function gateChecks(root, gateId, { profile, state, tasks, taskId = null }) {
@@ -573,6 +613,9 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
       independent: !producers.has(actor.raw)
     }, signingKey);
   } else {
+    const provenance = gateId === 'G6' || gateId === 'G7'
+      ? await gateProvenance(root, gateId, { tasks, state })
+      : null;
     state.gates[gateId] = withProof({
       ...state.gates[gateId],
       status: 'passed',
@@ -582,12 +625,20 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
       reason: null,
       waiver: null,
       identity,
+      ...(provenance ? { provenance } : {}),
       digest: await gateDigest(root, gateId)
     }, signingKey);
   }
   appendAudit(state, `gate.${gateId}.passed`, actor, { note, taskId });
   await saveState(root, state);
-  return { gate: gateId, taskId, status: 'passed', approvedBy: actor.raw, checks };
+  return {
+    gate: gateId,
+    taskId,
+    status: 'passed',
+    approvedBy: actor.raw,
+    checks,
+    ...(state.gates[gateId]?.provenance ? { provenance: state.gates[gateId].provenance } : {})
+  };
 }
 
 export async function waiveGate(root, gateId, { by, reason, taskId = null, until = null, check = null, permanent = false }) {

@@ -57,7 +57,11 @@ It answers five questions at every moment:
 3. **A task is a row in `.trellis/docs/TASKS.md`.** A lease is a
    separate record that names the task, the actor and the write domains.
 4. **A gate is an approval event**, not a file. It is recorded in the state
-   ledger with the approver, time and note.
+   ledger with the approver, time and note. `G6` and `G7` also record a
+   `provenance` pointer: the approved commit, task/evidence counts and the
+   recent integration intents (G7 also names the `G6` approval it releases).
+   The task board and evidence shards at that commit remain the durable detail;
+   `status` exposes the pointer, not a second copy of the ledger.
 5. **`init` may run on an existing project.** It creates `.trellis/` and,
    when absent, the agent skill `.agents/skills/trellis/SKILL.md`. It never
    overwrites an existing file — including `README.md`, `TASKS.md` and

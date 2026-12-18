@@ -171,3 +171,12 @@ G3/G4、`plan coverage --strict` 校验；`task show --context` 在引用 Resear
 在 add/edit、G3/G4 和 `plan coverage --strict` 校验；`task show --context` 把被引用
 ADR 文件加入读集合。引用可选，不强制每个任务都挂 ADR。仍未做 G6/G7 release/outcome
 links。测试 507/507。
+
+
+## 0.23.0（2026-12-18）
+
+补 G6/G7 → 任务/证据 的回指：G6/G7 批准时在既有 gate 记录里写 `provenance`
+（被批准 commit、任务计数、证据按 verdict 计数、最近 50 条 integration intent 及总数；
+G7 还指明所放行的 G6）。`status` 显示短 commit，JSON 暴露该指针；该 commit 上的
+任务板与证据分片仍是细节来源，没有新建账本或交付文档。未覆盖：只读 project 命令仍
+主要从当前板/证据投影，历史 gate 的细节需按 commit 查看。测试 512/512。

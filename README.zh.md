@@ -350,6 +350,10 @@ G0 的项目验收用稳定 `AC-N` 编号。实现它的任务在 `Source` 中�
 会把它作为 open record 呈现，只有 human 能用 `task answer` 解决。需要后续工作的决定，
 必须有一个在 Source 里带 `RECORD#R-NNN` 的跟进任务。
 
+批准 `G6` 或 `G7` 时，gate 记录会附带 `provenance` 指针：被批准的 commit、任务与证据
+计数、最近的 integration intent；`G7` 还会指明它所放行的 `G6` 批准。`status` 在 gate
+旁显示短 commit，使发布可回溯到批准的代码树，而该 commit 上的任务板与证据分片仍是细节来源。
+
 退出码是约定的一部分：
 
 | 退出码 | 含义 |
