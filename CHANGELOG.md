@@ -4,6 +4,60 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **`trellis context [dir] [--role <role>]`** is the single read entry for a
+  working session: it aggregates the stage and gate, the `next` candidate set
+  with each task's read set, active tasks with their leases and open records,
+  open records, held leases, blocking checks and one concrete next command. It
+  is a projection of the existing state (`status`, `next`, `brief`,
+  `task show --context`) and never writes the ledger; `meta.defaults` reports
+  environment-supplied roots and actors.
+- **`task finish --clear`** as the CLI alias for `--disposition clear`. It is
+  refused together with `--gap` / `--decision` and cannot hide a failed
+  verification or an open decision.
+- **`task start <T-NNN> --by <role>:<name>`** as the controlled entry into
+  execution: it refuses `TASK_NOT_IN_NEXT` unless `next` names the task for the
+  role, then runs the ordinary claim (same lease, scope and dependency checks)
+  and returns the work package. It adds no state.
+- **`TRELLIS_DIR` and `TRELLIS_ACTOR`** input defaults for a missing project
+  directory or `--by`. An explicit argument wins, and role / human-only checks
+  still run on the resolved value.
+- **`init --minimal`**: writes only the artifacts the profile requires, plus
+  `README.md`, the entry skill and the `AGENTS.md` pointer; optional artifacts,
+  the starter ADR, gate guides and companion skills are deferred and reported.
+  Gates stay active (`check` warns, G1 still needs `RESEARCH`), and
+  `skill sync --force` / `doc scaffold <ID>` are the catch-up paths.
+- **MCP `trellis_context` and `trellis_task_start`**: `context` joins the core
+  read set and `task start` the full write surface, so an MCP runtime uses the
+  same shapes as the CLI. The core set is 26 tools with writes; the full
+  surface is 43.
+- **`trellis completion <bash|zsh|fish>`**: shell completion generated from the
+  same HELP/SUBCOMMANDS tables the CLI dispatches from, so a new command cannot
+  silently be missing from the script.
+- **`context --panel`**: a compact terminal panel for the context view
+  (stage, gate, candidates, active tasks, records, leases, checks, next
+  command); it is the default when stdout is a TTY, and `--json` still wins.
+- **Session active task**: `task start --session <id>` binds its task in
+  `.trellis/sessions.json`; `task show`, `lease heartbeat` and `task finish` may
+  then omit the task id for the actor that started it. The pointer is a
+  projection re-validated against the board and lease (a finished, canceled,
+  recovered, released, taken-over, expired or other-root entry is ignored), and
+  a second task in one session is refused (`SESSION_ACTIVE_TASK`).
+- **A2A context projection**: `export --a2a` now carries a derived `context`
+  summary (stage, next gate, task counts, open records, held leases), per-task
+  `commands` (`show`, `start`, `claim`, `finish`) and any held lease, so an A2A
+  runtime uses the same operational shapes as the CLI.
+
+### Changed
+
+- The `--help` listing is grouped by workflow (start here, plan and documents,
+  work the board, approve and release, maintain) instead of one flat list;
+  every command line is unchanged.
+- 568 `node:test` cases.
+
 ## [0.31.0] - 2026-12-18
 
 ### Added

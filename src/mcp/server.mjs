@@ -13,6 +13,7 @@ import { PROTOCOL_VERSION } from '../core/constants.mjs';
 import {
   initProject,
   projectStatus,
+  projectContext,
   runChecks,
   nextAction,
   agentBrief,
@@ -36,6 +37,7 @@ import {
   askTask,
   answerTask,
   claimTask,
+  startTask,
   reportTask,
   addTaskEvidence,
   reindex,
@@ -103,6 +105,15 @@ const readTools = [
     description: 'The current gate brief: read set, write set, prohibitions and next commands.',
     inputSchema: object({ dir: dirProp, role: text('Role to brief. Defaults to the first approver of the next gate.') }),
     run: (args) => agentBrief(dirOf(args), { role: args.role ?? null })
+  },
+  {
+    name: 'trellis_context',
+    description: 'One read-only view of stage, gate, candidate tasks with read sets, active tasks, records, leases, blocking checks and the next command. Use instead of stitching status, next, brief and task show.',
+    inputSchema: object({
+      dir: dirProp,
+      role: text('Role or actor to filter candidates; executor:alice also scopes leases.')
+    }),
+    run: (args) => projectContext(dirOf(args), { role: args.role ?? null })
   },
   {
     name: 'trellis_guide',
@@ -390,6 +401,20 @@ const writeTools = [
       claimTask(dirOf(args), args.task, { by: args.by, paths: args.paths ?? null, dryRun: Boolean(args.dryRun) })
   },
   {
+    name: 'trellis_task_start',
+    description: 'Claim a task only if next names it for this role, then return its work package. Refuses TASK_NOT_IN_NEXT otherwise; the lease, scope and dependency checks are the same as claim.',
+    inputSchema: object(
+      {
+        dir: dirProp,
+        task: text('Task id.'),
+        by: text('Actor as role:name.'),
+        paths: text('Comma-separated subset of the task scope to lease.')
+      },
+      ['task', 'by']
+    ),
+    run: (args) => startTask(dirOf(args), args.task, { by: args.by, paths: args.paths ?? null })
+  },
+  {
     name: 'trellis_task_report',
     description: 'Change a task status (todo, ready, in_progress). Use when moving a task; not for reading archived reports (use trellis_task_reports) and not for finishing one (use trellis_task_finish, which records a verification run).',
     inputSchema: object(
@@ -650,7 +675,7 @@ const hinted = (list, readOnlyHint) =>
 // discovery is the MCP recommendation; the core set is the reading loop plus
 // the writes needed to claim, record evidence and close a task.
 const CORE_TOOLS = new Set([
-  'trellis_status', 'trellis_check', 'trellis_next', 'trellis_brief', 'trellis_guide', 'trellis_report',
+  'trellis_status', 'trellis_check', 'trellis_next', 'trellis_brief', 'trellis_context', 'trellis_guide', 'trellis_report',
   'trellis_task_list', 'trellis_task_show', 'trellis_evidence_list',
   'trellis_record_list', 'trellis_record_show', 'trellis_verify',
   'trellis_lease_status', 'trellis_search',

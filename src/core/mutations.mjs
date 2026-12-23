@@ -8,6 +8,7 @@
 import { withLock } from './lock.mjs';
 import {
   claimTask as claimTaskUnlocked,
+  startTask as startTaskUnlocked,
   reportTask as reportTaskUnlocked,
   addTask as addTaskUnlocked,
   addTasks as addTasksUnlocked,
@@ -34,6 +35,7 @@ import { addTrustedKey as addTrustedKeyUnlocked } from './signing.mjs';
 const locked = (fn) => (root, ...args) => withLock(root, () => fn(root, ...args));
 
 export const claimTask = locked(claimTaskUnlocked);
+export const startTask = locked(startTaskUnlocked);
 export const reportTask = locked(reportTaskUnlocked);
 export const addTask = locked(addTaskUnlocked);
 export const addTasks = locked(addTasksUnlocked);

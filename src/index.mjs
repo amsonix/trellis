@@ -9,6 +9,7 @@
 export {
   initProject,
   projectStatus,
+  projectContext,
   runChecks,
   nextAction,
   agentBrief,
@@ -20,6 +21,7 @@ export {
 
 export {
   claimTask,
+  startTask,
   addTask,
   reportTask,
   addTaskEvidence,

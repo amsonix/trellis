@@ -11,7 +11,7 @@ import { planCoverage, sourceMap } from './core/coverage.mjs';
 import { planTrace } from './core/trace.mjs';
 import { listAdrs, setAdrStatus } from './core/adr.mjs';
 import { loadState, saveState, appendAudit } from './core/store.mjs';
-import { renderStatusPanel } from './core/text.mjs';
+import { renderStatusPanel, renderContextPanel, preferPanel } from './core/text.mjs';
 import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
 import { listChanges, getChange } from './core/changes.mjs';
 import { listGuides, readGuide } from './core/guides.mjs';
@@ -25,6 +25,8 @@ import {
   initProject,
   syncSkill,
   projectStatus,
+  projectContext,
+  resolveActiveTask,
   runChecks,
   nextAction,
   agentBrief,
@@ -44,6 +46,7 @@ import {
   askTask,
   answerTask,
   claimTask,
+  startTask,
   reportTask,
   addTaskEvidence,
   reindex,
@@ -151,12 +154,12 @@ const VALUE_OPTIONS = new Set([
   'commit'
 ]);
 
-const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'board-only', 'global', 'agents-md', 'permanent']);
+const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'board-only', 'global', 'agents-md', 'permanent', 'clear', 'minimal']);
 
 // A flag is only accepted where it means something. Every other flag is a
 // usage error, so `task add --dry-run` cannot silently write a task.
 const GLOBAL_FLAGS = new Set(['json', 'help', 'version', 'session']);
-const INIT_FLAGS = ['empty-tasks', 'agents-md'];
+const INIT_FLAGS = ['empty-tasks', 'agents-md', 'minimal'];
 const FLAG_SCOPES = {
   status: ['panel'],
   report: [],
@@ -173,7 +176,9 @@ const FLAG_SCOPES = {
   'task:list': ['ready', 'full'],
   'task:cancel': ['cascade'],
   'task:show': ['context'],
+  'task:finish': ['clear'],
   next: ['context'],
+  context: ['panel'],
   'record:list': ['open', 'full'],
   'record:add': ['severity', 'global'],
   'plan:coverage': ['strict'],
@@ -191,7 +196,7 @@ const FLAG_SCOPES = {
 // listed none of its real handlers, and agents were told to run `task decide`
 // long after it was deleted.
 const SUBCOMMANDS = {
-  task: ['list', 'show', 'add', 'edit', 'claim', 'finish', 'ask', 'answer', 'report', 'report-save', 'report-show', 'reports', 'recover', 'cancel'],
+  task: ['list', 'show', 'add', 'edit', 'claim', 'start', 'finish', 'ask', 'answer', 'report', 'report-save', 'report-show', 'reports', 'recover', 'cancel'],
   evidence: ['add', 'list', 'retract'],
   record: ['list', 'show', 'add', 'resolve'],
   change: ['list', 'show', 'add', 'archive'],
@@ -275,7 +280,41 @@ function dirOf(args, positionalIndex = 0) {
   // for a directory and the command reports "unknown" instead of "wrong root".
   const looksLikeId =
     typeof candidate === 'string' && /^(EV-[A-Za-z0-9-]+|T-(?:\d+|[0-9a-f]{8})|Q-\d+|R-\d+|RP-\d+|C-\d+)$/.test(candidate);
-  return path.resolve(looksLikeId ? process.cwd() : candidate || process.cwd());
+  if (typeof candidate === 'string' && !looksLikeId) return path.resolve(candidate);
+  return defaultDir();
+}
+
+// The environment supplies a default, never an override: an explicit --dir or
+// positional directory is resolved before this is consulted. `defaultsUsed`
+// lets the JSON envelope say which value came from where, so a caller can tell
+// a deliberate target from an inherited one.
+let defaultsUsed = {};
+
+function defaultDir() {
+  const fromEnv = process.env.TRELLIS_DIR;
+  if (fromEnv && fromEnv.trim() !== '') {
+    defaultsUsed.dir = 'TRELLIS_DIR';
+    return path.resolve(fromEnv);
+  }
+  return process.cwd();
+}
+
+// A write or read that may omit its task id: only a live session pointer can
+// supply it. The pointer is re-validated against the board and the lease, and
+// the actor must be the one that started the task, so the shortcut never
+// crosses a takeover or a released lease.
+async function activeTaskIdFor(dir, options, args, command) {
+  const explicit = args.positionals[0];
+  if (explicit) return explicit;
+  const session = process.env.TRELLIS_SESSION ?? null;
+  if (!session) {
+    throw new UsageError(`${command} needs a task id (or --session plus a task started by task start)`);
+  }
+  const active = await resolveActiveTask(dir, { session, actor: options.by ?? null });
+  if (!active) {
+    throw new UsageError(`no active task for session '${session}'; pass a task id or run task start`);
+  }
+  return active.task.id;
 }
 
 const EXPERT_BOARD_STRIP =
@@ -288,41 +327,26 @@ An agent-facing protocol for building projects: stages, artifacts, gates, roles,
 tasks and evidence. Files are the source of truth; .trellis/ is the index.
 
 Usage:
-  trellis skill sync [dir] [--force]
+  trellis <command> [options]
+
+Start here:
   trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--agents-md]
       (works on an existing project; creates <project>/.trellis/ and, once,
        the agent skill .agents/skills/trellis/SKILL.md; never overwrites;
-       profile defaults to generic, name defaults to the directory name)
+       profile defaults to generic, name defaults to the directory name;
+       --minimal defers optional artifacts and companion skills)
   trellis status [dir] [--panel] [--json]
-  trellis check [dir] [--stage <stage>] [--json]
-  trellis board stats [dir] [--json]
-  trellis board strip [dir] --column <name> [--dry-run]   (expert: removes a column outright; prefer compact --board-only for routine cleanup)
-  trellis search <query> [--limit <n>] [--dir <dir>]
   trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
   trellis brief [dir] [--role <role>] [--json]
-  trellis guide [G0..G7|ARTIFACT] [--json]
+  trellis context [dir] [--role <role>] [--panel] [--json]
+  trellis check [dir] [--stage <stage>] [--json]
   trellis report [dir] [--json]
-  trellis gate <G0|G1|G2|G3|G4|G5|G6|G7> --approve|--waive --by <role>:<name>
-                              [--task <T-NNN>] [--note <text>|--reason <text>] [--until <ISO date>|--permanent] [--check <CODE>] [--dir <dir>]
-  trellis change <list|show|add|archive> ...   (a change is a unit of new work; its tasks are excluded from plan digests)
-  trellis task list [dir] [--json]
-  trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text>
-                   [--role <role>] [--milestone <M0>] [--depends-on <T-NNN>]
-                   [--priority <high|medium|low>] [--follow-up-of <T-NNN>] [--id <T-NNN>]
-                   --by <role>:<name> [--dir <dir>]
-trellis task show <T-NNN> [dir] [--context] [--json]
-trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
-  trellis task ask <T-NNN> --question <text> --by <role>:<name> [--dir <dir>]
-  trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>
-  trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
-  trellis task cancel <T-NNN> --by human:<name> --reason <text>
-  trellis task finish <T-NNN> --run <command> [--report <text> | --report-file <path>] (--disposition clear | --gap <text> | --decision <text>) --by <role>:<name>
-  trellis task edit <T-NNN> [--force] [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--priority <p>] --by <role>:<name>
-  trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>] [--full] [--dir <dir>]
-  trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>
-  trellis task reports [<T-NNN>] [--all]
-  trellis task report-show <RP-NNN>
-  trellis task report <T-NNN> --state <todo|ready|in_progress> [--note <text>] [--by <role>:<name>] [--dir <dir>]
+  trellis guide [G0..G7|ARTIFACT] [--json]
+  trellis search <query> [--limit <n>] [--dir <dir>]
+  trellis help [command] [subcommand]
+  trellis completion <bash|zsh|fish> [--json]
+
+Plan and documents:
   trellis doc list [dir] [--json]
   trellis doc show <ID> [dir] [--json]
   trellis doc check <ID> [dir] [--json]
@@ -333,42 +357,73 @@ trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
   trellis milestone close <M0> --by <role>:<name> [--note <text>] [dir]
   trellis plan coverage [dir] [--strict] [--json]
   trellis plan trace [dir] [--strict] [--json]
+  trellis profile list [--json]
+  trellis change <list|show|add|archive> ...   (a change is a unit of new work; its tasks are excluded from plan digests)
+
+Work the board:
+  trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text>
+                   [--role <role>] [--milestone <M0>] [--depends-on <T-NNN>]
+                   [--priority <high|medium|low>] [--follow-up-of <T-NNN>] [--id <T-NNN>]
+                   --by <role>:<name> [--dir <dir>]
+  trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>] [--full] [--dir <dir>]
+  trellis task show [T-NNN] [dir] [--context] [--json]
+  trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
+  trellis task start <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
+  trellis task ask <T-NNN> --question <text> --by <role>:<name> [--dir <dir>]
+  trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>
+  trellis task finish [T-NNN] --run <command> [--report <text> | --report-file <path>] (--clear | --disposition clear | --gap <text> | --decision <text>) --by <role>:<name>
+  trellis task report <T-NNN> --state <todo|ready|in_progress> [--note <text>] [--by <role>:<name>] [--dir <dir>]
+  trellis task report-save <T-NNN> (--text <text> | --file <path>) [--title <t>] [--supersedes <RP-NNN>] --by <role>:<name>
+  trellis task reports [<T-NNN>] [--all]
+  trellis task report-show <RP-NNN>
+  trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
+  trellis task cancel <T-NNN> --by human:<name> --reason <text>
+  trellis task edit <T-NNN> [--force] [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--priority <p>] --by <role>:<name>
   trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit>
                               --verdict <pass|fail|inconclusive> --by <role>:<name> [--dir <dir>]
   trellis evidence retract <EV-id> --by <role>:<name> --reason <text> [--dir <dir>]
   trellis evidence list [--task <T-NNN>] [--limit <n>] [--dir <dir>] [--json]
+  trellis verify <T-NNN> [--dir <dir>] [--json]
   trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--from <T-NNN>] [--limit <n>] [--full]
   trellis record show <R-NNN> [dir] [--json]
   trellis record add --kind gap|decision --text <text> (--from <T-NNN> | --global) --by <role>:<name>
   trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>
-  trellis verify <T-NNN> [--dir <dir>] [--json]
   trellis lease status [--dir <dir>] [--json]
   trellis lease release <T-NNN> --by <role>:<name>
-  trellis lease heartbeat <T-NNN> --by <role>:<name>
+  trellis lease heartbeat [T-NNN] --by <role>:<name>
+  trellis lease reap --older-than <hours> --by human:<name> [--observe] [--dir <dir>]
   trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] --by <role>:<name>
   trellis integration list [dir] [--open] [--target <ref>] [--json]
   trellis integration close <I-NNN> --by <role>:<name> [--outcome merged|abandoned]
+  trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
+  trellis scope suggest --task <T-NNN> [dir] [--json]
+
+Approve and release:
+  trellis gate <G0|G1|G2|G3|G4|G5|G6|G7> --approve|--waive --by <role>:<name>
+                              [--task <T-NNN>] [--note <text>|--reason <text>] [--until <ISO date>|--permanent] [--check <CODE>] [--dir <dir>]
   trellis trust add --role <role> --key <public-key.pem> --by human:<name>
   trellis trust list [dir] [--json]
-  trellis lease reap --older-than <hours> --by human:<name> [--observe] [--dir <dir>]
-  trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe] [--dir <dir>]
-  trellis reindex [dir] [--json]
-  trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--board-only] [--json]
   trellis export --a2a [dir] [--json]
   trellis a2a serve [dir] [--port <n>] [--no-cancel]
   trellis backup [dir] --out <directory>
   trellis restore [dir] --from <directory> [--force]
-  trellis scope suggest --task <T-NNN> [dir] [--json]
-  trellis profile list [--json]
+
+Maintain:
+  trellis reindex [dir] [--json]
+  trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--board-only] [--json]
+  trellis skill sync [dir] [--force]
+  trellis board stats [dir] [--json]
+  trellis board strip [dir] --column <name> [--dry-run]   (expert: removes a column outright; prefer compact --board-only for routine cleanup)
   trellis doctor [dir] [--json]
-  trellis help [command] [subcommand]
+
+Other:
   trellis --version
   trellis --help
 
 Global flags:
   --json          print the machine envelope; wins over --panel
-  --session <id>  stamp audit and evidence entries with the agent session, so
-                  a ledger can answer "did this session redo the last one"
+  --session <id>  stamp audit/evidence with the agent session; task start binds
+                  its task, so show/heartbeat/finish may omit the task id
 
 Exit codes:
   0 success / checks pass
@@ -383,16 +438,23 @@ const HELP_DETAILS = {
   status: [
     '--panel    render one boxed panel instead of the plain listing',
     '--json     print the machine envelope; wins over --panel',
-    '--dir      project directory (default: cwd)'
+    '--dir      project directory (default: TRELLIS_DIR, then cwd)'
+  ],
+  context: [
+    '--role     filter task candidates by role; an actor form (executor:alice) also scopes leases',
+    '--panel    render one compact panel (default on a terminal)',
+    '--json     print the machine envelope',
+    '--dir      project directory (default: TRELLIS_DIR, then cwd)'
   ]
 };
 
 const HELP = {
-  init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks] [--agents-md] [--task-id-mode seq|hash] (AGENTS.md pointer is created when absent; --agents-md also updates an existing one)'],
+  init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks] [--minimal] [--agents-md] [--task-id-mode seq|hash] (AGENTS.md pointer is created when absent; --agents-md also updates an existing one; --minimal defers optional artifacts, the starter ADR, gate guides and companion skills)'],
   status: ['Where the project is: stage, gates, task counts, attention.', 'trellis status [dir] [--panel] [--json]'],
   check: ['Run the structural checks, optionally for one stage.', 'trellis check [dir] [--stage <stage>] [--json]'],
   next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
   brief: ['The gate brief: read set, write set, prohibitions, next commands.', 'trellis brief [dir] [--role <role>] [--json]'],
+  context: ['One read-only view of stage, gate, candidates, active tasks, records, leases and the next command.', 'trellis context [dir] [--role <role>] [--panel] [--json]'],
   guide: ['Read the method and review guide for a gate or artifact.', 'trellis guide [G0..G7|ARTIFACT] [--json]'],
   report: ['Progress and gaps: gates, tasks, stale gates, questions, leases.', 'trellis report [dir] [--json]'],
   gate: ['Approve or waive a gate.', 'trellis gate <G0..G7> (--approve|--waive) --by <role>:<name> [--task T-NNN] [--note <t>] [--reason <why>] [--until <ISO date> | --permanent] [--check <CODE>]'],
@@ -431,10 +493,11 @@ const HELP = {
   'adr:set-status': ['Set an ADR status explicitly.', 'trellis adr set-status <number|file> <proposed|accepted|rejected|superseded> --by <role>:<name> [dir]'],
   'adr:new': ['Create the next ADR from the template and audit it.', 'trellis adr new --title <decision> [--status proposed|accepted|superseded] --by <role>:<name> [dir] [--json]'],
   task: ['Task board operations.', 'trellis task <' + subcommandsOf('task') + '> ...'],
-  'task:show': ['Show one task, optionally with its context (read set, parent, children, evidence).', 'trellis task show <T-NNN> [dir] [--context] [--json]'],
+  'task:show': ['Show one task, optionally with its context (read set, parent, children, evidence).', 'trellis task show [T-NNN] [dir] [--context] [--json] (the id may be omitted when the session has an active task)'],
   'task:list': ['List the task board.', 'trellis task list [dir] [--status <status>] [--role <role>] [--ready] [--children-of <T-NNN>] [--limit <n>] [--full] [--json]'],
   'task:add': ['Validate and append a task row.', 'trellis task add --title <t> --scope <paths> --acceptance <a> --verification <v> --by <role>:<name> [--change <C-NNN>] [--role <role>] [--milestone <M0>] [--priority high|medium|low] [--depends-on <ids>] [--follow-up-of <T-NNN>] [--parent <T-NNN>] [--source <ref>] [--id <T-NNN>] [--from <json>] [--force]'],
   'task:claim': ['Claim a task (creates the lease) or take over an orphaned claim.', 'trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dry-run]'],
+  'task:start': ['Claim only a task that next names for this role, then return its work package. With --session it binds the task to the session.', 'trellis task start <T-NNN> --by <role>:<name> [--paths <a,b>] [--session <id>]'],
   'task:ask': ['Record a decision needed from a human.', 'trellis task ask <T-NNN> --question <text> --by <role>:<name>'],
   'task:answer': ['Resolve a decision record as a human.', 'trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>'],
   'task:reports': ['List archived task reports.', 'trellis task reports [<T-NNN>] [dir] [--all] [--json]'],
@@ -443,7 +506,7 @@ const HELP = {
   'task:report': ['Report a task state (todo, ready, in_progress); done is set by task finish.', 'trellis task report <T-NNN> --state <todo|ready|in_progress> [--note <text>] [--by <role>:<name>] [--dry-run]'],
   'task:recover': ['Return an in_progress task with no lease to ready or todo.', 'trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]'],
   'task:cancel': ['Cancel work that is no longer needed; canceled tasks do not satisfy dependencies.', 'trellis task cancel <T-NNN> --by human:<name> --reason <text> [--cascade]'],
-  'task:finish': ['Run verification, record evidence and declare disposition.', 'trellis task finish <T-NNN> --run <command> (--disposition clear | --gap <text> | --decision <text>) [--proves <A1,A2>] [--report <text> | --report-file <path>] --by <role>:<name>'],
+  'task:finish': ['Run verification, record evidence and declare disposition.', 'trellis task finish [T-NNN] --run <command> (--clear | --disposition clear | --gap <text> | --decision <text>) [--proves <A1,A2>] [--report <text> | --report-file <path>] --by <role>:<name> (the id may be omitted when the session has an active task)'],
   'task:edit': ['Edit a task field through the board validator (adds an audit record).', 'trellis task edit <T-NNN> [--title <t>] [--acceptance <a>] [--verification <v>] [--depends-on <list>] [--scope <paths>] [--parent <T-NNN>] [--source <ref>] [--priority <p>] [--force] --by <role>:<name>'],
   evidence: ['Evidence log operations.', 'trellis evidence <' + subcommandsOf('evidence') + '> ...'],
   'evidence:add': ['Record evidence for a task.', 'trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> [--proves <text|A1,A2>] [--verification-level asserted|machine|independent] [--command <cmd> --exit-code <n>] [--supersedes <EV,...>] --by <role>:<name>'],
@@ -462,7 +525,7 @@ const HELP = {
   trust: ['Trusted Ed25519 public keys for signed approvals and waivers.', 'trellis trust <' + subcommandsOf('trust') + '> ...'],
   'trust:add': ['Trust an Ed25519 public key for one role (human only).', 'trellis trust add --role <role> --key <public-key.pem> --by human:<name>'],
   'trust:list': ['List trusted public keys.', 'trellis trust list [dir] [--json]'],
-  'lease:heartbeat': ['Refresh a held lease after work (holder only).', 'trellis lease heartbeat <T-NNN> --by <role>:<name>'],
+  'lease:heartbeat': ['Refresh a held lease after work (holder only).', 'trellis lease heartbeat [T-NNN] --by <role>:<name> (the id may be omitted when the session has an active task)'],
   guard: ['Check a set of paths against the task scope and held leases.', 'trellis guard commit --task <T-NNN> (--staged | --paths <a,b>) [--observe]'],
   reindex: ['Rebuild state.json from the artifacts.', 'trellis reindex [dir] [--json]'],
   compact: ['Fold the evidence log, rotate audit.jsonl, and optionally compact closed board rows. --board-only limits compaction to the task board.', 'trellis compact [dir] [--dry-run] [--archive-retracted <days>] [--logs-keep <days>] [--board] [--board-only] [--json]'],
@@ -476,7 +539,8 @@ const HELP = {
   profile: ['Profiles.', 'trellis profile list [--json]'],
   'profile:list': ['List the available profiles.', 'trellis profile list [--json]'],
   doctor: ['Check the environment and the project ledgers.', 'trellis doctor [dir] [--json]'],
-  help: ['Per-command help.', 'trellis help <command> [subcommand]']
+  help: ['Per-command help.', 'trellis help <command> [subcommand]'],
+  completion: ['Print a shell completion script generated from the command table.', 'trellis completion <bash|zsh|fish> [--json]']
 };
 
 function helpFor(subject = null, sub = null) {
@@ -495,10 +559,106 @@ function helpFor(subject = null, sub = null) {
   return `${entry[0]}\n\nUsage:\n  ${entry[1]}${options}${extra}`;
 }
 
+const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'];
+
+// Completion is generated from the same HELP/SUBCOMMANDS tables the CLI
+// dispatches from, so a new command cannot silently be missing from the script.
+function completionSubcommands() {
+  return {
+    ...SUBCOMMANDS,
+    a2a: ['serve'],
+    guard: ['commit'],
+    scope: ['suggest'],
+    profile: ['list']
+  };
+}
+
+function shellQuote(value, shell) {
+  const text = String(value);
+  return shell === 'fish'
+    ? text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")
+    : text.replaceAll("'", "'\\''");
+}
+
+function completionScript(shell) {
+  const commands = Object.keys(HELP).filter((key) => !key.includes(':'));
+  const withSubs = Object.entries(completionSubcommands()).filter(([, list]) => list.length > 0);
+  const summary = (name) => HELP[name]?.[0] ?? '';
+
+  if (shell === 'bash') {
+    return [
+      '# bash completion for trellis',
+      '# install: source <(trellis completion bash)',
+      '_trellis() {',
+      '  local cur="${COMP_WORDS[COMP_CWORD]}"',
+      '  if [ "$COMP_CWORD" -eq 1 ]; then',
+      `    COMPREPLY=( $(compgen -W "${commands.join(' ')}" -- "$cur") )`,
+      '    return 0',
+      '  fi',
+      '  if [[ "$cur" == -* ]]; then',
+      '    COMPREPLY=( $(compgen -W "--json --dir --help --session --by --role" -- "$cur") )',
+      '    return 0',
+      '  fi',
+      '  case "${COMP_WORDS[1]}" in',
+      ...withSubs.map(([name, list]) => `    ${name}) COMPREPLY=( $(compgen -W "${list.join(' ')}" -- "$cur") ) ;;`),
+      '  esac',
+      '}',
+      'complete -F _trellis trellis',
+      ''
+    ].join('\n');
+  }
+
+  if (shell === 'zsh') {
+    return [
+      '#compdef trellis',
+      '# zsh completion for trellis',
+      '# install: source <(trellis completion zsh)   (requires compinit)',
+      '_trellis() {',
+      '  local -a commands',
+      '  commands=(',
+      ...commands.map((name) => `    '${name}:${shellQuote(summary(name), 'zsh')}'`),
+      '  )',
+      '  if (( CURRENT == 2 )); then',
+      "    _describe -t commands 'trellis command' commands",
+      '    return',
+      '  fi',
+      '  case $words[2] in',
+      ...withSubs.map(([name, list]) => `    ${name}) _values 'subcommand' ${list.join(' ')} ;;`),
+      '  esac',
+      '}',
+      'compdef _trellis trellis',
+      ''
+    ].join('\n');
+  }
+
+  return [
+    '# fish completion for trellis',
+    '# install: trellis completion fish | source',
+    'complete -c trellis -f',
+    ...commands.map((name) =>
+      `complete -c trellis -n __fish_use_subcommand -a ${name} -d '${shellQuote(summary(name), 'fish')}'`
+    ),
+    ...withSubs.map(([name, list]) =>
+      `complete -c trellis -n '__fish_seen_subcommand_from ${name}' -a '${list.join(' ')}'`
+    ),
+    "complete -c trellis -l json -d 'JSON envelope'",
+    "complete -c trellis -l dir -r -d 'Project directory'",
+    "complete -c trellis -l session -r -d 'Agent session id'",
+    "complete -c trellis -l by -r -d 'Actor as role:name'",
+    "complete -c trellis -l role -r -d 'Role'",
+    "complete -c trellis -l help -d 'Help'",
+    ''
+  ].join('\n');
+}
+
 function printInit(data) {
   console.log(`initialised ${data.name} (${data.profile}) in ${data.dir}`);
   console.log(`  management: ${data.managementDir}`);
   console.log(`  created ${data.created.length} files`);
+  if (data.minimal) {
+    console.log(`  deferred ${data.deferred.length} files (optional artifacts, starter ADR, gate guides, companion skills)`);
+    console.log(`  active gates: ${data.gates.join(', ')}`);
+  }
   console.log('  next:');
   for (const line of data.next) console.log(`    ${line}`);
 }
@@ -546,6 +706,87 @@ function printBrief(data) {
   if (data.commands.approve) console.log(`  ${data.commands.approve}`);
   if (data.commands.request) console.log(`  ${data.commands.request}`);
   if (data.commands.blocked) console.log(`  ${data.commands.blocked}`);
+}
+
+function printContext(data) {
+  console.log(`Project: ${data.project.name} (${data.project.profile})`);
+  console.log(`Stage:   ${data.stage}`);
+  if (data.role) console.log(`Role:    ${data.role}`);
+  if (data.gate) {
+    const approvers = data.gate.approvers?.length ? ` (approvers: ${data.gate.approvers.join(', ')})` : '';
+    const needsUser = data.gate.needsUser ? ' — needs a user decision' : '';
+    console.log(`Gate:    ${data.gate.id} ${data.gate.title} [${data.gate.status}]${approvers}${needsUser}`);
+  }
+  if (data.guide) console.log(`Guide:   ${data.guide.available ? data.guide.path : data.guide.command} (${data.guide.title})`);
+
+  console.log(
+    `Tasks:   ${data.tasks.totalReady} ready | ${data.tasks.active.length}/${data.tasks.activeTotal} active | ${data.tasks.excluded.length} lease conflict(s)`
+  );
+  const activeIds = new Set(data.tasks.active.map((task) => task.id));
+  for (const task of data.tasks.candidates.slice(0, 5)) {
+    console.log(`  next     ${task.id} ${task.title} (${task.role})`);
+    if (activeIds.has(task.id)) continue;
+    for (const record of task.records?.open ?? []) console.log(`             open ${record.id} [${record.kind}] ${record.text}`);
+  }
+  for (const task of data.tasks.active.slice(0, 5)) {
+    console.log(`  active   ${task.id} ${task.title}${task.lease ? ` — ${task.lease.actor}` : ' — no lease'}`);
+    for (const record of task.records) console.log(`             open ${record.id} [${record.kind}] ${record.text}`);
+  }
+  for (const item of data.tasks.excluded) console.log(`  blocked  ${item.id} by lease ${item.heldBy.join(', ')}`);
+
+  if (data.records.openTotal > 0) {
+    console.log(
+      `Records: ${data.records.openTotal} open (${data.records.decisionsNeedingHuman.length} decision(s) need a human)`
+    );
+    for (const record of data.records.open.slice(0, 5)) console.log(`  ${record.id} [${record.kind}] ${record.text}`);
+  }
+  console.log(`Leases:  ${data.leases.heldTotal} held | ${data.leases.mine.length} mine`);
+
+  const { pass, warn, fail, unavailable } = data.checks.summary;
+  console.log(`Checks:  ${pass} pass, ${warn} warn, ${fail} fail, ${unavailable} unavailable`);
+  for (const check of data.checks.blocking.slice(0, 5)) {
+    console.log(`  ${check.severity.toUpperCase()} ${check.code}: ${check.message}`);
+  }
+
+  console.log('Next:');
+  console.log(`  ${data.next.command}`);
+  if (data.next.reason) console.log(`  (${data.next.reason})`);
+  console.log('Read:');
+  for (const item of data.read) console.log(`  ${item}`);
+  if (data.mustNot.length > 0) {
+    console.log('Do not:');
+    for (const item of data.mustNot) console.log(`  - ${item}`);
+  }
+}
+
+function printClaim(data) {
+  const taskId = data.task.id;
+  if (data.dryRun) {
+    console.log(`would claim ${taskId} for ${data.lease.domains.join(', ')}`);
+    return;
+  }
+  if (data.takenOver) {
+    console.log(
+      `claimed ${taskId} by taking over a claim with no lease; lease ${data.lease.id} on ${data.lease.domains.join(', ')}`
+    );
+    console.log('  (audit: task.taken_over -- the previous claim was never released)');
+  } else {
+    console.log(`claimed ${taskId}; lease ${data.lease.id} on ${data.lease.domains.join(', ')}`);
+  }
+  if (data.work) {
+    console.log(`  acceptance: ${data.work.acceptance}`);
+    console.log(`  verification: ${data.work.verification}`);
+    for (const record of data.work.records?.open ?? []) {
+      console.log(`  open ${record.id} [${record.kind}] ${record.text}`);
+    }
+    for (const record of data.work.records?.conclusions ?? []) {
+      console.log(`  settled ${record.id}: ${record.resolution ?? record.text}`);
+    }
+    if (data.work.reports?.count) {
+      console.log(`  reports: ${data.work.reports.count} archived (latest ${data.work.reports.latest.id})`);
+    }
+    console.log(`  finish: ${data.work.finish}`);
+  }
 }
 
 function printReport(data) {
@@ -776,6 +1017,16 @@ async function dispatch(args) {
     return { data: { usage: usage() }, exitCode: 0, print: () => console.log(usage()) };
   }
 
+  if (command === 'completion') {
+    const shell = args.positionals[0];
+    if (!shell) throw new UsageError(`completion needs a shell (${COMPLETION_SHELLS.join(', ')})`);
+    if (!COMPLETION_SHELLS.includes(shell)) {
+      throw new UsageError(`unknown shell '${shell}' (choose: ${COMPLETION_SHELLS.join(', ')})`);
+    }
+    const script = completionScript(shell);
+    return { data: { shell, script }, exitCode: 0, print: () => process.stdout.write(script) };
+  }
+
   if (command === 'skill') {
     if (subcommand === 'sync') {
       const data = await syncSkill(dirOf(args), { force: Boolean(options.force), agentsMd: options['agents-md'] ? true : 'auto' });
@@ -789,10 +1040,11 @@ async function dispatch(args) {
   }
 
   if (command === 'init') {
-    const dir = path.resolve(args.positionals[0] || options.dir || process.cwd());
+    const dir = path.resolve(args.positionals[0] || options.dir || defaultDir());
     const data = await initProject({
       dir, name: options.name, profile: options.profile || 'generic',
       emptyTasks: Boolean(options['empty-tasks']),
+      minimal: Boolean(options.minimal),
       agentsMd: options['agents-md'] ? true : 'auto',
       taskIdMode: options['task-id-mode'] || 'seq'
     });
@@ -859,8 +1111,9 @@ async function dispatch(args) {
     if (!Number.isInteger(limit) || limit < 1) throw new UsageError('--limit must be a positive integer');
     // `dirOf` takes positionals[0] as the root, but search uses every
     // positional as the query — so `trellis search tenant` used to scan a
-    // directory named "tenant". Search takes its root from --dir or cwd only.
-    const root = options.dir ? path.resolve(options.dir) : process.cwd();
+    // directory named "tenant". Search takes its root from --dir, TRELLIS_DIR
+    // or cwd only.
+    const root = options.dir ? path.resolve(options.dir) : defaultDir();
     const data = await searchProject(root, query, { limit });
     return { data, exitCode: 0, print: () => {
       if (data.length === 0) {
@@ -894,6 +1147,22 @@ async function dispatch(args) {
     return { data, exitCode: 0, print: () => printBrief(data) };
   }
 
+  if (command === 'context') {
+    // One read-only answer to "where am I and what may I do next", built from
+    // the same state `status`, `next`, `brief` and `task show` read.
+    const data = await projectContext(dirOf(args), { role: options.role || null });
+    const usePanel = preferPanel({
+      panel: Boolean(options.panel),
+      json: Boolean(args.options.json),
+      isTTY: Boolean(process.stdout.isTTY)
+    });
+    return {
+      data,
+      exitCode: 0,
+      print: () => (usePanel ? console.log(renderContextPanel(data)) : printContext(data))
+    };
+  }
+
   if (command === 'report') {
     const data = await projectReport(dirOf(args));
     return { data, exitCode: 0, print: () => printReport(data) };
@@ -902,7 +1171,7 @@ async function dispatch(args) {
   if (command === 'gate') {
     const gateId = args.positionals[0];
     if (!gateId) throw new UsageError('gate needs a gate id (G0..G7)');
-    const dir = path.resolve(options.dir || args.positionals[1] || process.cwd());
+    const dir = path.resolve(options.dir || args.positionals[1] || defaultDir());
     if (!options.approve && !options.waive) throw new UsageError('gate needs --approve or --waive');
     if (!options.by) throw new UsageError('gate needs --by <role>:<name>');
     if (options.permanent && !options.waive) throw new UsageError('--permanent is only valid with --waive');
@@ -1234,7 +1503,7 @@ async function dispatch(args) {
   }
 
   if (command === 'task') {
-    const dir = path.resolve(options.dir || (subcommand === 'list' ? args.positionals[0] : args.positionals[1]) || process.cwd());
+    const dir = path.resolve(options.dir || (subcommand === 'list' ? args.positionals[0] : args.positionals[1]) || defaultDir());
     if (subcommand === 'add') {
       if (options.from) {
         if (!options.by) throw new UsageError('task add --from needs --by <role>:<name>');
@@ -1273,8 +1542,7 @@ async function dispatch(args) {
       return { data, exitCode: 0, print: () => console.log(`added ${data.task.id}: ${data.task.title}`) };
     }
     if (subcommand === 'show') {
-      const taskId = args.positionals[0];
-      if (!taskId) throw new UsageError('task show needs a task id');
+      const taskId = await activeTaskIdFor(dirOf(args, 1), options, args, 'task show');
       const data = await taskShow(dirOf(args, 1), taskId, { context: Boolean(options.context) });
       return { data, exitCode: 0, print: () => printTaskShow(data) };
     }
@@ -1346,36 +1614,19 @@ async function dispatch(args) {
       if (!taskId) throw new UsageError('task claim needs a task id');
       if (!options.by) throw new UsageError('task claim needs --by <role>:<name>');
       const data = await claimTask(dir, taskId, { by: options.by, paths: options.paths, dryRun: Boolean(options['dry-run']) });
+      return { data, exitCode: 0, print: () => printClaim(data) };
+    }
+    if (subcommand === 'start') {
+      const taskId = args.positionals[0];
+      if (!taskId) throw new UsageError('task start needs a task id');
+      if (!options.by) throw new UsageError('task start needs --by <role>:<name>');
+      const data = await startTask(dir, taskId, { by: options.by, paths: options.paths });
       return {
         data,
         exitCode: 0,
         print: () => {
-          if (data.dryRun) {
-            console.log(`would claim ${taskId} for ${data.lease.domains.join(', ')}`);
-            return;
-          }
-          if (data.takenOver) {
-            console.log(
-              `claimed ${taskId} by taking over a claim with no lease; lease ${data.lease.id} on ${data.lease.domains.join(', ')}`
-            );
-            console.log('  (audit: task.taken_over -- the previous claim was never released)');
-          } else {
-            console.log(`claimed ${taskId}; lease ${data.lease.id} on ${data.lease.domains.join(', ')}`);
-          }
-          if (data.work) {
-            console.log(`  acceptance: ${data.work.acceptance}`);
-            console.log(`  verification: ${data.work.verification}`);
-            for (const record of data.work.records?.open ?? []) {
-              console.log(`  open ${record.id} [${record.kind}] ${record.text}`);
-            }
-            for (const record of data.work.records?.conclusions ?? []) {
-              console.log(`  settled ${record.id}: ${record.resolution ?? record.text}`);
-            }
-            if (data.work.reports?.count) {
-              console.log(`  reports: ${data.work.reports.count} archived (latest ${data.work.reports.latest.id})`);
-            }
-            console.log(`  finish: ${data.work.finish}`);
-          }
+          printClaim(data);
+          if (data.start?.session) console.log(`  active: ${data.task.id} for session ${data.start.session}`);
         }
       };
     }
@@ -1402,8 +1653,13 @@ async function dispatch(args) {
     if (subcommand === 'finish') {
       if (!options.run) throw new UsageError('task finish needs --run "<command>"');
       if (!options.by) throw new UsageError('task finish needs --by <role>:<name>');
-      const taskId = args.positionals[0];
-      if (!taskId) throw new UsageError('task finish needs a task id');
+      const taskId = await activeTaskIdFor(dir, options, args, 'task finish');
+      if (options.clear && (options.gap || options.decision)) {
+        throw new UsageError('--clear cannot be combined with --gap or --decision; pick one disposition');
+      }
+      if (options.clear && options.disposition && options.disposition !== 'clear') {
+        throw new UsageError('--clear is an alias for --disposition clear');
+      }
       // These three were dropped here for several releases: the library
       // required a disposition while the CLI never passed one, so every
       // `task finish` from the command line failed. Library-level tests could
@@ -1412,7 +1668,7 @@ async function dispatch(args) {
       const data = await finishTask(dir, taskId, {
         run: options.run,
         by: options.by,
-        disposition: options.disposition || null,
+        disposition: options.clear ? 'clear' : options.disposition || null,
         gap: options.gap || null,
         decision: options.decision || null,
         report: options.report || null,
@@ -1597,9 +1853,8 @@ async function dispatch(args) {
       };
     }
     if (subcommand === 'heartbeat') {
-      const taskId = args.positionals[0];
-      if (!taskId) throw new UsageError('lease heartbeat needs a task id');
       if (!options.by) throw new UsageError('lease heartbeat needs --by <role>:<name>');
+      const taskId = await activeTaskIdFor(dir, options, args, 'lease heartbeat');
       const lease = await heartbeatLease(dir, taskId, { by: options.by });
       return { data: lease, exitCode: 0, print: () => console.log(`heartbeat ${taskId} at ${lease.heartbeatAt}`) };
     }
@@ -1924,6 +2179,7 @@ async function dispatch(args) {
 }
 
 export async function main(argv) {
+  defaultsUsed = {};
   let args;
   try {
     args = parseArgv(argv);
@@ -1940,9 +2196,16 @@ export async function main(argv) {
   if (typeof args.options.session === 'string' && args.options.session.trim() !== '') {
     process.env.TRELLIS_SESSION = args.options.session.trim();
   }
+  if (args.options.by === undefined && process.env.TRELLIS_ACTOR && process.env.TRELLIS_ACTOR.trim() !== '') {
+    args.options.by = process.env.TRELLIS_ACTOR.trim();
+    defaultsUsed.actor = 'TRELLIS_ACTOR';
+  }
 
   try {
     const result = await dispatch(args);
+    if (Object.keys(defaultsUsed).length > 0) {
+      result.meta = { ...(result.meta ?? {}), defaults: { ...defaultsUsed } };
+    }
     if (!args.options.json && result.meta?.expert) console.error(`note: ${result.meta.expert}`);
     if (args.options.json) {
       const envelope = { ok: result.exitCode === 0, command: args.command, data: result.data };

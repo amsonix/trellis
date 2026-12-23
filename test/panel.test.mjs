@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { displayWidth, padDisplay, renderStatusPanel, stripMarkdown } from '../src/core/text.mjs';
+import {
+  displayWidth,
+  padDisplay,
+  preferPanel,
+  renderContextPanel,
+  renderStatusPanel,
+  stripMarkdown
+} from '../src/core/text.mjs';
 import { cleanup, makeProject } from './helpers.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -55,6 +62,61 @@ test('status --panel renders and --json wins over it', async () => {
     const help = await execFileAsync(process.execPath, [bin, 'help', 'status'], { cwd: dir });
     assert.match(help.stdout, /--panel/);
     assert.match(help.stdout, /Options:/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('preferPanel: --json always wins, --panel and a TTY opt in', () => {
+  assert.equal(preferPanel(), false);
+  assert.equal(preferPanel({ isTTY: true }), true);
+  assert.equal(preferPanel({ panel: true }), true);
+  assert.equal(preferPanel({ panel: true, json: true }), false);
+  assert.equal(preferPanel({ isTTY: true, json: true }), false);
+});
+
+test('the context panel keeps every line the same display width', () => {
+  const data = {
+    project: { name: '中文项目', profile: 'generic' },
+    stage: 'executing',
+    role: 'executor:alice',
+    gate: { id: 'G4', title: 'Ready', status: 'passed', needsUser: true },
+    tasks: {
+      candidates: [{ id: 'T-001', title: '**Bold** task', role: 'executor' }],
+      excluded: [{ id: 'T-002', code: 'LEASE_CONFLICT', heldBy: ['T-001'] }],
+      active: [{ id: 'T-001', title: 'Active', lease: { actor: 'executor:alice' }, records: [] }],
+      totalReady: 1
+    },
+    records: { openTotal: 1, decisionsNeedingHuman: [{ id: 'R-001', text: '`which way?`' }] },
+    leases: { mine: [{ taskId: 'T-001' }], heldTotal: 1 },
+    checks: {
+      summary: { pass: 1, warn: 0, fail: 0, unavailable: 0 },
+      blocking: [{ code: 'X_CODE', severity: 'fail', message: '**bad** `check`' }]
+    },
+    next: { command: 'trellis task show T-001 --context', reason: 'open decision' }
+  };
+  const panel = renderContextPanel(data);
+  const widths = new Set(panel.split('\n').map((line) => displayWidth(line)));
+  assert.equal(widths.size, 1, `ragged panel: ${[...widths].join(',')}`);
+  assert.ok(!panel.includes('**'));
+  assert.ok(!panel.includes('`'));
+  assert.match(panel, /NEEDS USER/);
+  assert.match(panel, /trellis task show T-001 --context/);
+});
+
+test('context --panel renders and --json wins over it', async () => {
+  const dir = await makeProject('generic');
+  try {
+    const panel = await execFileAsync(process.execPath, [bin, 'context', '--panel'], { cwd: dir });
+    assert.match(panel.stdout, /┌/);
+    assert.match(panel.stdout, /next:/);
+
+    const json = await execFileAsync(process.execPath, [bin, 'context', '--panel', '--json'], { cwd: dir });
+    assert.equal(JSON.parse(json.stdout).ok, true);
+    assert.ok(!json.stdout.includes('┌'));
+
+    const help = await execFileAsync(process.execPath, [bin, 'help', 'context'], { cwd: dir });
+    assert.match(help.stdout, /--panel/);
   } finally {
     await cleanup(dir);
   }

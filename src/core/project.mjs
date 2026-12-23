@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROTOCOL_VERSION, TASK_TRANSITIONS, LEGACY_TASK_STATUSES, GATE_DEFS, ROLES, PROJECT_GATES, META_DIR, TASK_PRIORITIES, AUDIT_FILE } from './constants.mjs';
-import { clampText } from './page.mjs';
+import { clampText, recordCard } from './page.mjs';
 import { makeCheck, summarize, hasBlocking, exitCodeFor } from './checks.mjs';
 import { getProfile, listProfiles } from './profiles.mjs';
 import { checkAllArtifacts, readArtifact, ARTIFACTS } from './artifacts.mjs';
@@ -42,6 +42,7 @@ import { currentAgent } from './identity.mjs';
 import { guideForStage, listGuides, readGuide } from './guides.mjs';
 import { assertCanonicalBoard } from './canonical.mjs';
 import { listAdrFiles } from './adr.mjs';
+import { readSessions, liveSession, setActiveTask, clearActiveTask } from './sessions.mjs';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const TEMPLATE_DIR = path.join(PACKAGE_ROOT, 'templates');
@@ -255,7 +256,7 @@ export async function syncSkill(root, { force = false, agentsMd = 'auto' } = {})
   return { path: SKILL_REL, changed: existed, created: !existed, agents };
 }
 
-export async function initProject({ dir, name = null, profile: profileId = 'generic', emptyTasks = false, agentsMd = 'auto', taskIdMode = 'seq' }) {
+export async function initProject({ dir, name = null, profile: profileId = 'generic', emptyTasks = false, agentsMd = 'auto', taskIdMode = 'seq', minimal = false }) {
   const root = path.resolve(dir);
   await assertCanonicalBoard(root);
   const profile = getProfile(profileId);
@@ -280,7 +281,14 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
 
   const created = [];
   const today = nowIso().slice(0, 10);
-  for (const [template, destination] of Object.entries(TEMPLATE_MAP)) {
+  // Minimal keeps the protocol intact: every artifact the profile requires is
+  // still written. Only what the profile does not require at this point is
+  // deferred (optional artifacts, the starter ADR, gate guides, companions).
+  const requiredDestinations = new Set(profile.requiredArtifacts.map((id) => ARTIFACTS[id].path));
+  const templates = Object.entries(TEMPLATE_MAP).filter(([, destination]) =>
+    !minimal || destination === 'README.md' || requiredDestinations.has(destination)
+  );
+  for (const [template, destination] of templates) {
     const source = path.join(TEMPLATE_DIR, template);
     const target = path.join(meta, destination);
     const text = await readText(source);
@@ -319,7 +327,10 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
     if (error.code !== 'ENOENT') throw error;
   }
   if (skill !== null) {
-    const files = await readSkillFiles();
+    // Minimal installs the entry skill only; `skill sync --force` adds the
+    // guides and companion skills later, and doctor's SKILL_FILE_UNTRACKED
+    // warning is the prompt to do it.
+    const files = minimal ? [] : await readSkillFiles();
     await ensureDir(path.dirname(skillTarget));
     try {
       await writeTextExclusive(skillTarget, skill);
@@ -349,18 +360,33 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
   }
   if (state.skill) await saveState(root, state);
 
+  const deferred = [];
+  if (minimal) {
+    for (const [, destination] of Object.entries(TEMPLATE_MAP)) {
+      if (!templates.some(([, included]) => included === destination)) deferred.push(`${META_DIR}/${destination}`);
+    }
+    if (skill !== null) for (const file of await readSkillFiles()) deferred.push(file.path);
+  }
+
   return {
     dir: root,
     managementDir: meta,
     name: projectName,
     profile: profile.id,
     created,
+    minimal,
+    deferred,
+    gates: profile.gates,
     agents,
     next: [
       `cd ${root}`,
       `read ${META_DIR}/PROJECT.md and fill the scope, non-goals and acceptance`,
       `run: trellis check --dir ${root}`,
-      'run: trellis gate G0 --approve --by human:<you>'
+      'run: trellis gate G0 --approve --by human:<you>',
+      ...(minimal ? [
+        'deferred artifacts: trellis doc scaffold <ID> --by <role>:<name> (and trellis adr new ... for the first ADR)',
+        'deferred guides and companion skills: trellis skill sync --force'
+      ] : [])
     ]
   };
 }
@@ -676,7 +702,7 @@ function stopReason(result) {
   return null;
 }
 
-async function nextFrom(root, state, tasks, checks, role = null, { limit = null, batch = null, strategy = 'priority', context = false, changes = null } = {}) {
+async function nextFrom(root, state, tasks, checks, role = null, { limit = null, batch = null, strategy = 'priority', context = false, changes = null, brief = null } = {}) {
   const result = await computeNext(root, state, tasks, checks, role, changes, limit);
   if (result.kind === 'tasks' && result.source === 'ready' && Number.isInteger(batch) && batch > 0) {
     const skip = new Set((result.excluded ?? []).map((item) => item.id));
@@ -690,10 +716,12 @@ async function nextFrom(root, state, tasks, checks, role = null, { limit = null,
     result.tasks = result.tasks.slice(0, limit);
   }
   if (context && Array.isArray(result.tasks)) {
-    const brief = await agentBrief(root, { role });
-    const read = [...new Set([`${META_DIR}/docs/TASKS.md`, ...brief.read])];
-    result.stage = brief.stage;
-    result.gate = brief.gate;
+    // A caller that already loaded the project (context) passes its brief, so
+    // this block does not parse the board and run the checks again.
+    const current = brief ?? await agentBrief(root, { role });
+    const read = [...new Set([`${META_DIR}/docs/TASKS.md`, ...current.read])];
+    result.stage = current.stage;
+    result.gate = current.gate;
     result.read = read;
     result.tasks = result.tasks.map((summary) => {
       const full = tasks.find((item) => item.id === summary.id);
@@ -990,6 +1018,168 @@ export async function nextAction(root, role = null, { limit = null, batch = null
   return nextFrom(root, state, tasks, checksResult.checks, role, { limit, batch, strategy, context });
 }
 
+// Context is a projection, not a second source of truth: every field below is
+// built from the state, board, evidence and leases the other read commands use.
+// It exists so an agent can answer "where am I, what may I do, what is waiting
+// on a human" in one call instead of stitching status/next/brief/task show.
+const CONTEXT_TASK_CAP = 10;
+const CONTEXT_RECORD_CAP = 20;
+const CONTEXT_CHECK_CAP = 20;
+
+function leaseCard(lease) {
+  return {
+    id: lease.id,
+    taskId: lease.taskId,
+    actor: lease.actor,
+    domains: lease.domains,
+    createdAt: lease.createdAt,
+    heartbeatAt: lease.heartbeatAt ?? null,
+    lastSeen: leaseLastSeen(lease)
+  };
+}
+
+export async function projectContext(root, { role = null } = {}) {
+  const requestedRole = role === null || role === undefined || String(role).trim() === ''
+    ? null
+    : String(role).trim();
+  const roleName = requestedRole ? requestedRole.split(':')[0] : null;
+  // An actor (`executor:alice`) keeps its name half for lease ownership; the
+  // selection filter only ever uses the role half, exactly like `next --role`.
+  const actor = requestedRole && requestedRole.includes(':') ? requestedRole : null;
+
+  const state = await loadState(root);
+  const parsed = await parseTasks(root);
+  const tasks = parsed.tasks ?? [];
+  const checksResult = await runChecks(root);
+  const brief = await briefFrom(root, state, tasks, checksResult, { role: roleName });
+  const next = await nextFrom(root, state, tasks, checksResult.checks, roleName, { context: true, brief });
+  const leases = await leaseStatus(root);
+  const openRecords = await listRecords(root, { status: 'open' });
+  const ready = readyTasks(tasks, roleName);
+
+  // `next` hides lease-blocked tasks behind its active-task branch, so context
+  // recomputes the conflict from the same leases rather than losing it.
+  const excluded = [];
+  for (const task of ready) {
+    const held = leases.filter((lease) =>
+      lease.taskId !== task.id &&
+      task.scope.some((domain) => lease.domains.some((other) => overlaps(domain, other)))
+    );
+    if (held.length > 0) {
+      excluded.push({ id: task.id, code: 'LEASE_CONFLICT', heldBy: held.map((lease) => lease.taskId) });
+    }
+  }
+
+  const inProgress = tasks.filter((task) => task.status === 'in_progress');
+  const active = [];
+  for (const task of inProgress.slice(0, CONTEXT_TASK_CAP)) {
+    const lease = leases.find((item) => item.taskId === task.id) ?? null;
+    const evidence = (await listEvidence(root, task.id)).filter((item) => !item.retracted);
+    active.push({
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      role: task.role,
+      scope: task.scope,
+      acceptance: clampText(task.acceptance, 240),
+      verification: task.verification,
+      lease: lease ? leaseCard(lease) : null,
+      records: openRecords.filter((record) => record.fromTask === task.id).map(recordCard),
+      evidence: {
+        active: evidence.length,
+        passing: evidence.filter((item) => item.verdict === 'pass').map((item) => item.id),
+        failing: evidence.filter((item) => item.verdict === 'fail').map((item) => item.id)
+      },
+      claimCommand: lease ? null : `trellis task claim ${task.id} --by ${task.role}:<name>`,
+      heartbeatCommand: lease ? `trellis lease heartbeat ${task.id} --by ${lease.actor}` : null,
+      finishCommand: `trellis task finish ${task.id} --run "${task.verification}" --clear --by ${task.role}:<name>`
+    });
+  }
+
+  const mine = actor
+    ? leases.filter((lease) => lease.actor === actor)
+    : roleName
+      ? leases.filter((lease) => String(lease.actor).startsWith(`${roleName}:`))
+      : [];
+
+  const gate = next.kind === 'gate' && next.gate
+    ? {
+        ...next.gate,
+        status: state.gates?.[next.gate.id]?.status ?? 'pending',
+        approvers: GATE_DEFS[next.gate.id]?.approvers ?? [],
+        needsUser: true,
+        command: next.command ?? null
+      }
+    : brief.gate
+      ? { ...brief.gate, needsUser: next.needsUser, command: null }
+      : null;
+
+  // A candidate can already be in progress: `next` returns active work when
+  // nothing new is ready. Telling the agent to claim it again would be wrong.
+  const activeById = new Map(active.map((task) => [task.id, task]));
+  let nextCommand = 'trellis status';
+  if (next.kind === 'gate') {
+    nextCommand = next.command;
+  } else if (next.kind === 'tasks' && next.tasks?.length) {
+    const candidate = next.tasks[0];
+    const activeTask = activeById.get(candidate.id);
+    if (!activeTask) nextCommand = `trellis task claim ${candidate.id} --by ${candidate.role}:<name>`;
+    else if (activeTask.records.length > 0) nextCommand = `trellis task show ${candidate.id} --context`;
+    else nextCommand = activeTask.finishCommand;
+  }
+
+  const blocking = checksResult.checks.filter((check) => hasBlocking([check]));
+  return {
+    project: { name: state.project.name, profile: state.project.profile },
+    stage: brief.stage,
+    role: requestedRole,
+    gate,
+    guide: brief.guide,
+    read: brief.read,
+    write: brief.write,
+    mustNot: brief.mustNot,
+    tasks: {
+      candidates: next.tasks ?? [],
+      excluded,
+      active,
+      activeTotal: inProgress.length,
+      totalReady: ready.length,
+      truncated: Boolean(next.truncated)
+    },
+    records: {
+      open: openRecords.slice(0, CONTEXT_RECORD_CAP).map(recordCard),
+      openTotal: openRecords.length,
+      decisionsNeedingHuman: openRecords
+        .filter((record) => record.kind === 'decision')
+        .slice(0, CONTEXT_RECORD_CAP)
+        .map(recordCard)
+    },
+    leases: {
+      mine: mine.map(leaseCard),
+      held: leases.slice(0, CONTEXT_RECORD_CAP).map(leaseCard),
+      heldTotal: leases.length
+    },
+    checks: {
+      summary: checksResult.summary,
+      blocking: blocking.slice(0, CONTEXT_CHECK_CAP).map((check) => ({
+        code: check.code,
+        severity: check.severity,
+        message: check.message,
+        artifact: check.artifact ?? null,
+        task: check.task ?? null
+      })),
+      blockingTotal: blocking.length
+    },
+    next: {
+      kind: next.kind,
+      needsUser: next.needsUser,
+      reason: next.reason,
+      command: nextCommand
+    },
+    commands: brief.commands
+  };
+}
+
 const STRATEGIES = ['priority', 'unblock', 'oldest'];
 
 // Every read command answers within a budget: a caller that needs more asks.
@@ -1259,10 +1449,9 @@ const ROLE_MUST_NOT = {
   operator: ['write product code', 'approve a gate for work you produced']
 };
 
-export async function agentBrief(root, { role = null } = {}) {
-  const state = await loadState(root);
-  const parsed = await parseTasks(root);
-  const tasks = parsed.tasks ?? [];
+// The brief is pure over already-loaded project data, so `context` can build
+// one without re-reading the board and the checks a second time.
+async function briefFrom(root, state, tasks, checksResult, { role = null } = {}) {
   const stage = computeStage(state, tasks);
   const gateId = firstUnsatisfiedProjectGate(state);
   const gate = gateId ? GATE_DEFS[gateId] : null;
@@ -1271,7 +1460,6 @@ export async function agentBrief(root, { role = null } = {}) {
     throw new UsageError(`unknown role '${chosenRole}' (choose: ${ROLES.join(', ')})`);
   }
 
-  const checksResult = await runChecks(root);
   const artifactPath = (id) => `${META_DIR}/${ARTIFACTS[id].path}`;
   const guideBase = guideForStage(stage);
   const guide = guideBase ? { ...guideBase, available: await exists(path.join(root, guideBase.path)) } : null;
@@ -1332,6 +1520,13 @@ export async function agentBrief(root, { role = null } = {}) {
       blocked: focus ? `trellis task report ${focus.id} --state blocked --note "<one question>"` : null
     }
   };
+}
+
+export async function agentBrief(root, { role = null } = {}) {
+  const state = await loadState(root);
+  const parsed = await parseTasks(root);
+  const checksResult = await runChecks(root);
+  return briefFrom(root, state, parsed.tasks ?? [], checksResult, { role });
 }
 
 export async function reapLeases(root, { by, olderThanHours = 24, reason = null, observe = false } = {}) {
@@ -1509,6 +1704,97 @@ export async function claimTask(root, taskId, { by, paths, dryRun = false } = {}
     finish: `trellis task finish ${taskId} --run "<verification>" --disposition clear --report "<what you did>" --by ${actor.raw}`
   };
   return { task: { ...task, status: 'in_progress' }, lease, takenOver, work };
+}
+
+// A session pointer counts only while it still describes the same live work:
+// the task is in progress, a lease is held by the actor that started it, and
+// the command's actor (when given) is that actor too. Anything else is ignored,
+// so a finished, canceled, recovered, released or taken-over task cannot be
+// reached through the shortcut.
+async function activeTaskFrom(root, { tasks = null, leases = null, session = null, actor = null } = {}) {
+  const ledger = await readSessions(root);
+  const entry = liveSession(ledger, { session, root });
+  if (!entry) return null;
+  const board = tasks ?? (await parseTasks(root)).tasks ?? [];
+  const task = taskById(board, entry.taskId);
+  if (!task || task.status !== 'in_progress') return null;
+  const held = leases ?? await leaseStatus(root);
+  const lease = held.find((item) => item.taskId === task.id) ?? null;
+  if (!lease) return null;
+  if (entry.actor && lease.actor !== entry.actor) return null;
+  if (actor && entry.actor && actor !== entry.actor) return null;
+  return { ...entry, task, lease };
+}
+
+export async function resolveActiveTask(root, { session = null, actor = null } = {}) {
+  return activeTaskFrom(root, { session, actor });
+}
+
+// The controlled entry into execution: the task must be in the candidate set
+// `next` would return for this role, and then the ordinary `claimTask` runs
+// unchanged. The lease remains the lock and the claim audit remains the record;
+// the session pointer below is only a projection that lets this session omit a
+// repeated task id.
+export async function startTask(root, taskId, { by, paths = null } = {}) {
+  if (!taskId) throw new UsageError('task start needs a task id');
+  const actor = parseActor(by);
+  const { tasks } = await parseTasks(root);
+  const task = taskById(tasks, taskId);
+  if (!task) throw new RefusedError('TASK_UNKNOWN', `task ${taskId} is not on the task board`, { task: taskId });
+
+  // The default `next` payload is capped for size; that cap is a display limit,
+  // not a selection rule, so ask for the whole candidate set before deciding.
+  const next = await nextAction(root, actor.role, { limit: Number.MAX_SAFE_INTEGER });
+  const candidate = next.kind === 'tasks'
+    ? (next.tasks ?? []).find((item) => item.id === taskId) ?? null
+    : null;
+  if (!candidate) {
+    const excluded = (next.excluded ?? []).find((item) => item.id === taskId) ?? null;
+    throw new RefusedError(
+      'TASK_NOT_IN_NEXT',
+      `task ${taskId} is not in the ${actor.role} candidate set (next: ${next.kind})`,
+      {
+        task: taskId,
+        role: actor.role,
+        nextKind: next.kind,
+        gate: next.gate?.id ?? null,
+        reason: next.reason ?? null,
+        command: next.command ?? null,
+        ...(excluded ? { code: excluded.code, heldBy: excluded.heldBy } : {})
+      }
+    );
+  }
+  const session = process.env.TRELLIS_SESSION?.trim() || null;
+  let previous = null;
+  if (session) {
+    const existing = await activeTaskFrom(root, { tasks, session, actor: actor.raw });
+    if (existing && existing.taskId !== taskId) {
+      throw new RefusedError(
+        'SESSION_ACTIVE_TASK',
+        `session '${session}' already has active task ${existing.taskId}; finish or release it first`,
+        { session, task: existing.taskId }
+      );
+    }
+    const ledger = await readSessions(root);
+    previous = ledger.sessions?.[session] ?? null;
+    // Bind before claiming: if the claim fails, the rollback below leaves no
+    // half-bound session pointing at work this command did not acquire.
+    await setActiveTask(root, { session, taskId, actor: actor.raw });
+  }
+  let claimed;
+  try {
+    claimed = await claimTask(root, taskId, { by, paths });
+  } catch (error) {
+    if (session) {
+      if (previous) {
+        await setActiveTask(root, { session, taskId: previous.taskId, actor: previous.actor }).catch(() => {});
+      } else {
+        await clearActiveTask(root, { session }).catch(() => {});
+      }
+    }
+    throw error;
+  }
+  return { ...claimed, start: { role: actor.role, candidate, session } };
 }
 
 export async function addTask(

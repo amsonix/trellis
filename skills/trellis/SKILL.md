@@ -35,6 +35,8 @@ time:
 
 1. `trellis init . --name <name> --empty-tasks`. The empty board refuses
    `task add` until G2 is approved, which is deliberate.
+   `--minimal` writes only the profile's required artifacts plus the entry
+   skill and AGENTS pointer; deferred guides return with `skill sync --force`.
 2. Write only the current gate's artifact:
    - G0: `PROJECT.md`
    - G1: `RESEARCH.md` (use the `trellis-research` skill when available; or ask
@@ -74,11 +76,16 @@ If the project already exists, skip `init` and start at `brief`/`next`.
    candidate set.
 4. Read the artifacts named by `brief` before touching anything.
 
+`trellis context --role <your-role> --json` is the same picture in one read-only
+call. `trellis task start <T-NNN> --by <role>:<name>` claims a `next` candidate
+and refuses `TASK_NOT_IN_NEXT` otherwise; it adds no state.
+
 Flags are command-scoped: do not assume `--dry-run` or `--force` exists on a
 new command; an unknown combination is a USAGE error.
 
 Never leave a gap or a decision unrecorded. `task finish` requires a
-disposition: `--disposition clear`, or `--gap <text>` / `--decision <text>`.
+disposition: `--disposition clear` (`--clear` on the CLI), or `--gap <text>` /
+`--decision <text>`.
 Use `task ask` to record a decision; it does not block the task. The human
 resolves it with `task answer --follow-up required|none` (or `record resolve`):
 `required` means a follow-up task is expected and `G6` fails until one carries
@@ -283,11 +290,13 @@ The main loop:
 trellis status [dir] [--json]
 trellis brief [dir] [--role <role>] [--json]
 trellis next [dir] [--role <role>] [--batch <n>] [--context] [--json]
+trellis context [dir] [--role <role>] [--json]
 trellis guide [G0..G7|ARTIFACT] [--json]
 
 trellis task claim <T-NNN> --by <role>:<name>
+trellis task start <T-NNN> --by <role>:<name>
 trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> --verdict <pass|fail|inconclusive> --by <role>:<name>
-trellis task finish <T-NNN> --run <command> [--proves <A1,A2>] --by <role>:<name>
+trellis task finish <T-NNN> --run <command> [--proves <A1,A2>] (--clear | --disposition clear | --gap <text> | --decision <text>) --by <role>:<name>
 trellis task report <T-NNN> --state <todo|ready|in_progress|done> --by <role>:<name>
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>]
 trellis gate <G0..G7> --waive --by human:<name> --reason <text> [--until <ISO date>|--permanent]

@@ -388,12 +388,20 @@ done        → in_progress | todo        (audited reopen)
 `TASK_STATE_LEGACY`. `task finish` is the route to `done`.
 
 `task claim` sets `in_progress` and acquires a lease over the task's scope.
+`task start <T-NNN> --by <role>:<name>` is the controlled entry into execution:
+it refuses with `TASK_NOT_IN_NEXT` unless `next` names the task for that role,
+then performs the same `task claim` (role, dependency, scope and lease checks
+unchanged). It adds no active-task field to the task or state ledger; when a
+session is set, a convenience pointer is stored in `.trellis/sessions.json` so
+that session can omit the repeated task id. The lease is still the lock.
 `task finish` runs the verification command, records passing evidence and moves
 the task to `done`. It requires a disposition — `--disposition clear`,
 `--gap <text>` or `--decision <text>` — so a task cannot close silently without
-saying whether it left anything behind. `task report` cannot set `done`; the
-CLI and MCP refuse it and point at `task finish` (the public library operation
-keeps the lower-level path for an already-`done` audit backfill).
+saying whether it left anything behind. On the CLI `--clear` is an alias for
+`--disposition clear` and cannot be combined with `--gap` or `--decision`.
+`task report` cannot set `done`; the CLI and MCP refuse it and point at
+`task finish` (the public library operation keeps the lower-level path for an
+already-`done` audit backfill).
 
 `task cancel <T-NNN> --by human|coordinator --reason ...` closes work that is no
 longer needed: it releases the lease, records `task.canceled` and moves the task
@@ -473,6 +481,10 @@ The `--by role:name` string is self-declared. `TRELLIS_AGENT` adds process
 attribution to leases, evidence and audit entries; it is not a credential and
 grants no access.
 
+`TRELLIS_ACTOR` supplies a default when `--by` is missing. The value is still
+self-declared and is validated by the same role checks as an explicit `--by`;
+the environment cannot grant a role.
+
 The reference implementation enforces:
 
 - gate approver roles;
@@ -525,8 +537,33 @@ Exit codes:
 | `3` | refused; checks fail; gate blocked; evidence missing |
 | `4` | unavailable; state missing, unreadable artifact, git failure |
 
-`status` and `check` never write. `gate`, `task`, `evidence`, `lease` and
-`reindex` write the ledger and append an audit entry.
+`status`, `context` and `check` never write. `gate`, `task`, `evidence`,
+`lease` and `reindex` write the ledger and append an audit entry.
+
+`context` is the single read entry: it projects the stage and gate, the `next`
+candidate set with each task's read set, in-progress tasks with their leases and
+open records, open records, held leases, blocking checks and one next command.
+It is built from the same state as `status`, `next`, `brief` and
+`task show --context`; it adds no ledger of its own. `--panel` renders a compact
+terminal panel (the default when stdout is a TTY), and `--json` wins over it.
+
+`TRELLIS_DIR` supplies the default project directory when no explicit argument
+is given, `TRELLIS_ACTOR` fills a missing `--by`, and `TRELLIS_SESSION` (or
+`--session`) names the agent session. These are input defaults, not
+permissions: every role, human-only and approval-independence check still runs
+on the resolved value, and the JSON envelope reports the defaults used in
+`meta.defaults`.
+
+A session may carry one active task. `task start` records it in
+`.trellis/sessions.json` when a session is set; `task show`, `lease heartbeat`
+and `task finish` then accept an omitted task id for the actor that started it.
+The pointer is a projection re-validated against the task board and the lease on
+every read: it is ignored after the task is finished, canceled or recovered,
+after its lease is released or taken over, after the session expires
+(`TRELLIS_SESSION_TTL_MINUTES`, default 720), or under another project root. A
+second task in one session is refused (`SESSION_ACTIVE_TASK`), never guessed;
+parallel lanes use different sessions. The shortcut only supplies an argument:
+claim, scope, lease, role, evidence and approval checks still run.
 
 Every mutating command holds `.trellis/.lock` for the duration of its
 read-modify-write, so concurrent processes serialize instead of losing updates;
@@ -550,7 +587,9 @@ command for removing a whole column and returns `meta.expert`;
 `doctor` reports the node version, git availability, state, task table, evidence
 log, lease file, lock and write permission (plus skill/guide hashes) without
 throwing on a broken project. `guide [G0..G7|ARTIFACT]` reads a shipped method
-and review guide; `help <command> [subcommand]` prints per-command usage.
+and review guide; `help <command> [subcommand]` prints per-command usage, and
+`completion <bash|zsh|fish>` prints a shell completion script generated from
+the same command table (the JSON envelope carries it as `data.script`).
 
 `a2a serve` exposes an HTTP endpoint with an agent card, `tasks/get`,
 `tasks/list` and `tasks/cancel` (the last maps to `task cancel`); `message/send`
@@ -558,7 +597,11 @@ is not supported because work comes from the plan gates.
 
 `export --a2a` is a read-only projection of the task board onto the A2A task
 lifecycle; the Trellis status and fields stay under `metadata.trellis`, and each
-task's evidence is projected as A2A `artifacts`.
+task's evidence is projected as A2A `artifacts`. The export also carries a
+derived `context` summary (stage, next gate, task counts, open records, held
+leases), per-task `commands` (`show`, `start`, `claim`, `finish`) and any held
+lease. These are computed on every call, never stored, and the detail stays in
+Trellis.
 
 `next` is the loop contract: it returns `kind: "tasks"` with `needsUser: false`
 when a batch is ready to run, or `needsUser: true` with a `reason` when a gate,
@@ -638,6 +681,14 @@ A profile selects required/optional artifacts and the gates that apply.
 
 `--profile` is optional; the default is `generic`.
 
+`init --minimal` writes only the artifacts the profile requires, plus
+`README.md`, the entry skill and the `AGENTS.md` pointer. Optional artifacts,
+the starter ADR, the gate guides and the companion skills are deferred. It does
+not change the profile or its active gates: a deferred optional artifact is a
+warning, and a gate that needs one (G1 needs `RESEARCH`) still refuses until it
+is written or waived. `skill sync --force` installs the deferred skill files and
+`doc scaffold <ID>` the deferred documents.
+
 `init --empty-tasks` writes no sample task and marks the board `gated`: before
 the active gate immediately preceding G3 is passed (G2 in the normal profiles,
 G0 in `solo`), `task add` is refused with `TASK_BEFORE_PLAN` (a human may override
@@ -700,8 +751,10 @@ Implemented through `0.2.x`:
   passing/failing/inconclusive verification, retraction, and `compact` to fold it;
 - leases on task claim, release, conflict detection, `guard commit --staged`
   with `--observe`, and released leases archived to `leases.archive.jsonl`;
-- `status`, `check`, `next`, `brief`, `report`, `compact`, `reindex`, `doctor`,
-  `help`, an A2A export, JSON envelope and exit codes;
+- `status`, `check`, `next`, `brief`, `context`, `report`, `compact`, `reindex`,
+  `doctor`, `help`, an A2A export, JSON envelope and exit codes; `--clear` as
+  the CLI alias for `--disposition clear`, and `TRELLIS_DIR` / `TRELLIS_ACTOR`
+  input defaults reported in `meta.defaults`;
 - a per-project write lock and atomic JSON writes;
 - optional hash task IDs (`--task-id-mode hash`) and Ed25519-signed approvals;
 - `trust add/list` with `.trellis/trust.json` and signature checks in `check`/`doctor`;
@@ -720,8 +773,9 @@ Implemented through `0.2.x`:
   toolset including `trellis_guide`;
 - `TRELLIS_AGENT` attribution and `TRELLIS_STRICT=1`;
 - an MCP server (`bin/trellis-mcp.mjs`): the core day-to-day toolset is the
-  default (14 reads; 11 writes behind `TRELLIS_MCP_WRITE=1`);
-  `TRELLIS_MCP_TOOLSET=full` (alias `all`) exposes the complete 41-tool
+  default (15 reads, including `trellis_context`; 11 writes behind
+  `TRELLIS_MCP_WRITE=1`);
+  `TRELLIS_MCP_TOOLSET=full` (alias `all`) exposes the complete 43-tool
   surface; gate approval is never exposed. Every tool carries
   `annotations`, so a client can tell a read from a write instead of assuming
   the spec default (`destructiveHint: true`). A disabled tool answers as a tool

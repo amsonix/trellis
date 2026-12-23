@@ -9,6 +9,8 @@ test('the public library surface exports the core operations', () => {
     'runChecks',
     'nextAction',
     'claimTask',
+    'startTask',
+    'projectContext',
     'reportTask',
     'addTaskEvidence',
     'verifyTask',

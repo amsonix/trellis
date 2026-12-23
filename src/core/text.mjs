@@ -101,3 +101,60 @@ export function renderStatusPanel(data) {
   const body = lines.map((line) => `│ ${padDisplay(line, width)} │`);
   return [top, ...body, bottom].join('\n');
 }
+
+// --json is a machine contract, so it always wins; --panel is explicit, and a
+// terminal gets the compact view by default for the commands that opt in.
+export function preferPanel({ panel = false, json = false, isTTY = false } = {}) {
+  if (json) return false;
+  return Boolean(panel || isTTY);
+}
+
+export function renderContextPanel(data) {
+  const lines = [];
+  lines.push(`${stripMarkdown(data.project.name)} (${data.project.profile})`);
+  lines.push(`stage: ${data.stage}${data.role ? `   role: ${data.role}` : ''}`);
+  if (data.gate) {
+    const needs = data.gate.needsUser ? '   NEEDS USER' : '';
+    lines.push(`gate: ${data.gate.id} ${stripMarkdown(data.gate.title)} [${data.gate.status}]${needs}`);
+  }
+
+  const tasks = data.tasks ?? {};
+  lines.push(
+    `tasks: ${tasks.totalReady ?? 0} ready   ${(tasks.active ?? []).length} active   ` +
+      `${(tasks.excluded ?? []).length} lease conflict(s)`
+  );
+  for (const task of (tasks.candidates ?? []).slice(0, 3)) {
+    lines.push(`  next ${task.id} ${stripMarkdown(task.title)} (${task.role})`);
+  }
+  for (const task of (tasks.active ?? []).slice(0, 3)) {
+    lines.push(`  active ${task.id}${task.lease ? ` ${task.lease.actor}` : ' (no lease)'}`);
+  }
+  for (const item of (tasks.excluded ?? []).slice(0, 3)) {
+    lines.push(`  blocked ${item.id} by ${item.heldBy.join(', ')}`);
+  }
+
+  const records = data.records ?? {};
+  lines.push(
+    `records: ${records.openTotal ?? 0} open   ${(records.decisionsNeedingHuman ?? []).length} decision(s) need a human`
+  );
+  for (const record of (records.decisionsNeedingHuman ?? []).slice(0, 2)) {
+    lines.push(`  ${record.id} ${stripMarkdown(record.text)}`);
+  }
+
+  const leases = data.leases ?? {};
+  lines.push(`leases: ${leases.heldTotal ?? 0} held   ${(leases.mine ?? []).length} mine`);
+  const summary = data.checks?.summary ?? {};
+  lines.push(`checks: ${summary.pass} pass  ${summary.warn} warn  ${summary.fail} fail  ${summary.unavailable} unavailable`);
+  for (const check of (data.checks?.blocking ?? []).slice(0, 2)) {
+    lines.push(`  ${check.severity} ${check.code}: ${stripMarkdown(check.message)}`);
+  }
+  lines.push('next:');
+  lines.push(`  ${data.next?.command ?? ''}`);
+  if (data.next?.reason) lines.push(`  (${stripMarkdown(data.next.reason)})`);
+
+  const width = Math.min(100, Math.max(48, ...lines.map((line) => displayWidth(line))));
+  const top = `┌${'─'.repeat(width + 2)}┐`;
+  const bottom = `└${'─'.repeat(width + 2)}┘`;
+  const body = lines.map((line) => `│ ${padDisplay(line, width)} │`);
+  return [top, ...body, bottom].join('\n');
+}

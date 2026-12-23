@@ -53,6 +53,9 @@ node bin/trellis.mjs init /tmp/demo --profile web-app --name demo
 # Top-down bootstrap: no sample task; task add is refused until G2 is approved
 node bin/trellis.mjs init /tmp/demo --empty-tasks
 
+# Lighter first pass: required artifacts and the entry skill only
+node bin/trellis.mjs init /tmp/demo --minimal
+
 # Inspect it
 node bin/trellis.mjs status --dir /tmp/demo
 node bin/trellis.mjs check --dir /tmp/demo
@@ -131,6 +134,14 @@ also choose the **active gates**: `solo` skips G1, G2, G4 and G5, and inactive
 gates are refused for approval/waiver (`GATE_NOT_IN_PROFILE`) and shown as
 skipped.
 
+`--minimal` keeps the profile's requirements but writes only the artifacts it
+requires, plus `README.md`, the entry skill and the `AGENTS.md` pointer. Optional
+artifacts, the starter ADR, the gate guides and the companion skills are
+deferred: `check` reports them as warnings, and a gate that needs one (G1 needs
+`RESEARCH`) still refuses until it is written or waived. Install the deferred
+skill files with `trellis skill sync --force`, and scaffold a document with
+`trellis doc scaffold <ID> --by <role>:<name>`.
+
 ---
 
 ## Agent skill
@@ -205,8 +216,8 @@ cp -R skills/trellis ~/.agents/skills/trellis
 ## MCP server
 
 `bin/trellis-mcp.mjs` is a dependency-free MCP server over stdio. By default it
-exposes the core day-to-day loop: 14 read tools — `trellis_status`,
-`trellis_check`, `trellis_next`, `trellis_brief`, `trellis_guide`,
+exposes the core day-to-day loop: 15 read tools — `trellis_status`,
+`trellis_check`, `trellis_next`, `trellis_brief`, `trellis_context`, `trellis_guide`,
 `trellis_report`, `trellis_task_list`, `trellis_task_show`,
 `trellis_evidence_list`, `trellis_record_list`, `trellis_record_show`,
 `trellis_verify`, `trellis_lease_status` and `trellis_search`.
@@ -217,11 +228,11 @@ With `TRELLIS_MCP_WRITE=1` it adds the 11 core writes: `trellis_task_add`,
 `trellis_evidence_add`, `trellis_record_add`, `trellis_record_resolve` and
 `trellis_lease_release`.
 
-Set `TRELLIS_MCP_TOOLSET=full` for the complete 41-tool surface: the remaining
+Set `TRELLIS_MCP_TOOLSET=full` for the complete 43-tool surface: the remaining
 reads (`trellis_doc_list`, `trellis_doc_show`, `trellis_doc_check`,
 `trellis_plan_coverage`, `trellis_task_reports`, `trellis_task_report_show`,
 `trellis_profile_list`, `trellis_export_a2a`) and the remaining writes
-(`trellis_init`, `trellis_adr_new`, `trellis_task_report_save`,
+(`trellis_init`, `trellis_adr_new`, `trellis_task_start`, `trellis_task_report_save`,
 `trellis_task_cancel`, `trellis_task_recover`, `trellis_evidence_retract`,
 `trellis_reindex`, `trellis_compact`).
 
@@ -269,6 +280,14 @@ This keeps the dashboard and the selection contract separate and avoids
 repeating the task payload. In JSON, `status.next.tasks` is no longer returned;
 clients that need task cards must call `next`.
 
+`trellis context` is the single read entry for "where am I and what may I do
+now". It projects the stage and gate, the `next` candidate set with each task's
+read set, in-progress tasks with their leases and open records, open records,
+held leases, blocking checks and one concrete next command. It is built from
+the same state as `status`, `next`, `brief` and `task show --context`, and it
+never writes the ledger. On a terminal it renders a compact panel by default;
+`--panel` forces it and `--json` always wins.
+
 Writes are serialized through `.trellis/.lock`: two agents claiming, recording
 evidence or asking questions at the same time queue behind each other instead of
 overwriting one another. A lock older than twenty seconds is treated as stale and
@@ -283,6 +302,22 @@ returns at most N tasks in a batch. `TRELLIS_MAX_OPEN=40` caps open tasks: at th
 cap `task add` refuses unless a human passes `--force`. `TRELLIS_STALE_DAYS=14`
 sets when an open task is reported as backlog-stale. `next` orders equal-priority
 tasks by the optional `Created` column (older first) and returns `ageDays`.
+
+`TRELLIS_DIR` supplies the default project directory (an explicit `--dir` or a
+positional directory wins), and `TRELLIS_ACTOR` fills a missing `--by`.
+`TRELLIS_SESSION` names the agent session (the `--session` flag sets it). These
+are input defaults, not permissions: role checks, human-only operations and
+approval independence still run on the resolved value, and the JSON envelope
+reports which default was used under `meta.defaults`.
+
+`task start` also binds its task to the session when one is set:
+`task show`, `lease heartbeat` and `task finish` may then omit the task id for
+the actor that started it. The binding is a projection re-validated against the
+board and the lease, never a second task record: it is ignored after the task is
+finished, canceled or recovered, after its lease is released or taken over,
+after the session expires (`TRELLIS_SESSION_TTL_MINUTES`, default 720), or in
+another project root. A second task in one session is refused
+(`SESSION_ACTIVE_TASK`), not guessed; parallel lanes use different sessions.
 
 `trellis scope suggest` reads commits mentioning a task (`git log --grep`) and
 proposes a file-level write scope. By default it only reads; `--apply --by
@@ -351,7 +386,11 @@ lifecycle for runtimes that speak it:
 | `done` | `completed` |
 
 The full Trellis status, role, scope, dependencies, acceptance and verification
-stay under `metadata.trellis`; the export is read-only.
+stay under `metadata.trellis`; the export is read-only. It also carries a
+derived `context` summary (stage, next gate, task counts, open records, held
+leases), per-task `commands` (`show`, `start`, `claim`, `finish`) and any held
+lease, so an A2A runtime can act without rebuilding them. These fields are
+computed on every call, never stored.
 
 ---
 
@@ -386,11 +425,12 @@ stales G2.
 ## Commands
 
 ```text
-trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--empty-tasks] [--agents-md] [--task-id-mode seq|hash]
+trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--empty-tasks] [--minimal] [--agents-md] [--task-id-mode seq|hash]
 trellis status [dir] [--panel] [--json]
 trellis check [dir] [--stage <stage>] [--json]
 trellis next [dir] [--role <role>] [--limit <n>] [--json]
 trellis brief [dir] [--role <role>] [--json]
+trellis context [dir] [--role <role>] [--panel] [--json]
 trellis report [dir] [--json]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
@@ -407,11 +447,12 @@ trellis task add --title <text> --scope <paths> --acceptance <text> --verificati
                    [--priority <high|medium|low>] [--follow-up-of <T-NNN>] [--change <C-NNN>] \
                    --by <role>:<name>
 trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
+trellis task start <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
 trellis task ask <T-NNN> --question <text> --by <role>:<name>
 trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>
 trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
 trellis task cancel <T-NNN> --by human:<name> --reason <text>
-trellis task finish <T-NNN> --run <command> [--proves <A1,A2>] --by <role>:<name>   # ends at done
+trellis task finish [T-NNN] --run <command> [--proves <A1,A2>] (--clear | --disposition clear | --gap <text> | --decision <text>) --by <role>:<name>   # ends at done
 trellis task edit <T-NNN> [--acceptance <a>] [--depends-on <list>] [--parent <T-NNN>] --by <role>:<name>
 trellis task add --from <tasks.json> --by <role>:<name>
 trellis guide [G0..G7|ARTIFACT] [--json]
@@ -426,7 +467,7 @@ trellis milestone list [dir] [--json]
 trellis milestone close <M0> --by <role>:<name> [--note <text>]
 trellis plan coverage [dir] [--strict] [--json]
 trellis plan trace [dir] [--strict] [--json]
-trellis task show <T-NNN> [dir] [--context] [--json]
+trellis task show [T-NNN] [dir] [--context] [--json]
 trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>]
 trellis task report <T-NNN> --state <todo|ready|in_progress|done> [--reason <text>] [--note <text>] [--by <role>:<name>]
 trellis record list [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>]
@@ -443,7 +484,7 @@ trellis verify <T-NNN> [--json]
 
 trellis lease status [--json]
 trellis lease release <T-NNN> --by <role>:<name>
-trellis lease heartbeat <T-NNN> --by <role>:<name>
+trellis lease heartbeat [T-NNN] --by <role>:<name>
 trellis lease reap --older-than <hours> --by human:<name> [--observe]
 trellis integration open --target <ref> [--task <T-NNN>] [--commit <sha>] --by <role>:<name>
 trellis integration list [dir] [--open] [--target <ref>] [--json]
@@ -459,7 +500,12 @@ trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]
 trellis profile list [--json]
 trellis doctor [dir] [--json]
 trellis help [command] [subcommand]
+trellis completion <bash|zsh|fish> [--json]
 ```
+
+Shell completion is generated from the same command table: `source
+<(trellis completion bash)`, `source <(trellis completion zsh)` (after
+`compinit`), or `trellis completion fish | source`.
 
 `trellis report` answers "where is this project and what is blocking it": gate
 and task counts, per-milestone progress derived from the task board, blocking
@@ -488,6 +534,11 @@ only: no `..`, `*` or absolute prefixes) before
 appending the row to `.trellis/docs/TASKS.md`, and records `task.added` in the
 audit. If the work overlaps an open task, pass `--depends-on` instead of widening
 its scope.
+
+`trellis task start <T-NNN> --by <role>:<name>` is the controlled entry into
+execution: it refuses with `TASK_NOT_IN_NEXT` unless `next` names that task for
+the role, then performs the ordinary `task claim` (same lease, scope and
+dependency checks) and returns the work package. It stores no extra state.
 
 Failed evidence can be retracted by a human, reviewer or verifier with a reason:
 `evidence retract <EV-id> --reason "..."`. The record stays in its task shard

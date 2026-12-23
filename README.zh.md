@@ -118,6 +118,8 @@ agent 运行时如何操作本项目的 skill（见 [Agent skill](#agent-skill)�
 
 `--name` 也是可选的，默认取项目目录名。`--task-id-mode hash` 让新任务使用 `T-<8位小写十六进制>`（默认 `seq` 仍用 `T-001`）。审批/waiver 可用 `TRELLIS_SIGNING_KEY` 的 Ed25519 私钥签名，人类用 `trellis trust add --role <role> --key <公钥.pem> --by human:<name>` 登记受信公钥，`check`/`doctor` 报告 `SIGNATURE_OK`、`SIGNATURE_UNTRUSTED`、`SIGNATURE_INVALID` 或 `TRUST_CORRUPT`。
 
+`--minimal` 只写入 profile 要求的产物，加上 `README.md`、主技能和 `AGENTS.md` 指针；可选产物、起始 ADR、阶段 guide 和 companion skills 延后。`check` 会把延后的可选产物报为警告，需要该产物的 gate（例如 G1 需要 `RESEARCH`）仍会拒绝，直到补齐或豁免。之后用 `trellis skill sync --force` 安装延后的技能文件，用 `trellis doc scaffold <ID> --by <role>:<name>` 补齐文档。
+
 ---
 
 ## Agent skill
@@ -154,8 +156,8 @@ cp -R skills/trellis ~/.agents/skills/trellis
 ## MCP 服务
 
 `bin/trellis-mcp.mjs` 是一个零依赖的 stdio MCP 服务。默认是 core 日常循环工具集：
-14 个读工具（`trellis_status`、`trellis_check`、`trellis_next`、`trellis_brief`、
-`trellis_guide`、`trellis_report`、`trellis_task_list`、`trellis_task_show`、
+15 个读工具（`trellis_status`、`trellis_check`、`trellis_next`、`trellis_brief`、
+`trellis_context`、`trellis_guide`、`trellis_report`、`trellis_task_list`、`trellis_task_show`、
 `trellis_evidence_list`、`trellis_record_list`、`trellis_record_show`、
 `trellis_verify`、`trellis_lease_status`、`trellis_search`）。
 
@@ -165,11 +167,11 @@ cp -R skills/trellis ~/.agents/skills/trellis
 `trellis_evidence_add`、`trellis_record_add`、`trellis_record_resolve`、
 `trellis_lease_release`。
 
-需要完整 41 工具面时显式设置 `TRELLIS_MCP_TOOLSET=full`：其余读工具
+需要完整 43 工具面时显式设置 `TRELLIS_MCP_TOOLSET=full`：其余读工具
 （`trellis_doc_list`、`trellis_doc_show`、`trellis_doc_check`、
 `trellis_plan_coverage`、`trellis_task_reports`、`trellis_task_report_show`、
 `trellis_profile_list`、`trellis_export_a2a`）与写工具（`trellis_init`、
-`trellis_adr_new`、`trellis_task_report_save`、`trellis_task_cancel`、
+`trellis_adr_new`、`trellis_task_start`、`trellis_task_report_save`、`trellis_task_cancel`、
 `trellis_task_recover`、`trellis_evidence_retract`、`trellis_reindex`、
 `trellis_compact`）。
 
@@ -211,6 +213,12 @@ DSH 配置：
 可执行候选只以 `next.tasks` 为准。JSON 中的 `status.next.tasks` 不再返回；需要任务卡片时
 必须调用 `next`。这保持 `status` 为紧凑快照、`next` 为唯一候选集接口。
 
+`trellis context` 是统一的只读入口：一次返回阶段与 gate、带 read set 的 `next`
+候选任务、进行中的任务及其租约和未决 record、全部未决 record、已持有的租约、
+阻塞检查和下一条具体命令。它复用 `status`、`next`、`brief` 与
+`task show --context` 的同一份状态，不写入账本。在终端中默认渲染紧凑 panel；
+`--panel` 强制启用，`--json` 始终优先。
+
 写入通过 `.trellis/.lock` 串行：两个 Agent 同时 claim、记证据或提问时会排队，
 而不是互相覆盖。超过 20 秒的锁视为陈旧，会被接管；持锁期间每 5 秒刷新一次时间戳。
 
@@ -219,6 +227,18 @@ DSH 配置：
 `TRELLIS_AGENT` 会给租约、证据和审计打上 worker 标识（用于归因，不是认证）。
 `TRELLIS_MAX_LEASES=2` 限制单个 actor 能持有的租约数；`next --limit N` 限制
 单批返回的任务数。
+
+`TRELLIS_DIR` 提供默认项目目录（显式 `--dir` 或位置参数优先），`TRELLIS_ACTOR`
+补齐缺失的 `--by`，`TRELLIS_SESSION`（或 `--session`）标记 agent session。
+这些只是输入默认值，不是权限：角色、human-only 和审批独立性检查仍会执行，
+JSON envelope 会在 `meta.defaults` 中报告实际使用的默认值。
+
+`task start` 在设置了 session 时会把任务绑定到该 session；之后 `task show`、
+`lease heartbeat` 和 `task finish` 可以由启动它的 actor 省略任务 ID。该绑定只是
+投影，每次读取都会用任务板和租约重新验证：任务完成、取消、恢复，租约释放或被接管，
+session 过期（`TRELLIS_SESSION_TTL_MINUTES`，默认 720），或换到另一个项目目录后
+都不再生效。同一 session 启动第二个任务会被拒绝（`SESSION_ACTIVE_TASK`），而不是猜测；
+并行工作请使用不同 session。
 
 `trellis scope suggest` 读取提到该任务的提交（`git log --grep`），给出文件级
 写域建议。默认只读；`--apply --by <role>:<name>` 会写回任务板，且只允许收窄。
@@ -248,7 +268,10 @@ Spec Kit 用户可以用 [`examples/spec-kit/`](examples/spec-kit/) 把 `tasks.m
 | `done` | `completed` |
 
 Trellis 的状态、角色、写域、依赖、验收和验证方式都保留在
-`metadata.trellis` 下；导出是只读的。
+`metadata.trellis` 下；导出是只读的。导出还带有派生的 `context` 摘要（阶段、
+下一个 gate、任务计数、未决 record、已持有租约）、每个任务的 `commands`
+（`show`、`start`、`claim`、`finish`）以及已持有的租约，A2A 运行时不需要自己
+重建这些字符串。这些字段每次调用都重新计算，不会被存储。
 
 ---
 
@@ -277,11 +300,12 @@ gate 只能由 **人类豁免（waive）**，且必须给出理由，豁免会�
 ## 命令
 
 ```text
-trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--agents-md] [--task-id-mode seq|hash]
+trellis init [project-dir] [--profile <generic|web-app|library|cli|solo>] [--name <name>] [--minimal] [--agents-md] [--task-id-mode seq|hash]
 trellis status [dir] [--json]
 trellis check [dir] [--stage <stage>] [--json]
 trellis next [dir] [--role <role>] [--limit <n>] [--json]
 trellis brief [dir] [--role <role>] [--json]
+trellis context [dir] [--role <role>] [--panel] [--json]
 trellis report [dir] [--json]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
@@ -293,11 +317,12 @@ trellis task add --title <text> --scope <paths> --acceptance <text> --verificati
                    [--priority <high|medium|low>] [--follow-up-of <T-NNN>] \
                    --by <role>:<name>
 trellis task claim <T-NNN> --by <role>:<name> [--dir <dir>]
+trellis task start <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
 trellis task ask <T-NNN> --question <text> --by <role>:<name>
 trellis task answer <R-NNN> --decision <text> --follow-up required|none --by human:<name>
 trellis task recover <T-NNN> --by human:<name> --reason <text> [--to ready|todo]
 trellis task cancel <T-NNN> --by human:<name> --reason <text>
-trellis task finish <T-NNN> --run <command> --by <role>:<name>
+trellis task finish [T-NNN] --run <command> (--clear | --disposition clear | --gap <text> | --decision <text>) --by <role>:<name>
 trellis task report <T-NNN> --state <todo|ready|in_progress|review|blocked|done> [--note <text>] [--by <role>:<name>]
 
 trellis evidence add --task <T-NNN> --kind <kind> --uri <file|url|commit> \
@@ -316,7 +341,10 @@ trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]
 trellis profile list [--json]
 trellis doctor [dir] [--json]
 trellis help [command] [subcommand]
+trellis completion <bash|zsh|fish> [--json]
 ```
+
+Shell 补全由同一份命令表生成：`source <(trellis completion bash)`、`source <(trellis completion zsh)`（需要 `compinit`）或 `trellis completion fish | source`。
 
 `trellis report` 回答「项目到哪一步了、卡在哪」：gate 与任务计数、按里程碑从任务板
 派生出的进度、阻塞检查、被阻塞的任务、标了 done 却没有通过证据的任务，以及超过

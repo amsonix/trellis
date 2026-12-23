@@ -32,6 +32,8 @@ export const HINTS = {
   TASK_TRANSITION: 'run `trellis task show <T-NNN>` to see the current state',
   TASK_STATE_LEGACY: 'legacy statuses are read-only: edit the Status cell in `.trellis/docs/TASKS.md` to todo or ready, then run `trellis check`',
   TASK_NOT_CLAIMABLE: 'run `trellis task show <T-NNN>` to see its state',
+  TASK_NOT_IN_NEXT: 'run `trellis next --role <role> --json` to see the candidate set or the gate that is blocking it',
+  SESSION_ACTIVE_TASK: 'finish or release the current task first: `trellis task show <T-NNN>` then `trellis task finish <T-NNN> --run <command> --clear --by <role>:<name>`, or `trellis lease release <T-NNN> --by <actor>`',
   TASK_ROLE: 'claim with the role the row names: `trellis task claim <T-NNN> --by executor:<name>`',
   TASK_LEASE_HELD: 'release it with `trellis lease release <T-NNN> --by <actor>`',
   TASK_FINISH_STATE: 'claim the task first: `trellis task claim <T-NNN> --by <actor>`',

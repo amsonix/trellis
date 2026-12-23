@@ -33,6 +33,19 @@ test('per-command help is available and unknown subjects fail', async () => {
   assert.match(unknown.stdout, /no help for 'nope'/);
 });
 
+test('the top-level help groups commands by workflow', async () => {
+  const { code, stdout } = await run(['--help']);
+  assert.equal(code, 0);
+  for (const heading of [
+    'Start here:', 'Plan and documents:', 'Work the board:', 'Approve and release:', 'Maintain:'
+  ]) {
+    const index = stdout.indexOf(`${heading}\n`);
+    assert.ok(index >= 0, `help omits the '${heading}' group`);
+    const following = stdout.slice(index + heading.length + 1).split('\n').find((line) => line.trim() !== '');
+    assert.match(following, /^\s+trellis /, `'${heading}' is not followed by a command`);
+  }
+});
+
 test('doctor reports a healthy project', async () => {
   const dir = await makeProject('generic');
   try {
