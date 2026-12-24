@@ -4,6 +4,28 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Gate read surfaces (`next`, `status`, `brief`, `context`, `task show --context`)
+  now expose the real `approvers` and the human-only `--waive` command template;
+  `brief.task`, `context.tasks.active` and `next --context` carry `milestone` and
+  `source` / `effectiveSource`.
+- `context.intake` is a read-only guidance object naming the existing backlog,
+  record, decision, change and task commands for evaluating out-of-plan
+  requirements; no new ledger or blocking check was added.
+- `skills/trellis/SKILL.md` documents the G4 new-requirement evaluation and
+  human-confirmation flow while keeping in-scope `--parent` / `--follow-up-of`
+  work direct.
+
+### Fixed
+
+- `main(argv)` restores `TRELLIS_SESSION` on every exit path, with same-process
+  consecutive-call regression tests. `--clear` is advertised consistently in
+  `work.finish` and disposition hints; `RESEARCH_REQUIRED_OR_WAIVE` and
+  `GATE_BLOCKED` hints give concrete repair commands.
+
 ## [0.32.0] - 2026-12-24
 
 ### Added

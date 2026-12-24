@@ -148,6 +148,14 @@ A report is a human-facing account, not proof: it does not replace evidence or a
 
 ## Capturing new work
 
+For a new requirement after G4, check backlog, tasks, records, settled decisions
+and `plan coverage` first. Judge duplication, reuse, milestone and ROADMAP impact
+(agent/human judgment, not a field check). Record the proposal as a global
+decision (`record add --kind decision --global --text "<proposal>"`), get human
+confirmation (`record resolve <R-NNN>`), then use `change add` +
+`task add --change C-NNN`. Execution detail inside an approved task still uses
+`--parent` or `--follow-up-of` directly: no change confirmation.
+
 After G3, when the user gives you a requirement, a bug report or test feedback,
 put it on the task board instead of only discussing it. Before G3, it belongs in
 `PROJECT.md` or `ROADMAP.md`, not in `TASKS.md`:
@@ -211,22 +219,11 @@ the board.
 
 ### Delegating a batch
 
-When the host supports subagents and `next --batch` returns more than one task,
-delegate one task per child instead of doing them sequentially:
-
-1. The parent **does not claim**. It passes each child:
-   - one task id and that task's `read` list
-   - the same project directory
-   - a unique `--by` actor (`executor:lane-<id>`)
-   - the instruction to claim, work, record evidence, archive a task report,
-     then report done, then stop
-2. The parent never reports a child's task done, never edits the board to retry,
-   and never starts more children than the returned batch.
-3. If the host has no subagent primitive, run sequentially; do not fake
-   parallelism by claiming several tasks in one agent.
-4. On a child failure: leave the evidence/state as the child left it. Use
-   `lease reap` or `task recover` only for a crashed holder. Re-run `next` rather
-   than picking a replacement from the board.
+When `next --batch` returns more than one task and the host supports subagents,
+delegate one task per child (unique `--by executor:lane-<id>`, same project
+dir, its `read` list); the parent does not claim. Never report a child's task
+done or edit the board to retry; on failure leave state as-is and re-run `next`.
+The full template is in `examples/host-orchestrator.md`.
 
 Run worktree commands with `--dir <main>` (or link `.trellis` to the main
 board): a worktree with its own copied `.trellis` is refused

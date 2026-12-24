@@ -1,5 +1,7 @@
 # Trellis 使用体验与产品价值评估
 
+> **历史文档（基线 v0.31.0，HEAD `5048da2`）**：本文记录当时的体验评估与建议。下文提出的 `context`、`task start`、session active task、`--clear`、`init --minimal`、shell completion、帮助分组、TTY panel 与 MCP/A2A 共享结构等建议已陆续落地，当前状态请以 `README.md`、`SPEC.md` 和 `docs/optimization-proposals.zh.md` 第 12 节为准。
+
 > 本文基于仓库中的 `README.md`、`SPEC.md`、安全模型、版本规划和当前 CLI 实际运行结果整理。
 
 ## 1. 总体结论
@@ -396,4 +398,3 @@ Trellis 当前已经具备可用的协议骨架和较完整的防错机制。第
 ---
 
 本轮评估没有在当前仓库执行 `trellis init`、`task claim` 或 gate 操作，因为仓库没有 `.trellis/state.json`，它仍是 Trellis 的参考实现仓库。此次变更只新增本评估文档，没有修改功能代码。
-

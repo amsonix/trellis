@@ -666,12 +666,16 @@ async function buildAttention(root, state, tasks, checks) {
 }
 
 function staleGateResult(item, tasks, role) {
+  const approvers = GATE_DEFS[item.gate].approvers;
   return {
     kind: 'gate',
-    gate: { id: item.gate, title: GATE_DEFS[item.gate].title, stale: true },
+    gate: { id: item.gate, title: GATE_DEFS[item.gate].title, stale: true, approvers },
     checks: [],
     summary: { pass: 0, warn: 0, fail: 0, unavailable: 0, total: 0 },
-    command: `trellis gate ${item.gate} --approve --by ${GATE_DEFS[item.gate].approvers[0]}:<name>`,
+    command: `trellis gate ${item.gate} --approve --by ${approvers[0]}:<name>`,
+    waiveCommand: approvers.includes('human')
+      ? `trellis gate ${item.gate} --waive --by human:<name> --reason "<why>"`
+      : null,
     candidate: candidateTask(tasks, role, item.gate),
     reason: `${item.gate} is approved but stale; re-approve it before integration`
   };
@@ -728,6 +732,8 @@ async function nextFrom(root, state, tasks, checks, role = null, { limit = null,
       const children = tasks.filter((item) => item.parent === summary.id);
       return {
         ...summary,
+        milestone: full?.milestone ?? null,
+        effectiveSource: sourceMap(tasks).get(summary.id) ?? summary.source ?? null,
         parent: full?.parent ?? null,
         openChildren: children.filter((item) => !['done', 'canceled'].includes(item.status)).length,
         read
@@ -855,7 +861,7 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
     if (reviewed) {
       return {
         kind: 'gate',
-        gate: { id: 'G5', title: GATE_DEFS.G5.title, task: reviewed.id },
+        gate: { id: 'G5', title: GATE_DEFS.G5.title, task: reviewed.id, approvers: GATE_DEFS.G5.approvers },
         checks: [],
         summary: { pass: 0, warn: 0, fail: 0, unavailable: 0, total: 0 },
         command: `trellis gate G5 --task ${reviewed.id} --approve --by reviewer:<name>`
@@ -870,7 +876,7 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
     if (reviewed) {
       return {
         kind: 'gate',
-        gate: { id: 'G5', title: GATE_DEFS.G5.title, task: reviewed.id },
+        gate: { id: 'G5', title: GATE_DEFS.G5.title, task: reviewed.id, approvers: GATE_DEFS.G5.approvers },
         checks: [],
         summary: { pass: 0, warn: 0, fail: 0, unavailable: 0, total: 0 },
         command: `trellis gate G5 --task ${reviewed.id} --approve --by reviewer:<name>`
@@ -881,13 +887,17 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
   const gate = firstUnsatisfiedProjectGate(state);
   if (gate) {
     const profile = getProfile(state.project.profile);
+    const approvers = GATE_DEFS[gate]?.approvers ?? [];
     const gateChecksResult = await gateChecks(root, gate, { profile, state, tasks });
     return {
       kind: 'gate',
-      gate: { ...state.gates[gate], id: gate, title: GATE_DEFS[gate]?.title ?? gate },
+      gate: { ...state.gates[gate], id: gate, title: GATE_DEFS[gate]?.title ?? gate, approvers },
       checks: gateChecksResult,
       summary: summarize(gateChecksResult),
-      command: `trellis gate ${gate} --approve --by <role>:<name>`,
+      command: `trellis gate ${gate} --approve --by ${approvers[0] ?? '<role>'}:<name>`,
+      waiveCommand: approvers.includes('human')
+        ? `trellis gate ${gate} --waive --by human:<name> --reason "<why>"`
+        : null,
       candidate: candidateTask(tasks, role, gate)
     };
   }
@@ -948,9 +958,11 @@ export async function projectStatus(root) {
       gate: {
         id: nextResult.gate?.id ?? null,
         title: nextResult.gate?.title ?? null,
-        task: nextResult.gate?.task ?? null
+        task: nextResult.gate?.task ?? null,
+        approvers: nextResult.gate?.approvers ?? []
       },
-      command: nextResult.command ?? null
+      command: nextResult.command ?? null,
+      waiveCommand: nextResult.waiveCommand ?? null
     } : {}),
     ...(nextResult.kind === 'tasks' ? {
       source: nextResult.source ?? null,
@@ -1080,6 +1092,9 @@ export async function projectContext(root, { role = null } = {}) {
       title: task.title,
       status: task.status,
       role: task.role,
+      milestone: task.milestone ?? null,
+      source: task.source ?? null,
+      effectiveSource: sourceMap(tasks).get(task.id) ?? task.source ?? null,
       scope: task.scope,
       acceptance: clampText(task.acceptance, 240),
       verification: task.verification,
@@ -1108,11 +1123,29 @@ export async function projectContext(root, { role = null } = {}) {
         status: state.gates?.[next.gate.id]?.status ?? 'pending',
         approvers: GATE_DEFS[next.gate.id]?.approvers ?? [],
         needsUser: true,
-        command: next.command ?? null
+        command: next.command ?? null,
+        waiveCommand: next.waiveCommand ?? null
       }
     : brief.gate
       ? { ...brief.gate, needsUser: next.needsUser, command: null }
       : null;
+
+  // Advisory only: the workflow for a new requirement is a semantic decision.
+  // Nothing here creates a new ledger or blocks task/change creation; it names
+  // the existing commands an agent should use to evaluate and get confirmation.
+  const intake = {
+    guidance: 'check backlog, records, settled decisions and existing tasks before adding work; use --follow-up-of or --parent inside an approved task, and confirm out-of-plan requirements with a human before registering executable tasks',
+    commands: {
+      backlog: 'trellis task list --ready',
+      records: 'trellis record list --json',
+      search: 'trellis search "<requirement>"',
+      coverage: 'trellis plan coverage --strict',
+      decision: 'trellis record add --kind decision --global --text "<proposal>" --by <role>:<name>',
+      confirm: 'trellis record resolve <R-NNN> --resolution "<decision>" --by human:<name>',
+      change: 'trellis change add --title "<title>" --scope <paths> --acceptance "<a>" --by <role>:<name>',
+      task: 'trellis task add --title "<title>" --scope <paths> --acceptance "<a>" --verification "<v>" --change C-NNN --by <role>:<name>'
+    }
+  };
 
   // A candidate can already be in progress: `next` returns active work when
   // nothing new is ready. Telling the agent to claim it again would be wrong.
@@ -1138,6 +1171,7 @@ export async function projectContext(root, { role = null } = {}) {
     read: brief.read,
     write: brief.write,
     mustNot: brief.mustNot,
+    intake,
     tasks: {
       candidates: next.tasks ?? [],
       excluded,
@@ -1482,6 +1516,9 @@ async function briefFrom(root, state, tasks, checksResult, { role = null } = {})
     : null;
 
   const canApprove = gate ? gate.approvers.includes(chosenRole) : false;
+  const waiveCommand = gate?.approvers.includes('human')
+    ? `trellis gate ${gate.id} --waive --by human:<name> --reason "<why>"`
+    : null;
   return {
     project: { name: state.project.name, profile: state.project.profile },
     stage,
@@ -1491,7 +1528,8 @@ async function briefFrom(root, state, tasks, checksResult, { role = null } = {})
           id: gate.id,
           title: gate.title,
           status: state.gates?.[gate.id]?.status ?? 'pending',
-          approvers: gate.approvers
+          approvers: gate.approvers,
+          waiveCommand
         }
       : null,
     read,
@@ -1504,6 +1542,9 @@ async function briefFrom(root, state, tasks, checksResult, { role = null } = {})
           title: focus.title,
           status: focus.status,
           role: focus.role,
+          milestone: focus.milestone ?? null,
+          source: focus.source ?? null,
+          effectiveSource: sourceMap(tasks).get(focus.id) ?? focus.source ?? null,
           scope: focus.scope,
           acceptance: focus.acceptance,
           verification: focus.verification
@@ -1513,6 +1554,7 @@ async function briefFrom(root, state, tasks, checksResult, { role = null } = {})
     commands: {
       check: gate ? `trellis check --stage ${gate.stage}` : 'trellis check',
       approve: canApprove ? `trellis gate ${gate.id} --approve --by ${chosenRole}:<name>` : null,
+      waive: waiveCommand,
       request:
         gate && !canApprove
           ? `ask ${gate.approvers.join(' or ')} to run: trellis gate ${gate.id} --approve --by ${gate.approvers[0]}:<name>`

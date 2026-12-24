@@ -676,9 +676,11 @@ function printBrief(data) {
   console.log(`Project: ${data.project.name} (${data.project.profile})`);
   console.log(`Stage:   ${data.stage}`);
   if (data.gate) console.log(`Gate:    ${data.gate.id} ${data.gate.title} (${data.gate.status})`);
+  if (data.gate?.approvers?.length) console.log(`Approvers: ${data.gate.approvers.join(', ')}`);
   if (data.guide) console.log(`Guide:   ${data.guide.available ? data.guide.path : data.guide.command} (${data.guide.title})`);
   if (data.task) {
     console.log(`Task:    ${data.task.id} ${data.task.title} (${data.task.status})`);
+    console.log(`  milestone: ${data.task.milestone ?? '-'} | source: ${data.task.effectiveSource ?? data.task.source ?? '-'}`);
     console.log(`  scope: ${data.task.scope.join(', ')}`);
   }
   console.log('');
@@ -704,6 +706,7 @@ function printBrief(data) {
   console.log('Next:');
   console.log(`  ${data.commands.check}`);
   if (data.commands.approve) console.log(`  ${data.commands.approve}`);
+  if (data.commands.waive) console.log(`  ${data.commands.waive}`);
   if (data.commands.request) console.log(`  ${data.commands.request}`);
   if (data.commands.blocked) console.log(`  ${data.commands.blocked}`);
 }
@@ -716,6 +719,7 @@ function printContext(data) {
     const approvers = data.gate.approvers?.length ? ` (approvers: ${data.gate.approvers.join(', ')})` : '';
     const needsUser = data.gate.needsUser ? ' — needs a user decision' : '';
     console.log(`Gate:    ${data.gate.id} ${data.gate.title} [${data.gate.status}]${approvers}${needsUser}`);
+    if (data.gate.waiveCommand) console.log(`  waive: ${data.gate.waiveCommand}`);
   }
   if (data.guide) console.log(`Guide:   ${data.guide.available ? data.guide.path : data.guide.command} (${data.guide.title})`);
 
@@ -724,12 +728,12 @@ function printContext(data) {
   );
   const activeIds = new Set(data.tasks.active.map((task) => task.id));
   for (const task of data.tasks.candidates.slice(0, 5)) {
-    console.log(`  next     ${task.id} ${task.title} (${task.role})`);
+    console.log(`  next     ${task.id} ${task.title} (${task.role}) [${task.milestone ?? '-'}] ${task.effectiveSource ?? task.source ?? '-'}`);
     if (activeIds.has(task.id)) continue;
     for (const record of task.records?.open ?? []) console.log(`             open ${record.id} [${record.kind}] ${record.text}`);
   }
   for (const task of data.tasks.active.slice(0, 5)) {
-    console.log(`  active   ${task.id} ${task.title}${task.lease ? ` — ${task.lease.actor}` : ' — no lease'}`);
+    console.log(`  active   ${task.id} ${task.title}${task.lease ? ` — ${task.lease.actor}` : ' — no lease'} [${task.milestone ?? '-'}] ${task.effectiveSource ?? task.source ?? '-'}`);
     for (const record of task.records) console.log(`             open ${record.id} [${record.kind}] ${record.text}`);
   }
   for (const item of data.tasks.excluded) console.log(`  blocked  ${item.id} by lease ${item.heldBy.join(', ')}`);
@@ -751,6 +755,7 @@ function printContext(data) {
   console.log('Next:');
   console.log(`  ${data.next.command}`);
   if (data.next.reason) console.log(`  (${data.next.reason})`);
+  if (data.intake) console.log(`Intake:  ${data.intake.guidance}`);
   console.log('Read:');
   for (const item of data.read) console.log(`  ${item}`);
   if (data.mustNot.length > 0) {
@@ -858,7 +863,9 @@ function printStatus(data) {
   console.log('Next:');
   if (data.next.kind === 'gate') {
     console.log(`  approve ${data.next.gate.id} (${data.next.gate.title})`);
+    if (data.next.gate.approvers?.length) console.log(`  approvers: ${data.next.gate.approvers.join(', ')}`);
     console.log(`  ${data.next.command}`);
+    if (data.next.waiveCommand) console.log(`  ${data.next.waiveCommand}`);
   } else if (data.next.kind === 'tasks') {
     console.log(`  ${data.next.tasksTotal} task(s) ready; run ${data.next.command} for the candidate set`);
   } else {
@@ -879,7 +886,9 @@ function printChecks(data) {
 function printNext(data) {
   if (data.kind === 'gate') {
     console.log(`next gate: ${data.gate.id} ${data.gate.title}`);
+    if (data.gate.approvers?.length) console.log(`approvers: ${data.gate.approvers.join(', ')}`);
     console.log(data.command);
+    if (data.waiveCommand) console.log(data.waiveCommand);
     if (data.candidate) {
       console.log(`candidate: ${data.candidate.id} ${data.candidate.title} (${data.candidate.priority}) — blocked by ${data.candidate.blockedBy}`);
     }
@@ -904,7 +913,10 @@ function printNext(data) {
 function printTaskShow(data) {
   const task = data.task;
   console.log(`${task.id}  ${task.status}  ${task.role}  ${task.title}`);
-  console.log(`      scope: ${task.scope.join(', ')} | depends: ${task.dependsOn.join(', ') || '-'} | parent: ${task.parent ?? '-'} | source: ${task.source ?? '-'}`);
+  console.log(`      scope: ${task.scope.join(', ')} | depends: ${task.dependsOn.join(', ') || '-'} | parent: ${task.parent ?? '-'} | milestone: ${task.milestone ?? '-'} | source: ${task.source ?? '-'}`);
+  if (data.effectiveSource && data.effectiveSource !== task.source) {
+    console.log(`      effective source: ${data.effectiveSource}`);
+  }
   console.log(`      acceptance: ${task.acceptance}`);
   if (data.acceptanceCriteria?.explicit) {
     for (const criterion of data.acceptanceCriteria.items) {
@@ -944,6 +956,8 @@ function printTaskShow(data) {
     console.log(`      reports: ${data.reports.count} archived (latest ${data.reports.latest.id})`);
   }
   if (data.claimCommand) console.log(`      claim: ${data.claimCommand}`);
+  if (data.gate?.approvers?.length) console.log(`      gate: ${data.gate.id} (${data.gate.title ?? ''}) approvers: ${data.gate.approvers.join(', ')}`);
+  if (data.gate?.waiveCommand) console.log(`      waive: ${data.gate.waiveCommand}`);
 }
 
 function printTaskList(tasks, { total = tasks.length, truncated = false } = {}) {
