@@ -4,7 +4,7 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.33.0] - 2026-12-24
 
 ### Added
 
@@ -25,6 +25,7 @@ All notable changes to this project are recorded here. The format follows
   consecutive-call regression tests. `--clear` is advertised consistently in
   `work.finish` and disposition hints; `RESEARCH_REQUIRED_OR_WAIVE` and
   `GATE_BLOCKED` hints give concrete repair commands.
+- 580 `node:test` cases.
 
 ## [0.32.0] - 2026-12-24
 
@@ -2187,3 +2188,4 @@ has no replacement. Both stay marked deprecated/expert.
 [0.30.0]: https://github.com/amsonix/trellis/releases/tag/v0.30.0
 [0.31.0]: https://github.com/amsonix/trellis/releases/tag/v0.31.0
 [0.32.0]: https://github.com/amsonix/trellis/releases/tag/v0.32.0
+[0.33.0]: https://github.com/amsonix/trellis/releases/tag/v0.33.0
