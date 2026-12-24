@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError } from './errors.mjs';
-import { appendDurable, ensureDir, nowIso, parseMarkdownTable, readText, writeText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
+import { appendDurable, ensureDir, escapeCell, nowIso, parseMarkdownTable, readText, writeText, splitTableRow, syncDirectory, syncFile } from './util.mjs';
 import { TASKS_FILE, isTaskId } from './tasks.mjs';
 
 // Thresholds from the board-scaling research: a 1 MB board costs about 100 ms
@@ -120,10 +120,6 @@ const GRAPH_HEADERS = new Set([
 
 function normalizeHeader(value) {
   return String(value).toLowerCase().replace(/[\s_.:-]+/g, '');
-}
-
-function escapeCell(value) {
-  return String(value ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
 /**

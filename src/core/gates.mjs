@@ -145,10 +145,10 @@ export async function gateDigest(root, gateId, { legacy = false } = {}) {
   return { hash: hash.digest('hex'), files, structures };
 }
 
-export async function gateChanges(root, state) {
+export async function gateChanges(root, state, gateIds = PROJECT_GATES) {
   const stale = [];
   const drift = [];
-  for (const gateId of PROJECT_GATES) {
+  for (const gateId of gateIds) {
     const gate = state.gates?.[gateId];
     if (!gate || gate.status !== 'passed' || !gate.digest?.files) continue;
     const current = await gateDigest(root, gateId);
@@ -179,7 +179,7 @@ export async function driftedGates(root, state) {
   return (await gateChanges(root, state)).drift;
 }
 
-export function isWaiverExpired(record, now = Date.now()) {
+function isWaiverExpired(record, now = Date.now()) {
   const until = record?.waiver?.until;
   if (!until) return false;
   const at = Date.parse(until);
@@ -202,21 +202,40 @@ export function activeProjectGates(state) {
   return PROJECT_GATES.filter((id) => set.has(id));
 }
 
+export function gateStatus(gate) {
+  if (gate?.status === 'waived' && isWaiverExpired(gate)) return 'expired';
+  return gate?.status ?? 'pending';
+}
+
+function satisfied(gate) {
+  const status = gateStatus(gate);
+  return status === 'passed' || status === 'waived';
+}
+
 export function gateSatisfied(state, gateId) {
-  if (!gateActive(state, gateId)) return true;
-  const gate = state.gates?.[gateId];
-  if (gate?.status === 'passed') return true;
-  return gate?.status === 'waived' && !isWaiverExpired(gate);
+  return !gateActive(state, gateId) || satisfied(state.gates?.[gateId]);
 }
 
 export function taskGateSatisfied(state, taskId) {
-  if (!gateActive(state, 'G5')) return true;
-  const gate = state.taskGates?.[taskId];
-  return gate?.status === 'passed' || gate?.status === 'waived';
+  return !gateActive(state, 'G5') || satisfied(state.taskGates?.[taskId]);
 }
 
-export function firstUnsatisfiedProjectGate(state) {
-  return activeProjectGates(state).find((id) => !gateSatisfied(state, id)) ?? null;
+export function expiredTaskWaivers(state, tasks) {
+  if (!gateActive(state, 'G5')) return [];
+  const checks = [];
+  for (const task of tasks) {
+    const gate = state.taskGates?.[task.id];
+    if (task.status === 'canceled' || gateStatus(gate) !== 'expired') continue;
+    const until = gate.waiver.until;
+    checks.push(makeCheck('GATE_WAIVER_EXPIRED', 'fail',
+      `G5 waiver for ${task.id} expired at ${until}; review the task or renew the waiver`,
+      { stage: 'executing', gate: 'G5', task: task.id, until }));
+  }
+  return checks;
+}
+
+export function firstUnsatisfiedProjectGate(state, stale = []) {
+  return activeProjectGates(state).find((id) => !gateSatisfied(state, id) || stale.some((item) => item.gate === id)) ?? null;
 }
 
 function previousGatePending(state, gateId) {
@@ -229,15 +248,20 @@ function previousGatePending(state, gateId) {
   return null;
 }
 
-export function computeStage(state, tasks) {
-  if (gateSatisfied(state, 'G7')) return 'maintained';
-  if (gateSatisfied(state, 'G6')) return 'releasing';
+export function computeStage(state, tasks, stale = []) {
+  const complete = tasks.every((task) => task.status === 'done' || task.status === 'canceled');
+  const integrated = gateSatisfied(state, 'G6') && !stale.some((item) => item.gate === 'G6');
+  // An explicit integration waiver can cover unfinished tasks. An earlier
+  // approval cannot cover new work or an expired task waiver.
+  if (integrated && (complete || state.gates?.G6?.status === 'waived') && expiredTaskWaivers(state, tasks).length === 0) {
+    return gateSatisfied(state, 'G7') && !stale.some((item) => item.gate === 'G7') ? 'maintained' : 'releasing';
+  }
   const active = activeProjectGates(state);
   for (const id of ['G0', 'G1', 'G2', 'G3']) {
     if (active.includes(id) && !gateSatisfied(state, id)) return GATE_DEFS[id].stage;
   }
   if (active.includes('G4') && !gateSatisfied(state, 'G4')) return GATE_DEFS.G4.stage;
-  if (tasks.length > 0 && tasks.every((task) => task.status === 'done')) return 'integrating';
+  if (tasks.length > 0 && complete) return 'integrating';
   return 'executing';
 }
 
@@ -246,12 +270,11 @@ export function gateSummary(state) {
   for (const id of Object.keys(GATE_DEFS)) {
     const gate = state.gates?.[id];
     const active = gateActive(state, id);
-    const expired = active && gate?.status === 'waived' && isWaiverExpired(gate);
     summary[id] = {
       id,
       title: GATE_DEFS[id].title,
       active,
-      status: !active ? 'skipped' : expired ? 'expired' : gate?.status ?? 'pending',
+      status: active ? gateStatus(gate) : 'skipped',
       approvedBy: gate?.approvedBy ?? null,
       at: gate?.at ?? null,
       note: gate?.note ?? null,
@@ -302,7 +325,47 @@ async function gateProvenance(root, gateId, { tasks, state }) {
   return base;
 }
 
-export async function gateChecks(root, gateId, { profile, state, tasks, taskId = null }) {
+// Project the same record obligations in the inbox before integration is due.
+export function integrationRecordChecks(records, tasks) {
+  const checks = [];
+  const sourceRefs = new Set();
+  const activeRefs = new Set();
+  for (const task of tasks) {
+    for (const ref of (task.source ?? '').split(',').map((part) => part.trim())) {
+      sourceRefs.add(ref);
+      if (task.status !== 'canceled') activeRefs.add(ref);
+    }
+  }
+  for (const record of records.filter((item) => item.kind === 'decision' && item.status === 'resolved' && item.followUp === 'required')) {
+    if (!sourceRefs.has(`RECORD#${record.id}`)) {
+      checks.push(
+        makeCheck(
+          'DECISION_UNFULFILLED',
+          'fail',
+          `decision ${record.id} requires a follow-up task but no task has RECORD#${record.id} in Source`,
+          { gate: 'G6', record: record.id }
+        )
+      );
+    } else if (!activeRefs.has(`RECORD#${record.id}`)) {
+      checks.push(makeCheck('DECISION_FOLLOW_UP_CANCELED', 'warn',
+        `Only canceled tasks reference decision ${record.id}. Confirm whether replacement work is needed.`,
+        { gate: 'G6', record: record.id }));
+    }
+  }
+  for (const record of records.filter((item) => item.status === 'open')) {
+    checks.push(
+      makeCheck(
+        record.kind === 'decision' ? 'DECISION_OPEN' : 'GAP_OPEN',
+        record.kind === 'decision' || record.severity === 'high' ? 'fail' : 'warn',
+        `${record.id} (${record.kind}) from ${record.fromTask ?? 'project'} is still open: ${record.text}`,
+        { gate: 'G6', record: record.id, task: record.fromTask }
+      )
+    );
+  }
+  return checks;
+}
+
+export async function gateChecks(root, gateId, { profile, state, tasks, taskId = null, records = null, preview = null }) {
   const definition = GATE_DEFS[gateId];
   if (!definition) throw new UsageError(`unknown gate '${gateId}'`);
   const checks = [];
@@ -438,37 +501,12 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
           })
         );
       }
-      checks.push(...(await verifyTaskEvidence(root, taskId)));
+      checks.push(...(await verifyTaskEvidence(root, taskId, { preview, task })));
     }
   }
 
   if (gateId === 'G6') {
-    const records = await listRecords(root);
-    const sourceRefs = new Set(
-      tasks.flatMap((task) => (task.source ?? '').split(',').map((part) => part.trim()).filter(Boolean))
-    );
-    for (const record of records.filter((item) => item.kind === 'decision' && item.status === 'resolved' && item.followUp === 'required')) {
-      if (!sourceRefs.has(`RECORD#${record.id}`)) {
-        checks.push(
-          makeCheck(
-            'DECISION_UNFULFILLED',
-            'fail',
-            `decision ${record.id} requires a follow-up task but no task has RECORD#${record.id} in Source`,
-            { gate: 'G6', record: record.id }
-          )
-        );
-      }
-    }
-    for (const record of records.filter((item) => item.status === 'open')) {
-      checks.push(
-        makeCheck(
-          record.kind === 'decision' ? 'DECISION_OPEN' : 'GAP_OPEN',
-          record.kind === 'decision' || record.severity === 'high' ? 'fail' : 'warn',
-          `${record.id} (${record.kind}) from ${record.fromTask ?? 'project'} is still open: ${record.text}`,
-          { gate: 'G6', record: record.id, task: record.fromTask }
-        )
-      );
-    }
+    checks.push(...integrationRecordChecks(records ?? await listRecords(root), tasks));
     if (tasks.length === 0) {
       // Distinct from the board-level TASKS_EMPTY: the board may parse fine but
       // have nothing to integrate.
@@ -492,7 +530,7 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
           })
         );
       }
-      checks.push(...(await verifyTaskEvidence(root, task.id)));
+      checks.push(...(await verifyTaskEvidence(root, task.id, { preview, task })));
       if (!taskGateSatisfied(state, task.id)) {
         checks.push(
           makeCheck('TASK_REVIEW_MISSING', 'fail', `task ${task.id} has not passed G5`, {
@@ -505,6 +543,7 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
   }
 
   if (gateId === 'G7') {
+    checks.push(...expiredTaskWaivers(state, tasks));
     const operationsRequired = profile.requiredArtifacts.includes('OPERATIONS');
     if (!operationsRequired) {
       checks.push(
@@ -549,13 +588,13 @@ export async function approveGate(root, gateId, { by, note = null, taskId = null
       });
     }
     const existing = state.taskGates?.[taskId];
-    if (existing?.status === 'passed' || (existing?.status === 'waived' && !isWaiverExpired(existing))) {
+    if (satisfied(existing)) {
       throw new RefusedError('GATE_ALREADY_SATISFIED', `${gateId} for ${taskId} is already ${existing.status}`, { gate: gateId, task: taskId });
     }
   } else {
     const gate = state.gates[gateId];
     const isStale = stale.some((item) => item.gate === gateId);
-    if ((gate.status === 'passed' || (gate.status === 'waived' && !isWaiverExpired(gate))) && !isStale) {
+    if (satisfied(gate) && !isStale) {
       throw new RefusedError('GATE_ALREADY_SATISFIED', `${gateId} is already ${gate.status}`, { gate: gateId });
     }
     if (!isStale) {

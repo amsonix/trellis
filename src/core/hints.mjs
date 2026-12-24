@@ -59,7 +59,7 @@ export const HINTS = {
   // Records
   RECORD_UNKNOWN: 'run `trellis record list` to see the ids',
   RECORD_RESOLVED: 'it is already resolved; `trellis record show <R-NNN>` shows the answer',
-  RECORD_RESOLVE_ROLE: 'resolve it as a human: `trellis record resolve <R-NNN> --resolution <text> --follow-up none --by human:<name>`',
+  RECORD_RESOLVE_ROLE: 'have a human choose required for follow-up work or none to close: `trellis record resolve <R-NNN> --resolution <text> --follow-up <required|none> --by human:<name>`',
 
   // Leases
   LEASE_CONFLICT: 'release the competing lease, or `trellis lease status` to see its holder',
@@ -85,6 +85,13 @@ export const HINTS = {
   // Board and artifacts
   TASKS_TABLE_MISSING: 'restore the Markdown table in `.trellis/docs/TASKS.md`, then `trellis check`',
   TASK_INVALID: 'run `trellis check` to see which rule failed',
+  PROPOSAL_UNCONFIRMED: 'check the global decision and human resolution with `trellis record show <R-NNN>`',
+  PROPOSAL_NOT_STORED: 'inspect `trellis record show <R-NNN>` and use the original JSON with `--from-proposal` or submit a fresh draft for review',
+  PROPOSAL_SUPERSEDED: 'inspect `trellis context --inbox --limit 0` and check the latest resolution before registering with `--from-decision` or the matching file',
+  PROPOSAL_CONFLICT: 'inspect `trellis context --inbox --limit 0`, then run the chosen decision’s `--reconcile` command for fresh human review',
+  PROPOSAL_ALREADY_LINKED: 'inspect the tasks linked to this decision with `trellis task list --limit 0 --json`',
+  PROPOSAL_SCOPE: 'choose an open change covering all proposed paths from `trellis change list` or use `--change new` for a new change',
+  PROPOSAL_STALE: 'check the linked tasks and `trellis milestone list` for changed fields or exits before regenerating the proposal',
 
   // Project state
   ALREADY_INITIALIZED: 'run `trellis status --dir <dir>` to use the existing project, or remove `.trellis/` to start over',

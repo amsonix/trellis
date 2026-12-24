@@ -111,6 +111,36 @@ test('read tools answer from the project directory', async () => {
       assert.equal(payload(context).stage, 'intake');
       assert.equal(payload(context).gate.id, 'G0');
       assert.equal(payload(context).next.needsUser, true);
+      const inbox = payload(await call(client, 'trellis_context', { dir, inbox: true, limit: 0 })).inbox;
+      assert.equal(inbox.gate.id, 'G0');
+      assert.deepEqual(inbox.gate.approvers, ['human']);
+      assert.equal(inbox.gate.blocked, false);
+      const request = payload(await call(client, 'trellis_context', { dir, approval: true, limit: 1 }));
+      assert.equal(request.approval.id, inbox.gate.id);
+      assert.equal(request.approval.actions[0].command, inbox.gate.command);
+      assert.deepEqual(request.approval.artifacts, ['PROJECT']);
+      const mixed = await call(client, 'trellis_context', { dir, approval: true, inbox: true });
+      assert.equal(mixed.result.isError, true);
+      const review = await call(client, 'trellis_context', {
+        dir, requirement: 'Bootstrap', scope: 'src/feature', milestone: 'M1', limit: 1
+      });
+      const assessment = payload(review).intake.assessment;
+      assert.deepEqual(assessment.tasks.items[0].reasons, ['text', 'scope']);
+      assert.equal(assessment.milestones.items[0].id, 'M1');
+      assert.equal(assessment.milestones.truncated, true);
+      const proposal = await call(client, 'trellis_context', {
+        dir, requirement: 'Bootstrap', proposal: true, acceptance: 'Runs offline', verification: 'npm test'
+      });
+      const draft = payload(proposal).intake.proposal;
+      assert.equal(draft.reuse.id, 'T-001');
+      assert.equal(draft.tasks[0].acceptance, 'Runs offline');
+      assert.match(draft.text, /npm test/);
+      const split = await call(client, 'trellis_context', {
+        dir, requirement: 'Reports', proposal: true, draftTasks: [{ title: 'Data' }, { title: 'UI', dependsOn: ['P1'] }]
+      });
+      assert.deepEqual(payload(split).intake.proposal.tasks[1].dependsOn, ['P1']);
+      assert.deepEqual(payload(split).intake.proposal.diff.dependencies, [{ task: 'P2', needs: 'P1', status: 'draft' }]);
+      assert.match(payload(split).intake.proposal.text, /P2 needs P1 \[draft\]/);
       const guide = await call(client, 'trellis_guide', { topic: 'RESEARCH' });
       assert.equal(payload(guide).gate, 'G1');
       assert.match(payload(guide).text, /^# G1 Research guide/);

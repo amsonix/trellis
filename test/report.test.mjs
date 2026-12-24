@@ -34,6 +34,7 @@ test('a blocked task is reported with its note', async () => {
     const gap = report.gaps.find((item) => item.code === 'DECISION_OPEN');
     assert.ok(gap);
     assert.match(gap.message, /waiting for the API key/);
+    assert.match(gap.action, /--follow-up <required\|none> --by human:/);
   } finally {
     await cleanup(dir);
   }

@@ -18,7 +18,7 @@ async function appendArchive(root, leases) {
   await appendDurable(file, `${leases.map((lease) => JSON.stringify(lease)).join('\n')}\n`);
 }
 
-async function loadLeases(root) {
+async function loadLeases(root, { migrate = true } = {}) {
   const file = leasesPath(root);
   let data;
   try {
@@ -31,7 +31,7 @@ async function loadLeases(root) {
   const released = items.filter((lease) => lease.state !== 'held');
   const held = items.filter((lease) => lease.state === 'held');
   // Older ledgers kept released leases forever; move them to the archive once.
-  if (released.length > 0) {
+  if (migrate && released.length > 0) {
     await appendArchive(root, released);
     await writeJson(file, { schemaVersion: 2, items: held });
   }
@@ -45,8 +45,8 @@ async function saveLeases(root, ledger) {
   });
 }
 
-export async function leaseStatus(root) {
-  const ledger = await loadLeases(root);
+export async function leaseStatus(root, options) {
+  const ledger = await loadLeases(root, options);
   return ledger.items.filter((lease) => lease.state === 'held');
 }
 

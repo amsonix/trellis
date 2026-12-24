@@ -2,7 +2,10 @@ import path from 'node:path';
 import { META_DIR } from './constants.mjs';
 import { RefusedError, UsageError, ProtocolError } from './errors.mjs';
 import { exists, nowIso, parseActor, syncFile, syncDirectory, appendDurable, readText } from './util.mjs';
+import { sourceMap } from './coverage.mjs';
 import { parseTasks, isTaskId } from './tasks.mjs';
+import { proposalSnapshot } from './proposal.mjs';
+import { compareProposals, proposalHistory } from './revision.mjs';
 
 const RECORDS_FILE = `${META_DIR}/records.jsonl`;
 
@@ -18,7 +21,7 @@ async function appendEvent(file, event) {
   await appendDurable(file, `${JSON.stringify(event)}\n`);
 }
 
-async function loadRecords(root) {
+async function loadRecords(root, onSnapshot) {
   const file = recordsPath(root);
   if (!(await exists(file))) return new Map();
   const text = await readText(file);
@@ -36,10 +39,12 @@ async function loadRecords(root) {
       throw new ProtocolError('RECORDS_CORRUPT', `records log corrupt at line ${i + 1}`, { file, line: i + 1 }, 4);
     }
     if (event.type === 'add') {
+      if (event.proposal) onSnapshot?.(event.id, event.proposal);
       map.set(event.id, {
         id: event.id,
         kind: event.kind,
         text: event.text,
+        ...(event.proposal ? { hasProposal: true } : {}),
         fromTask: event.fromTask ?? null,
         severity: event.severity ?? 'medium',
         owner: event.owner ?? null,
@@ -65,24 +70,27 @@ async function loadRecords(root) {
   return map;
 }
 
-// A record can name a task in its text without having been filed from it:
-// 292 of 309 records in a real board name a T-id, but only 12 carry
-// `fromTask`. Both are the same claim, so both count.
-function namesTask(record, taskId) {
-  if (record.fromTask === taskId) return true;
+// A global decision can predate the task. Its Source link is as important
+// as the originating task or an explicit mention in the record text.
+export function recordsForTask(records, taskId, source) {
+  const refs = new Set(String(source ?? '').split(',').map((part) => part.trim()));
   const escaped = String(taskId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^A-Za-z0-9-])${escaped}(?![A-Za-z0-9-])`).test(record.text ?? '');
+  const mention = new RegExp(`(^|[^A-Za-z0-9-])${escaped}(?![A-Za-z0-9-])`);
+  return records.filter((record) =>
+    refs.has(`RECORD#${record.id}`) || record.fromTask === taskId || mention.test(record.text ?? '')
+  );
 }
 
-export async function listRecords(root, { openOnly = false, kind = null, fromTask = null, status = null, severity = null, related = null } = {}) {
+export async function listRecords(root, { openOnly = false, kind = null, fromTask = null, status = null, severity = null, related = null, source } = {}) {
   const records = [...(await loadRecords(root)).values()];
-  return records
+  if (related && source === undefined) source = sourceMap((await parseTasks(root)).tasks ?? []).get(related);
+  const selected = related ? recordsForTask(records, related, source) : records;
+  return selected
     .filter((record) => (openOnly ? record.status === 'open' : true))
     .filter((record) => (kind ? record.kind === kind : true))
     .filter((record) => (fromTask ? record.fromTask === fromTask : true))
     .filter((record) => (status ? record.status === status : true))
     .filter((record) => (severity ? record.severity === severity : true))
-    .filter((record) => (related ? namesTask(record, related) : true))
     .sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
 }
 
@@ -93,7 +101,16 @@ function nextId(records) {
   return `R-${String(n).padStart(3, '0')}`;
 }
 
-export async function addRecord(root, { kind, text, fromTask = null, severity = 'medium', owner = null, by, global = false }) {
+export async function addRecord(root, { kind, text, fromTask = null, severity = 'medium', owner = null, by, global = false, proposal }) {
+  let snapshot;
+  if (proposal !== undefined) {
+    if (kind !== undefined || text !== undefined || fromTask || global) {
+      throw new UsageError('Supply proposal separately from kind, text, from and global');
+    }
+    ({ text, snapshot } = proposalSnapshot(proposal));
+    kind = 'decision';
+    global = true;
+  }
   if (!KINDS.includes(kind)) throw new UsageError('--kind must be gap or decision');
   if (!text || String(text).trim() === '') throw new UsageError('record needs --text');
   if (!by) throw new UsageError('record needs --by <role>:<name>');
@@ -126,8 +143,53 @@ export async function addRecord(root, { kind, text, fromTask = null, severity = 
     createdAt: nowIso(),
     by: String(by).trim()
   };
-  await appendEvent(recordsPath(root), record);
+  await appendEvent(recordsPath(root), snapshot ? { ...record, proposal: snapshot } : record);
+  if (snapshot) record.hasProposal = true;
   return { ...record, status: 'open', resolution: null, resolvedAt: null, resolvedBy: null };
+}
+
+function restoreProposal(record, stored) {
+  if (record.kind !== 'decision' || record.fromTask || !stored) {
+    throw new RefusedError('PROPOSAL_NOT_STORED', `${record.id} has no saved global proposal`, { decision: record.id });
+  }
+  try {
+    const { text, snapshot } = proposalSnapshot(stored, record.text);
+    return { ...snapshot, text };
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    throw new RefusedError('PROPOSAL_STALE', `${record.id} saved fields disagree with its review text`, { decision: record.id });
+  }
+}
+
+export async function proposalLedger(root, ids) {
+  const snapshots = new Map();
+  const ledger = await loadRecords(root, (key, snapshot) => {
+    if (!ids || ids.includes(key)) snapshots.set(key, snapshot);
+  });
+  return {
+    records: [...ledger.values()],
+    milestoneFor: (id) => snapshots.get(id)?.milestone?.id,
+    restore: (record) => restoreProposal(record, snapshots.get(record.id))
+  };
+}
+
+export async function proposalRecords(root, id, compareTo) {
+  const { records, restore } = await proposalLedger(root, [id, compareTo]);
+  const record = await getRecord(root, id, records);
+  const proposal = restore(record);
+  if (compareTo !== undefined) {
+    const other = await getRecord(root, compareTo, records);
+    const after = id === compareTo ? proposal : restore(other);
+    return { records, record, proposal, other, after };
+  }
+  return { records, record, proposal };
+}
+
+export async function showProposal(root, id, compareTo) {
+  const { records, record, proposal, other, after } = await proposalRecords(root, id, compareTo);
+  if (other) return compareProposals(record, proposal, other, after);
+  const { status, resolution, resolvedBy, followUp } = record;
+  return { decision: id, status, resolution, resolvedBy, followUp, proposal, history: proposalHistory(records, id) };
 }
 
 export async function resolveRecord(root, id, { resolution, by, followUp = null }) {
@@ -181,11 +243,8 @@ export async function recordSummary(root) {
   };
 }
 
-export async function recordRefsForTask(root, taskId, { limit = 3, records = null } = {}) {
-  // Callers that need refs for many tasks pass the ledger in once: reading
-  // records.jsonl per ready task made `next` O(ready × records).
-  const all = records ?? (await listRecords(root));
-  const matched = all.filter((record) => namesTask(record, taskId));
+export async function recordRefsForTask(root, taskId, { limit = 3, records = null, source } = {}) {
+  const matched = records ? recordsForTask(records, taskId, source) : await listRecords(root, { related: taskId, source });
   const open = matched
     .filter((record) => record.status === 'open')
     .slice(0, limit)
@@ -197,8 +256,8 @@ export async function recordRefsForTask(root, taskId, { limit = 3, records = nul
   return { open, conclusions, openTotal: matched.filter((record) => record.status === 'open').length };
 }
 
-export async function getRecord(root, id) {
-  const record = (await loadRecords(root)).get(id);
+export async function getRecord(root, id, records = null) {
+  const record = records ? records.find((item) => item.id === id) : (await loadRecords(root)).get(id);
   if (!record) {
     throw new RefusedError(
       'RECORD_UNKNOWN',

@@ -13,6 +13,8 @@ import { PROTOCOL_VERSION } from '../core/constants.mjs';
 import {
   initProject,
   projectStatus,
+  proposalStatus,
+  proposalImpact,
   projectContext,
   runChecks,
   nextAction,
@@ -23,7 +25,7 @@ import {
   taskShow,
   listProfiles
 } from '../core/project.mjs';
-import { listRecords, addRecord, resolveRecord, getRecord } from '../core/records.mjs';
+import { listRecords, getRecord, showProposal } from '../core/records.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport } from '../core/reports.mjs';
 import { searchProject } from '../core/search.mjs';
 import { paginate, taskCard, fullTask, recordCard, childrenOf } from '../core/page.mjs';
@@ -34,6 +36,9 @@ import { listGuides, readGuide } from '../core/guides.mjs';
 import { planCoverage } from '../core/coverage.mjs';
 import {
   addTask,
+  registerProposal,
+  addRecord,
+  resolveRecord,
   askTask,
   answerTask,
   claimTask,
@@ -52,7 +57,7 @@ import {
 import { parseTasks } from '../core/tasks.mjs';
 import { leaseStatus } from '../core/lease.mjs';
 import { exportA2A } from '../core/export-a2a.mjs';
-import { ProtocolError, RefusedError } from '../core/errors.mjs';
+import { ProtocolError, RefusedError, UsageError } from '../core/errors.mjs';
 
 const SERVER_INFO = { name: 'trellis', version: PROTOCOL_VERSION };
 const PROTOCOL_FALLBACK = '2025-06-18';
@@ -71,9 +76,20 @@ const dirProp = text('Project directory. Defaults to TRELLIS_DIR, then the curre
 const readTools = [
   {
     name: 'trellis_status',
-    description: 'Project stage, gates, task counts and blocking checks.',
-    inputSchema: object({ dir: dirProp }),
-    run: (args) => projectStatus(dirOf(args))
+    description: 'Project stage, gates, task counts and blocking checks. Trace a proposal or preview the impact of a requested change.',
+    inputSchema: object({
+      dir: dirProp, proposal: text('Decision, task, change or milestone ID, e.g. R-001, T-001, C-001 or M1.'),
+      impact: text('Requested change. Preview affected tasks, completed work, retests and gate effects.'),
+      scope: text('Optional comma-separated relative paths to narrow the starting tasks for impact.')
+    }),
+    run: (args) => {
+      if (args.impact !== undefined) {
+        if (args.proposal === undefined) throw new UsageError('impact needs proposal');
+        return proposalImpact(dirOf(args), args.proposal, { requirement: args.impact, scope: args.scope });
+      }
+      if (args.scope !== undefined) throw new UsageError('scope needs impact');
+      return args.proposal === undefined ? projectStatus(dirOf(args)) : proposalStatus(dirOf(args), args.proposal);
+    }
   },
   {
     name: 'trellis_check',
@@ -111,9 +127,45 @@ const readTools = [
     description: 'One read-only view of stage, gate, candidate tasks with read sets, active tasks, records, leases, blocking checks and the next command. Use instead of stitching status, next, brief and task show.',
     inputSchema: object({
       dir: dirProp,
-      role: text('Role or actor to filter candidates; executor:alice also scopes leases.')
+      role: text('Role or actor to filter candidates; executor:alice also scopes leases.'),
+      approval: { type: 'boolean', description: 'Read-only gate request with changes, evidence, blockers and CLI templates for an independent approver. Use separately from inbox and requirement.' },
+      inbox: { type: 'boolean', description: 'Compact pending gate, human decisions, follow-ups, gaps, checks and lease conflicts. Use separately from requirement.' },
+      requirement: text('Preview related work, decisions, roadmap exits and approval impact before proposing a request.'),
+      scope: text('With requirement: comma-separated project paths to check for overlap and leases.'),
+      milestone: text('With requirement: inspect a proposed milestone, e.g. M1.'),
+      proposal: { type: 'boolean', description: 'With requirement, return read-only intake.proposal.text and .diff for new tasks, scope overlaps, dependencies and exit coverage.' },
+      extend: text('With requirement, extend a registered decision (R-NNN) using edits and/or draftTasks for fresh review.'),
+      fromProposal: { type: 'object', description: 'Revise a complete saved proposal with edits. Requires fresh human confirmation before registration.' },
+      fromDecision: text('Revise a stored proposal by decision ID instead of passing fromProposal and decision.'),
+      decision: text('With fromProposal: select a matching base decision if more than one exists.'),
+      reconcile: { type: 'boolean', description: 'Choose the supplied version over conflicting required revisions for fresh human review. Edits are optional.' },
+      edits: {
+        type: 'object', description: 'With extend, patch task IDs (acceptance, verification, dependsOn including new P keys). For revisions, use original draft keys or null to remove.',
+        additionalProperties: { type: ['object', 'null'] }
+      },
+      exit: { type: 'integer', minimum: 1, description: 'For a single draft: exit index on the requested milestone.' },
+      acceptance: text('With proposal: acceptance for a single draft.'),
+      verification: text('With proposal: how to verify a single draft.'),
+      draftTasks: {
+        type: 'array', minItems: 1,
+        description: 'With proposal: ordered drafts P1, P2, ... Supply acceptance and verification per draft.',
+        items: object({
+          title: text('Proposed task title.'),
+          scope: text('Comma-separated relative paths, defaults to the request scope.'),
+          acceptance: text('Expected result.'),
+          verification: text('How to check the result.'),
+          dependsOn: { type: 'array', items: text('Existing task ID or earlier draft key, e.g. P1.') },
+          exit: { type: 'integer', minimum: 1, description: 'Exit index on the explicitly requested milestone.' }
+        }, ['title'])
+      },
+      limit: { type: 'integer', minimum: 0, description: 'Items per group (inbox/approval 5, requirement 10, 0 for all).' }
     }),
-    run: (args) => projectContext(dirOf(args), { role: args.role ?? null })
+    run: (args) => projectContext(dirOf(args), {
+      role: args.role, inbox: args.inbox, approval: args.approval, requirement: args.requirement, scope: args.scope, milestone: args.milestone, limit: args.limit,
+      proposal: args.proposal, exit: args.exit, acceptance: args.acceptance, verification: args.verification,
+      draftTasks: args.draftTasks, extend: args.extend, fromProposal: args.fromProposal, fromDecision: args.fromDecision, edits: args.edits,
+      decision: args.decision, reconcile: args.reconcile
+    })
   },
   {
     name: 'trellis_guide',
@@ -264,8 +316,13 @@ const readTools = [
   {
     name: 'trellis_record_show',
     description: 'Read one record in full. Use after trellis_record_list shows a summary; not for listing (use trellis_record_list).',
-    inputSchema: object({ dir: dirProp, record: text('Record id.') }, ['record']),
-    run: (args) => getRecord(dirOf(args), args.record)
+    inputSchema: object({
+      dir: dirProp, record: text('Record id.'),
+      proposal: { type: 'boolean', description: 'Recover the saved proposal, resolution and version history.' },
+      compareTo: text('Compare to this decision by direct revision mapping or displayed draft key.')
+    }, ['record']),
+    run: (args) => args.proposal === true || args.compareTo !== undefined
+      ? showProposal(dirOf(args), args.record, args.compareTo) : getRecord(dirOf(args), args.record)
   },
   {
     name: 'trellis_task_reports',
@@ -317,10 +374,13 @@ const writeTools = [
   {
     name: 'trellis_task_add',
     description:
-      'Add a task row to .trellis/docs/TASKS.md from a requirement or a bug report. Validates milestone, role, acceptance, verification and write scope before writing.',
-    inputSchema: object(
-      {
+      'Add one task or register a confirmed batch with fromDecision (or proposal and decision), change, by and optional dir.',
+    inputSchema: {
+      ...object({
         dir: dirProp,
+        proposal: { type: 'object', description: 'Complete intake.proposal from trellis_context.' },
+        fromDecision: text('Register a saved, human-confirmed proposal by decision ID.'),
+        decision: text('Global decision ID for the exact proposal, resolved by a human with followUp required.'),
         title: text('What must be done.'),
         scope: text('Comma-separated write paths.'),
         acceptance: text('What makes it done.'),
@@ -329,16 +389,29 @@ const writeTools = [
         milestone: text('Milestone id from ROADMAP. Defaults to the first milestone.'),
         dependsOn: text('Comma-separated task ids.'),
         priority: { type: 'string', enum: ['high', 'medium', 'low'], description: 'Scheduling priority; defaults to medium.' },
-        followUpOf: text('Parent task id for execution-time work that must not re-open the plan gates.'),
+        followUpOf: text('Parent task id for in-scope execution work. Signed G4 graph changes require reapproval.'),
         parent: text('Parent task id for containment: this task is part of that parent.'),
         source: text('Document source, e.g. ROADMAP#M2/exit-1.'),
+        change: text('Open change ID such as C-001. With a confirmed proposal only, pass "new" to open a change from the reviewed tasks in the same call.'),
         force: { type: 'boolean', description: 'Human only: exceed TRELLIS_MAX_OPEN.' },
         by: text('Actor as role:name.')
-      },
-      ['title', 'scope', 'acceptance', 'verification', 'by']
-    ),
-    run: (args) =>
-      addTask(dirOf(args), {
+      }, ['by']),
+      oneOf: [
+        { required: ['title', 'scope', 'acceptance', 'verification'] },
+        { required: ['proposal', 'decision', 'change'] },
+        { required: ['fromDecision', 'change'] }
+      ]
+    },
+    run: (args) => {
+      if (args.proposal !== undefined || args.fromDecision !== undefined) {
+        const extra = Object.keys(args).find((key) => !['dir', 'proposal', 'decision', 'fromDecision', 'change', 'by'].includes(key));
+        if (extra) throw new UsageError(`proposal cannot be combined with ${extra}`);
+        return registerProposal(dirOf(args), args.proposal, {
+          decision: args.decision, fromDecision: args.fromDecision, change: args.change, by: args.by
+        });
+      }
+      if (args.decision !== undefined) throw new UsageError('decision needs proposal');
+      return addTask(dirOf(args), {
         title: args.title,
         role: args.role ?? 'executor',
         scope: args.scope,
@@ -350,9 +423,11 @@ const writeTools = [
         followUpOf: args.followUpOf ?? null,
         parent: args.parent ?? null,
         source: args.source ?? null,
+        change: args.change ?? null,
         force: Boolean(args.force),
         by: args.by
-      })
+      });
+    }
   },
   {
     name: 'trellis_task_ask',
@@ -439,26 +514,30 @@ const writeTools = [
   },
   {
     name: 'trellis_record_add',
-    description: 'Persist a gap or decision so it is not forgotten after a task completes.',
-    inputSchema: object({
-      dir: dirProp,
-      kind: text('gap or decision.'),
-      text: text('What the gap or decision is.'),
-      from: text('Source task id.'),
-      severity: text('high, medium or low.'),
-      owner: text('Actor responsible.'),
-      global: { type: 'boolean', description: 'Create a project-level record instead of linking a task.' },
-      by: text('Actor as role:name.')
-    }, ['kind', 'text', 'by']),
+    description: 'Persist a gap or decision. Supply proposal and by for a recoverable global review.',
+    inputSchema: {
+      ...object({
+        dir: dirProp,
+        proposal: { type: 'object', description: 'Complete intake.proposal. Omit kind, text, from and global.' },
+        kind: text('gap or decision.'),
+        text: text('What the gap or decision is.'),
+        from: text('Source task id.'),
+        severity: text('high, medium or low.'),
+        owner: text('Actor responsible.'),
+        global: { type: 'boolean', description: 'Create a project-level record instead of linking a task.' },
+        by: text('Actor as role:name.')
+      }, ['by']),
+      oneOf: [{ required: ['proposal'] }, { required: ['kind', 'text'] }]
+    },
     run: (args) => addRecord(dirOf(args), {
-      kind: args.kind, text: args.text, fromTask: args.from ?? null,
+      proposal: args.proposal, kind: args.kind, text: args.text, fromTask: args.from ?? null,
       severity: args.severity ?? 'medium', owner: args.owner ?? null, by: args.by,
       global: args.global === true
     })
   },
   {
     name: 'trellis_record_resolve',
-    description: 'Resolve a record; decisions require a human.',
+    description: 'Decisions require a human to resolve the record and specify followUp (required or none).',
     inputSchema: object({
       dir: dirProp,
       record: text('Record id.'),

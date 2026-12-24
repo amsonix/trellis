@@ -51,6 +51,7 @@ export function recordCard(record) {
   return {
     id: record.id,
     kind: record.kind,
+    ...(record.hasProposal ? { hasProposal: true } : {}),
     status: record.status,
     severity: record.severity,
     fromTask: record.fromTask,

@@ -73,9 +73,14 @@ export async function syncDirectory(dir) {
 export async function writeText(file, text) {
   await ensureDir(path.dirname(file));
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  await fs.writeFile(tmp, text, 'utf8');
-  await syncFile(tmp);
-  await renameWithRetry(tmp, file);
+  try {
+    await fs.writeFile(tmp, text, 'utf8');
+    await syncFile(tmp);
+    await renameWithRetry(tmp, file);
+  } catch (error) {
+    await removeFile(tmp).catch(() => {});
+    throw error;
+  }
   await syncDirectory(path.dirname(file));
 }
 
@@ -84,18 +89,24 @@ export async function readJson(file) {
 }
 
 export async function writeJson(file, value) {
-  await ensureDir(path.dirname(file));
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  await fs.writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-  await syncFile(tmp);
-  await renameWithRetry(tmp, file);
-  await syncDirectory(path.dirname(file));
+  await writeText(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 /** Append text without fsync, for callers that only need the write. */
 export async function appendText(file, text) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.appendFile(file, text, 'utf8');
+}
+
+// Only for append-only files while holding the project write lock. Restore
+// the original byte boundary even if the append itself failed partway.
+export async function appendCheckpoint(file) {
+  const before = await statIfExists(file);
+  return async () => {
+    if (!before) return removeFile(file);
+    const current = await statIfExists(file);
+    if (current?.size > before.size) await fs.truncate(file, before.size);
+  };
 }
 
 /** Create or open a file exclusively (the lock file's atomic create). */
@@ -235,6 +246,10 @@ export function splitSections(markdown) {
 export function getSection(sections, name) {
   const key = normalizeHeading(name);
   return sections.find((section) => section.key === key);
+}
+
+export function escapeCell(value) {
+  return String(value ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
 export function splitTableRow(line) {

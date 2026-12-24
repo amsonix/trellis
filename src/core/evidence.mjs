@@ -132,6 +132,44 @@ async function collectLegacy(root) {
   return groups;
 }
 
+async function mergedShard(file, legacy) {
+  const items = foldEvidence(await readFileEvents(file));
+  if (!legacy) return items;
+  const records = new Map(legacy);
+  for (const record of items) {
+    if (!records.has(record.id)) records.set(record.id, record);
+  }
+  return [...records.values()];
+}
+
+// A read-only request sees the same merged records as migration. Only shards
+// actually checked by the gate contribute to the approval summary.
+export function evidencePreview(root) {
+  let legacy;
+  const shards = new Map();
+  async function readShard(taskId) {
+    if (!shards.has(taskId)) {
+      const items = await mergedShard(shardPath(root, taskId), legacy.get(taskId));
+      shards.set(taskId, items.filter((item) => item.taskId === taskId));
+    }
+    return shards.get(taskId);
+  }
+  async function list(taskId) {
+    legacy ??= await collectLegacy(root);
+    if (taskId) return readShard(taskId);
+    const items = [];
+    const remaining = new Set(legacy.keys());
+    for (const file of await listShardFiles(root)) {
+      const id = path.basename(file, '.jsonl');
+      items.push(...await readShard(id));
+      remaining.delete(id);
+    }
+    for (const id of remaining) items.push(...legacy.get(id).values());
+    return items;
+  }
+  return { list, checked: [], head: undefined };
+}
+
 export async function migrateLegacyEvidence(root) {
   const hasLegacy = (await exists(legacyJsonPath(root))) || (await exists(legacyLogPath(root)));
   if (!hasLegacy) return false;
@@ -139,10 +177,7 @@ export async function migrateLegacyEvidence(root) {
   const groups = await collectLegacy(root);
   for (const [taskId, records] of groups) {
     const file = shardPath(root, taskId);
-    for (const record of foldEvidence(await readFileEvents(file))) {
-      if (!records.has(record.id)) records.set(record.id, record);
-    }
-    await writeShard(file, [...records.values()]);
+    await writeShard(file, await mergedShard(file, records));
   }
 
   for (const legacy of [legacyJsonPath(root), legacyLogPath(root)]) {
@@ -362,30 +397,37 @@ export async function retractEvidence(root, evidenceId, { by, reason }) {
   });
 }
 
-export async function verifyTaskEvidence(root, taskId, { head: headOverride = null } = {}) {
+export async function verifyTaskEvidence(root, taskId, options) {
+  return (await inspectTaskEvidence(root, taskId, options)).checks;
+}
+
+export async function inspectTaskEvidence(root, taskId, { head: headOverride = null, preview = null, task = null } = {}) {
   // `report` verifies every done task; without an override each one spawned a
   // `git rev-parse` (1,038 calls on a real board, 4.2 s).
-  const head = headOverride ?? (await headCommit(root));
-  const all = (await listEvidence(root, taskId)).filter((item) => !item.retracted);
+  if (preview && preview.head === undefined) preview.head = await headCommit(root);
+  const head = preview ? preview.head : headOverride ?? (await headCommit(root));
+  const records = preview ? await preview.list(taskId) : await listEvidence(root, taskId);
+  const all = records.filter((item) => !item.retracted);
   // Evidence made against another commit describes a tree that no longer
   // exists. It stays in the ledger, but it neither proves nor blocks the
   // current tree.
   const items = all.filter((item) => !item.commit || !head || item.commit === head);
   const stale = all.filter((item) => item.commit && head && item.commit !== head);
+  if (preview) preview.checked.push({ items, stale });
   const checks = [];
   const add = (code, severity, message, extra = {}) =>
     checks.push(makeCheck(code, severity, message, { stage: 'executing', task: taskId, ...extra }));
 
   if (all.length === 0) {
     add('EVIDENCE_MISSING', 'fail', `task ${taskId} has no active evidence`);
-    return checks;
+    return { checks, items, stale };
   }
   if (items.length === 0) {
     add('EVIDENCE_STALE', 'fail', `task ${taskId} has only evidence from other commits; re-run the check`, {
       evidence: stale.map((item) => item.id),
       head
     });
-    return checks;
+    return { checks, items, stale };
   }
   if (stale.length > 0) {
     add('EVIDENCE_STALE_TREE', 'warn', `${stale.length} evidence item(s) target another commit and were ignored`, {
@@ -406,16 +448,15 @@ export async function verifyTaskEvidence(root, taskId, { head: headOverride = nu
   }
   // HEAD moves constantly in a shared tree. Only closure-bound states care that
   // the evidence was produced before the current commit.
-  let final = false;
-  let task = null;
-  try {
-    const { tasks } = await parseTasks(root);
-    task = taskById(tasks, taskId);
-    final = ['done', 'review'].includes(task?.status);
-  } catch {
-    final = false;
+  if (!task) {
+    try {
+      const { tasks } = await parseTasks(root);
+      task = taskById(tasks, taskId);
+    } catch {
+      task = null;
+    }
   }
-  const drifted = final ? all.filter((item) => item.commit && head && item.commit !== head) : [];
+  const drifted = ['done', 'review'].includes(task?.status) ? stale : [];
   if (drifted.length > 0) {
     add(
       'EVIDENCE_TREE_DRIFT',
@@ -454,7 +495,7 @@ export async function verifyTaskEvidence(root, taskId, { head: headOverride = nu
       }
     }
   }
-  return checks;
+  return { checks, items, stale };
 }
 
 export async function requirePassingEvidence(root, taskId) {

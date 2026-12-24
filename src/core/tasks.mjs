@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { ROLES, TASK_STATUSES, TASK_PRIORITIES, TASK_PRIORITY_RANK, META_DIR } from './constants.mjs';
 import { ARTIFACTS } from './artifacts.mjs';
 import { makeCheck } from './checks.mjs';
@@ -16,6 +17,7 @@ import {
   normalizeHeading,
   normalizeSource,
   isScopeProse,
+  escapeCell,
   splitTableRow,
   writeText
 } from './util.mjs';
@@ -172,8 +174,7 @@ export function taskById(tasks, id) {
   return tasks.find((task) => task.id === id);
 }
 
-function dependencyClosure(tasks) {
-  const byId = new Map(tasks.map((task) => [task.id, task]));
+function dependencyClosure(byId) {
   const closure = new Map();
   function visit(id, seen = new Set()) {
     if (closure.has(id)) return closure.get(id);
@@ -190,8 +191,46 @@ function dependencyClosure(tasks) {
     closure.set(id, result);
     return result;
   }
-  for (const task of tasks) visit(task.id);
-  return closure;
+  return visit;
+}
+
+// When drafts are supplied, compare only pairs involving a new row. Keep
+// previews and TASK_SCOPE_OVERLAP on the same dependency and ancestry rules.
+export function* concurrentScopeOverlaps(tasks, drafts) {
+  const all = drafts ? [...tasks, ...drafts] : tasks;
+  const byId = new Map(all.map((task) => [task.id, task]));
+  const dependenciesOf = dependencyClosure(byId);
+  const active = tasks.filter((task) => ['todo', 'ready', 'in_progress'].includes(task.status));
+  const firstNew = drafts ? active.length : 0;
+  if (drafts) active.push(...drafts);
+
+  function isAncestor(ancestor, descendant) {
+    if (!descendant.parent) return false;
+    const seen = new Set();
+    let cursor = byId.get(descendant.parent);
+    while (cursor && !seen.has(cursor.id)) {
+      if (cursor.id === ancestor.id) return true;
+      seen.add(cursor.id);
+      cursor = byId.get(cursor.parent);
+    }
+    return false;
+  }
+
+  for (let i = 0; i < active.length; i += 1) {
+    const a = active[i];
+    for (let j = Math.max(i + 1, firstNew); j < active.length; j += 1) {
+      const b = active[j];
+      if (dependenciesOf(b.id).has(a.id) || (!drafts && dependenciesOf(a.id).has(b.id))) continue;
+      if (isAncestor(a, b) || isAncestor(b, a)) continue;
+      for (const left of a.scope) {
+        for (const right of b.scope) {
+          if (left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`)) {
+            yield { tasks: [a.id, b.id], domains: [left, right] };
+          }
+        }
+      }
+    }
+  }
 }
 
 export async function milestonesFromRoadmap(root) {
@@ -373,6 +412,27 @@ export function validateTasks(tasks, {
     }
   }
 
+  for (const cycle of dependencyCycles(tasks)) {
+    add('TASK_CYCLE', 'fail', `task graph has a cycle: ${cycle}`);
+  }
+
+  // Two tasks that may run concurrently must not share a write domain unless
+  // one depends on the other (which serializes them).
+  for (const overlap of concurrentScopeOverlaps(tasks)) {
+    const [a, b] = overlap.tasks;
+    const [left, right] = overlap.domains;
+    add(
+      'TASK_SCOPE_OVERLAP',
+      'warn',
+      `tasks ${a} and ${b} can run concurrently and share a write domain (${left} / ${right}); lease at claim prevents concurrent writes`,
+      overlap
+    );
+  }
+
+  return checks;
+}
+
+export function dependencyCycles(tasks) {
   // Cycle detection: 0 = unvisited, 1 = in stack, 2 = done.
   const byId = new Map(tasks.map((task) => [task.id, task]));
   const color = new Map();
@@ -394,46 +454,7 @@ export function validateTasks(tasks, {
     color.set(id, 2);
   }
   for (const task of tasks) visit(task.id, []);
-  for (const cycle of cycles) {
-    add('TASK_CYCLE', 'fail', `task graph has a cycle: ${cycle}`);
-  }
-
-  // Two tasks that may run concurrently must not share a write domain unless
-  // one depends on the other (which serializes them).
-  const closure = dependencyClosure(tasks);
-  const active = tasks.filter((task) => ['todo', 'ready', 'in_progress'].includes(task.status));
-  for (let i = 0; i < active.length; i += 1) {
-    for (let j = i + 1; j < active.length; j += 1) {
-      const a = active[i];
-      const b = active[j];
-      const ordered = closure.get(a.id)?.has(b.id) || closure.get(b.id)?.has(a.id);
-      if (ordered) continue;
-      const isAncestor = (ancestor, descendant) => {
-        let cursor = byId.get(descendant.parent);
-        while (cursor) {
-          if (cursor.id === ancestor.id) return true;
-          cursor = cursor.parent ? byId.get(cursor.parent) : null;
-        }
-        return false;
-      };
-      if (isAncestor(a, b) || isAncestor(b, a)) continue;
-      for (const left of a.scope) {
-        for (const right of b.scope) {
-          const coversLeft = left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`);
-          if (coversLeft) {
-            add(
-              'TASK_SCOPE_OVERLAP',
-              'warn',
-              `tasks ${a.id} and ${b.id} can run concurrently and share a write domain (${left} / ${right}); lease at claim prevents concurrent writes`,
-              { tasks: [a.id, b.id], domains: [left, right] }
-            );
-          }
-        }
-      }
-    }
-  }
-
-  return checks;
+  return cycles;
 }
 
 export function readyTasks(tasks, role) {
@@ -474,44 +495,63 @@ export function nextTaskId(tasks, mode = 'seq') {
   return `T-${String(highest + 1).padStart(3, '0')}`;
 }
 
-export async function appendTask(root, task) {
+export async function prepareTaskRows(root, tasks, { requireSource = false, updates = [] } = {}) {
   const file = path.join(root, META_DIR, TASKS_FILE);
   const text = await readText(file);
   const lines = text.split(/\r?\n/);
-  let lastRow = -1;
-  for (let i = 0; i < lines.length; i += 1) {
-    if (/^\s*\|/.test(lines[i])) lastRow = i;
+  const start = lines.findIndex((line) => /^\s*\|/.test(line));
+  if (start < 0) throw new UsageError(`${TASKS_FILE} has no Markdown table to append to`);
+  const keys = splitRow(lines[start]).map((cell) => HEADER_ALIASES[normalizeHeader(cell)]);
+  if (requireSource && !keys.includes('source')) {
+    throw new UsageError(`Add a Source column to ${TASKS_FILE} before registering a proposal`);
   }
-  if (lastRow === -1) throw new UsageError(`${TASKS_FILE} has no Markdown table to append to`);
-  const headerLine = lines.find((line) => /^\s*\|/.test(line));
-  const headerCells = headerLine ? splitRow(headerLine) : [];
-  const hasPriority = headerCells.some((cell) => HEADER_ALIASES[normalizeHeader(cell)] === 'priority');
-  const cells = [
-    task.id,
-    task.milestone,
-    task.title,
-    task.role,
-    task.scope.join(', '),
-    task.dependsOn.length > 0 ? task.dependsOn.join(', ') : '-',
-    task.acceptance,
-    task.verification,
-    task.status
-  ];
-  if (hasPriority) {
-    cells.push(task.priority ?? 'medium');
-  } else if ((task.priority ?? 'medium') !== 'medium') {
+  if (!keys.includes('priority') && tasks.some((task) => (task.priority ?? 'medium') !== 'medium')) {
     throw new UsageError(
       `${TASKS_FILE} has no 'priority' column; append it as the last column (Trellis reads by header name; appending keeps positional readers stable)`
     );
   }
-  const hasCreated = headerCells.some((cell) => HEADER_ALIASES[normalizeHeader(cell)] === 'createdAt');
-  if (hasCreated) cells.push(task.createdAt ?? new Date().toISOString().slice(0, 10));
-  const hasParent = headerCells.some((cell) => HEADER_ALIASES[normalizeHeader(cell)] === 'parent');
-  if (hasParent) cells.push(task.parent ?? '-');
-  const hasSource = headerCells.some((cell) => HEADER_ALIASES[normalizeHeader(cell)] === 'source');
-  if (hasSource) cells.push(task.source ?? '-');
-  lines.splice(lastRow + 1, 0, `| ${cells.join(' | ')} |`);
-  await writeText(file, lines.join('\n'));
+  const rows = tasks.map((task) => {
+    const values = {
+      ...task, scope: task.scope.join(', '), dependsOn: task.dependsOn.join(', ') || '-',
+      priority: task.priority ?? 'medium', createdAt: task.createdAt ?? new Date().toISOString().slice(0, 10)
+    };
+    return `| ${keys.map((key) => values[key] ?? '-').join(' | ')} |`;
+  });
+  let end = start;
+  while (end < lines.length && /^\s*\|/.test(lines[end])) end++;
+  if (updates.length) {
+    const patches = new Map(updates.map(({ id, ...fields }) => [id, fields]));
+    const idColumn = keys.indexOf('id');
+    for (let i = start + 2; i < end; i++) {
+      const cells = splitRow(lines[i]);
+      const fields = patches.get(cells[idColumn]);
+      if (!fields) continue;
+      for (const [key, value] of Object.entries(fields)) {
+        const column = keys.indexOf(key);
+        if (column < 0 || column >= cells.length) throw new UsageError(`Missing ${key} cell for ${cells[idColumn]}`);
+        cells[column] = key === 'dependsOn' ? value.join(', ') || '-' : value;
+      }
+      lines[i] = `| ${cells.map(escapeCell).join(' | ')} |`;
+    }
+  }
+  lines.splice(end, 0, ...rows);
+  const updated = lines.join('\n');
+  if (requireSource || updates.length) {
+    // Check the actual Markdown representation before replacing the board.
+    const parsed = new Map(parseTaskText(updated).tasks.map((task) => [task.id, task]));
+    for (const task of [...tasks, ...updates]) {
+      const stored = parsed.get(task.id);
+      if (!stored || stored.rowMisaligned || Object.keys(task).some((key) => !isDeepStrictEqual(stored[key], task[key]))) {
+        throw new UsageError(`${task.id} cannot be represented faithfully in ${TASKS_FILE}`);
+      }
+    }
+  }
+  return { file, original: text, updated };
+}
+
+export async function appendTaskRows(root, tasks, options) {
+  const { file, updated } = await prepareTaskRows(root, tasks, options);
+  await writeText(file, updated);
 }
 
 export async function updateTaskFields(root, id, fields, { force = false } = {}) {

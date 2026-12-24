@@ -9,7 +9,7 @@ import { parseTasks } from './tasks.mjs';
 import { listEvidence } from './evidence.mjs';
 import { listRecords } from './records.mjs';
 import { leaseStatus } from './lease.mjs';
-import { computeStage, firstUnsatisfiedProjectGate } from './gates.mjs';
+import { computeStage, firstUnsatisfiedProjectGate, gateStatus, staleGates } from './gates.mjs';
 import { GATE_DEFS } from './constants.mjs';
 import { nowIso } from './util.mjs';
 
@@ -51,7 +51,8 @@ export async function exportA2A(root, { state } = {}) {
   const records = await listRecords(root);
   const held = await leaseStatus(root);
   const leasesByTask = new Map(held.map((lease) => [lease.taskId, lease]));
-  const gateId = firstUnsatisfiedProjectGate(state);
+  const stale = await staleGates(root, state);
+  const gateId = firstUnsatisfiedProjectGate(state, stale);
   const count = (status) => tasks.filter((task) => task.status === status).length;
   return {
     kind: 'a2a.tasks',
@@ -61,12 +62,13 @@ export async function exportA2A(root, { state } = {}) {
     // A compact projection of the same facts `trellis context` reads. It is
     // derived on every call, not stored, and the full detail stays in Trellis.
     context: {
-      stage: computeStage(state, tasks),
+      stage: computeStage(state, tasks, stale),
       gate: gateId
         ? {
             id: gateId,
             title: GATE_DEFS[gateId]?.title ?? gateId,
-            status: state.gates?.[gateId]?.status ?? 'pending'
+            status: gateStatus(state.gates?.[gateId]),
+            ...(stale.some((item) => item.gate === gateId) ? { stale: true } : {})
           }
         : null,
       tasks: {

@@ -4,6 +4,27 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.34.0] - 2026-12-24
+
+### Added
+
+- Requirement review now traces registered decisions through revisions, changes,
+  milestones, task dependencies, parent-child context, evidence and project gates.
+- `proposal status`, `proposal impact`, `proposal revise` and `proposal extend`
+  provide read-only review and developer-confirmed registration for changed
+  requirements. `reviewPlan` groups completed work into keep, reverify, regression,
+  context checks and conditional reopen candidates.
+- CLI and MCP expose the same proposal and impact-review data, including current
+  evidence coverage, stale evidence, G5/G6 effects and concrete next commands.
+
+### Fixed
+
+- Completed work is not silently rewritten when a requirement changes. Reopening
+  requires a human or coordinator, a reason and a dry-run-capable command.
+- Proposal extension registration rechecks the reviewed snapshot, leases, task
+  state, scope, exits and dependency graph under the project lock.
+- 654 `node:test` cases.
+
 ## [0.33.0] - 2026-12-24
 
 ### Added

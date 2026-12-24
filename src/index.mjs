@@ -9,6 +9,8 @@
 export {
   initProject,
   projectStatus,
+  proposalStatus,
+  proposalImpact,
   projectContext,
   runChecks,
   nextAction,
@@ -23,6 +25,9 @@ export {
   claimTask,
   startTask,
   addTask,
+  registerProposal,
+  addRecord,
+  resolveRecord,
   reportTask,
   addTaskEvidence,
   askTask,
@@ -37,11 +42,7 @@ export {
   compact
 } from './core/mutations.mjs';
 
-export {
-  listRecords,
-  addRecord,
-  resolveRecord
-} from './core/records.mjs';
+export { listRecords, showProposal } from './core/records.mjs';
 
 export {
   saveTaskReport,

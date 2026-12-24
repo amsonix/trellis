@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { initProject, runChecks } from '../src/core/project.mjs';
 import { approveGate, waiveGate } from '../src/core/gates.mjs';
-import { addTaskEvidence } from '../src/core/mutations.mjs';
+import { makeProject, cleanup } from './helpers.mjs';
+import { addTask, addTaskEvidence } from '../src/core/mutations.mjs';
 import { loadState, saveState } from '../src/core/store.mjs';
 import { doctor } from '../src/core/doctor.mjs';
 import { addTrustedKey } from '../src/core/signing.mjs';
@@ -75,6 +76,26 @@ test('a signed approval verifies after a human trusts the key and fails after ta
     await rm(dir, { recursive: true, force: true });
     await rm(keyDir, { recursive: true, force: true });
   }
+});
+
+test('adding to a signed ready graph preserves the proof and requires G4 reapproval', async (t) => {
+  const dir = await makeProject('generic');
+  t.after(() => cleanup(dir));
+  const { privatePath, publicPath } = await keys(dir);
+  for (const [gate, by] of [
+    ['G0', 'human:alice'], ['G1', 'architect:ann'], ['G2', 'architect:ann'], ['G3', 'human:alice']
+  ]) await approveGate(dir, gate, { by });
+  const by = 'coordinator:kim';
+  await addTrustedKey(dir, { role: 'coordinator', keyPath: publicPath, by: 'human:alice' });
+  await withSigningKey(privatePath, () => approveGate(dir, 'G4', { by }));
+  const before = (await loadState(dir)).gates.G4;
+  await addTask(dir, { title: 'Extra', scope: 'lib/extra', acceptance: 'ok', verification: 'true', by });
+  assert.deepEqual((await loadState(dir)).gates.G4, before);
+  const { checks } = await runChecks(dir);
+  assert.ok(checks.some((check) => check.code === 'SIGNATURE_OK'));
+  assert.ok(checks.some((check) => check.code === 'GATE_STALE' && check.gate === 'G4'));
+  await withSigningKey(privatePath, () => approveGate(dir, 'G4', { by }));
+  assert.equal((await runChecks(dir)).exitCode, 0);
 });
 
 test('a signed waiver carries the proof too', async () => {

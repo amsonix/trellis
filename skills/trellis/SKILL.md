@@ -7,13 +7,9 @@ whenToUse: "Any change to a project that has .trellis/, or any request to plan, 
 
 # Trellis
 
-Trellis is a file-based protocol for building a project. `.trellis/` is the
-source of truth; `state.json`, `evidence/T-*.jsonl`, `leases.json` and
-`leases.archive.jsonl` are the ledger.
-The CLI is the interface; prefer `--json` and read the envelope.
-
-If `trellis` is not on `PATH` but the repository is checked out, use
-`node <repo>/bin/trellis.mjs` instead.
+`.trellis/` is authoritative. Its ledger includes `state.json`, `evidence/T-*.jsonl`,
+`leases.json` and `leases.archive.jsonl`. Read CLI `--json` envelopes.
+If `trellis` is off `PATH`, use `node <repo>/bin/trellis.mjs`.
 
 Before writing an artifact, read the stage guide for the current gate:
 `trellis guide <G0..G7>` (or an artifact name such as `RESEARCH`). `brief` also
@@ -48,11 +44,14 @@ time:
 4. At G3, write `ROADMAP.md` and `VERIFICATION.md` first. Then add tasks from
    the ROADMAP exit criteria, with `--milestone` and `--source`, and run
    `trellis plan coverage --strict`. Only then ask for G3.
-5. After G4, use `next` for execution. A new requirement after G4 uses a
-   `change` (`trellis change add ...`), then `task add --change C-NNN`; those
-   tasks do not stale the plan gates. A coordinator or human adding a task
-   inside an approved milestone refreshes G3/G4; an executor addition stales
-   G4. Scope overlap is a warning, and the claim lease (`LEASE_CONFLICT`) is
+5. After G4, use `next` for execution. For new requests follow **Capturing new
+   work** below. A coordinator or human adding a task
+   inside an approved milestone or a valid follow-up refreshes only a current,
+   unsigned G4. Reapprove G4 after signed graph changes or ordinary executor
+   additions. Change tasks are excluded from the plan digests. If new work
+   stales G6, complete execution and G5 first. For blocked G5, run the suggested
+   `trellis verify <task>` and resolve the evidence issue before requesting review.
+   Scope overlap is a warning, and the claim lease (`LEASE_CONFLICT`) is
    the hard check. Before G3 work belongs in PROJECT/ROADMAP, not TASKS. A
    numbered `Acceptance` (`A1: ...; A2: ...`) needs a passing evidence item per
    criterion (`--proves A1`); `task show` prints coverage.
@@ -78,7 +77,9 @@ If the project already exists, skip `init` and start at `brief`/`next`.
 
 `trellis context --role <your-role> --json` is the same picture in one read-only
 call. `trellis task start <T-NNN> --by <role>:<name>` claims a `next` candidate
-and refuses `TASK_NOT_IN_NEXT` otherwise; it adds no state.
+and refuses `TASK_NOT_IN_NEXT` otherwise. With `--session` or `TRELLIS_SESSION`
+it saves a shortcut in `.trellis/sessions.json`. The lease controls ownership.
+Use `trellis context --inbox` for pending work. Read `record show` before acting.
 
 Flags are command-scoped: do not assume `--dry-run` or `--force` exists on a
 new command; an unknown combination is a USAGE error.
@@ -108,13 +109,12 @@ trellis search "<words>"              # Chinese-friendly text search
 (`records.open`, `records.conclusions`), so read those before reopening a
 question a previous session already settled.
 
-If the decision requires new work, create a task and link it back with the
-record in `Source` (Source is a comma-separated list):
+For in-scope work required by a decision, link the task back in `Source`:
 
 ```bash
 trellis task add --title "<follow-up from the decision>" \
   --scope "<paths>" --acceptance "<a>" --verification "<v>" \
-  --source "RECORD#R-NNN,ROADMAP#M2/exit-1" --by coordinator:<you>
+  --milestone M2 --source "RECORD#R-NNN,ROADMAP#M2/exit-1" --by coordinator:<you>
 ```
 
 `RECORD#R-NNN` is traceability only; only `ROADMAP#...` entries count for
@@ -128,11 +128,10 @@ When the user asks where the project stands, run `trellis status --panel` for a
 one-screen view, or `trellis report` for the detailed gaps. Use `--json` for
 machine decisions; `--json` wins if both are given.
 
-If the runtime exposes Trellis MCP tools (`trellis_*`), they follow the same
-rules. Gate approval is not available there by design; a human runs it from the
-CLI.
+Refresh `trellis context --approval` (MCP `trellis_context` with `approval: true`)
+for changes, evidence and blockers. Only an independent approver acts via CLI.
 
-Before a task ends, archive the narrative report so the next agent can read it:
+Archive a handoff before the task ends:
 
 ```bash
 trellis task report-save <T-NNN> \
@@ -140,51 +139,48 @@ trellis task report-save <T-NNN> \
   --title "<short title>" --by <actor>
 ```
 
-Reports live in `.trellis/reports/<T-NNN>/` and are indexed by
-`trellis task show <T-NNN> --context` (`data.reports`) and
-`trellis task reports <T-NNN>`. Read one with `trellis task report-show <RP-NNN>`.
-A report is a human-facing account, not proof: it does not replace evidence or a
-`done` report. Use `--supersedes <RP-NNN>` to replace a corrected report.
+Find reports via `trellis task show <T-NNN> --context`
+(`data.reports`) or `trellis task reports <T-NNN>`. Read via `trellis task report-show <RP-NNN>`.
+Correct via `--supersedes <RP-NNN>`. Evidence and `done` reporting remain required.
 
 ## Capturing new work
 
-For a new requirement after G4, check backlog, tasks, records, settled decisions
-and `plan coverage` first. Judge duplication, reuse, milestone and ROADMAP impact
-(agent/human judgment, not a field check). Record the proposal as a global
-decision (`record add --kind decision --global --text "<proposal>"`), get human
-confirmation (`record resolve <R-NNN>`), then use `change add` +
-`task add --change C-NNN`. Execution detail inside an approved task still uses
-`--parent` or `--follow-up-of` directly: no change confirmation.
+Clarify scope and acceptance. Run `trellis context --requirement "<request>" --json`
+or pass `requirement` to `trellis_context`. Review `intake.assessment` for sources,
+dependencies, exit coverage, lease overlaps and gate impact (`--limit 0` for all).
+Judge reuse across all states. Check ROADMAP even on a miss. Cross-check with
+`task list --json`, `record list --json`, `search` and `plan coverage --strict`.
+Before planning, capture needs in PROJECT or ROADMAP. At G3, use `plan trace`.
 
-After G3, when the user gives you a requirement, a bug report or test feedback,
-put it on the task board instead of only discussing it. Before G3, it belongs in
-`PROJECT.md` or `ROADMAP.md`, not in `TASKS.md`:
+**Out-of-plan after G4**: add `--proposal` (MCP `proposal: true`). Split via
+`--draft-tasks` (`draftTasks`). Check `intake.proposal.text` and `diff` for overlaps,
+dependencies and exit links. Fill gaps and explain ROADMAP edits.
 
-```bash
-trellis task add --title "<one line>" --scope "<paths>" \
-  --acceptance "<what proves it done>" --verification "<how it is checked>" \
-  --source "ROADMAP#M2/exit-1" --by coordinator:<you>
-```
+1. Pipe `--json` to `trellis record add --from-proposal - --by <role>:<name>`
+   (MCP `trellis_record_add` with `proposal`). Resume via `proposal show R-NNN`.
+2. Wait for human `record resolve R-NNN --resolution "<decision>"
+   --follow-up required --by human:<name>`. Stop on `none`.
+3. Apply plan edits, seek stale gate re-approvals. Register the confirmed split:
+   `task add --from-decision R-NNN --change new --by <role>:<name>`.
+   MCP `trellis_task_add` takes `fromDecision`, `change` (new or open ID), `by`.
+4. Trace via `proposal status <R-NNN|T-NNN|C-NNN|M0>` (MCP `trellis_status` with `proposal`).
+   Run `proposal impact R-NNN --requirement "<change>"` (MCP `impact`).
+   For done tasks use `review`. Retest affected criteria. Reopen only for confirmed
+   original failures. Draft new scope separately via `proposal extend R-NNN
+   --requirement "<change>"` with `--edits` (task IDs), `--draft-tasks` or both.
+   Repeat 1–3 for human confirmation.
 
-If the scope overlaps an open task, pass `--depends-on T-NNN` instead of
-widening it. Every task derived from a document should carry `--source`; a task
-created with `--parent` inherits the parent's source, but a `--follow-up-of`
-does not. Before approving G3 run `trellis plan coverage --strict` and close the
-gaps; `trellis plan trace` shows the whole PROJECT → RESEARCH/ADR → ROADMAP →
-task chain and where it breaks. When a finished task leaves boundary work, create it explicitly with
-`trellis task add --parent <T-NNN>` (containment) or `--follow-up-of <T-NNN>`
-(ordering); nothing is derived automatically. A task without a source is an
-orphan, not a covered requirement. `--milestone` defaults to the first milestone. Ask one question only
-when the scope or the acceptance is genuinely unknown.
+Before registration: `proposal revise R-NNN --edits '{"P3":null}' --json`.
+On `PROPOSAL_CONFLICT` compare `--inbox` alternatives with `proposal diff R-002 R-003`.
+Use `proposal revise R-002 --reconcile --json` for the chosen version.
+Check follow-ups. Repeat 1–3.
 
-Before adding, check the backlog (`trellis status` / `task list --ready`). If
-`TRELLIS_MAX_OPEN` is set, `task add` refuses at the limit; only a human may pass
-`--force`.
+For in-scope detail, use `--parent` (containment, inherits Source) or
+`--follow-up-of` (ordering, supply Source) directly. Use `--depends-on` for
+real prerequisites. Only a human may exceed `TRELLIS_MAX_OPEN` with `--force`.
 
-For a bug, record the failing reproduction with `--verdict fail`, fix it, have a
-reviewer or verifier retract the failing record with a reason, then add the
-passing evidence. The retracted record stays in the ledger; the producing role
-cannot retract its own failure.
+Record bugs with `--verdict fail`. After fixing, have an independent reviewer
+or verifier retract with a reason, then add passing evidence. Retractions stay logged.
 
 ## Running a batch
 
@@ -207,7 +203,7 @@ The selection contract:
 4. Before writing, read the task's `read` set (`task show <ID> --context` when
    you need the full task, parent/children, evidence and leases). The task row
    is a pointer, not the whole specification.
-5. After each `report --state done` (or `task finish`), call `next` again. Never
+5. After each `task finish`, call `next` again. Never
    reuse an old candidate list.
 6. `kind: "gate"` or `kind: "waiting"` → stop and surface `reason`; do not
    bypass with `task list`. `candidate` is a preview, not permission.
@@ -267,17 +263,15 @@ use `trellis doc list` (gate state), not a `status:` line in the file.
 3. **Done needs evidence.** `task finish` will not close a task without a
    passing evidence record; `task report` cannot set `done`. `inconclusive` is
    not a pass.
-4. **Never approve your own work.** A gate approver must not be the role that
-   produced the work. A human approves; you produce the evidence and ask.
+4. **Never approve your own work.** Provide evidence and ask an eligible independent approver.
 5. **A decision is a record, not a status.** Use `trellis task ask T-NNN
    --question "..."` to record a decision needed from a human. It does not block
    the task. The human resolves it with `trellis task answer R-NNN
-   --decision "..."`. Never answer your own question.
+   --decision "..." --follow-up required|none --by human:<name>`. Never answer your own question.
 6. **Do not edit the ledger by hand.** Use `evidence add`, `task report`,
    `gate` and `reindex`. The JSON files are an index and an audit trail.
-7. **A stale gate is re-approved, not skipped.** If `check` reports
-   `GATE_STALE`, re-approve that gate first; do not edit the ledger and do not
-   approve later gates around it.
+7. **Request re-approval** for `GATE_STALE` in gate order. Only a human can
+   explicitly waive a gate with a reason.
 
 ## Commands
 
@@ -287,7 +281,7 @@ The main loop:
 trellis status [dir] [--json]
 trellis brief [dir] [--role <role>] [--json]
 trellis next [dir] [--role <role>] [--batch <n>] [--context] [--json]
-trellis context [dir] [--role <role>] [--json]
+trellis context [dir] [--role <role>] [--inbox | --approval | --requirement <text> [--scope <paths>] [--milestone <M0>] [--proposal]] [--panel] [--json]
 trellis guide [G0..G7|ARTIFACT] [--json]
 
 trellis task claim <T-NNN> --by <role>:<name>
@@ -308,9 +302,7 @@ trellis doctor [dir] [--json]
 trellis help [command] [subcommand]
 ```
 
-Run `trellis help <command>` for the exact flags of every command (`task`,
-`change`, `evidence`, `record`, `lease`, `gate`, `doc`, `adr`, `milestone`,
-`plan`, `profile`, `scope`, `integration`, `trust`, `board`, `compact`, `a2a`).
+Run `trellis help <command>` for exact flags.
 Exit codes: `0` success · `2` usage · `3` refused, checks fail or gate blocked ·
 `4` unavailable. Envelope: `{ ok, command, data }` or
 `{ ok: false, command, error: { code, message, details } }`.

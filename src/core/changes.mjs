@@ -14,7 +14,7 @@ import { parseTasks } from './tasks.mjs';
 const CHANGES_FILE = `${STATE_DIR}/changes.jsonl`;
 const CHANGE_STATUSES = ['open', 'archived'];
 
-function changesPath(root) {
+export function changesPath(root) {
   return path.join(root, CHANGES_FILE);
 }
 
@@ -79,7 +79,7 @@ async function appendChangeEvent(root, event) {
   await appendText(changesPath(root), `${JSON.stringify(event)}\n`);
 }
 
-export async function addChange(root, { title, scope, acceptance, spec = null, by, note = null } = {}) {
+export async function prepareChange(root, { title, scope, acceptance, spec = null, by } = {}) {
   if (!by) throw new UsageError('change add needs --by <role>:<name>');
   const actor = parseActor(by);
   const cleanTitle = String(title ?? '').trim();
@@ -103,7 +103,7 @@ export async function addChange(root, { title, scope, acceptance, spec = null, b
   }
   const changes = await listChanges(root);
   const id = nextChangeId(changes);
-  const record = {
+  return {
     id,
     title: cleanTitle,
     scope: domains.join(', '),
@@ -112,8 +112,16 @@ export async function addChange(root, { title, scope, acceptance, spec = null, b
     createdAt: nowIso(),
     createdBy: actor.raw
   };
+}
+
+export async function commitChange(root, record, note = null) {
   await appendChangeEvent(root, { type: 'add', ...record, note });
   return { ...record, status: 'open', archivedAt: null, archivedBy: null, archiveNote: null };
+}
+
+export async function addChange(root, options = {}) {
+  const record = await prepareChange(root, options);
+  return commitChange(root, record, options.note);
 }
 
 export async function archiveChange(root, changeId, { by, note = null } = {}) {

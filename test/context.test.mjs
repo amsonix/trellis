@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { approveGate } from '../src/core/gates.mjs';
-import { addTask, askTask, claimTask } from '../src/core/mutations.mjs';
-import { projectContext } from '../src/core/project.mjs';
-import { cleanup, makeProject } from './helpers.mjs';
+import { addRecord, addTask, askTask, claimTask, registerProposal, resolveRecord } from '../src/core/mutations.mjs';
+import { projectContext, proposalImpact, proposalStatus } from '../src/core/project.mjs';
+import { updateTaskStatus } from '../src/core/tasks.mjs';
+import { cleanup, completeTask, makeProject, replace, write } from './helpers.mjs';
+import { runCli } from './cli-inproc.mjs';
 
 const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
@@ -58,11 +60,261 @@ test('context aggregates the project without writing the ledger', async () => {
     assert.deepEqual(data.tasks.candidates, []);
     assert.ok(data.read.some((item) => item.endsWith('PROJECT.md')));
     assert.ok(data.guide);
+    assert.equal(data.intake.assessment, undefined);
+    const review = await projectContext(dir, { requirement: 'Bootstrap', scope: 'src/ui', milestone: 'M1' });
+    assert.equal(review.intake.assessment.tasks.items[0].id, 'T-001');
+    assert.deepEqual(review.next, data.next);
+    assert.deepEqual(review.tasks.candidates, []);
+    assert.deepEqual(review.intake.assessment.gates.ifRoadmapStructureChanges, []);
+    assert.equal(review.intake.proposal, undefined);
+    const draft = await projectContext(dir, { requirement: 'Bootstrap', proposal: true });
+    assert.equal(draft.intake.proposal.phase, 'planning');
+    assert.deepEqual(draft.next, data.next);
+    assert.deepEqual(draft.tasks.candidates, []);
     const after = await snapshot(path.join(dir, '.trellis'));
     assert.deepEqual(after, before);
   } finally {
     await cleanup(dir);
   }
+});
+
+test('inbox pages full record groups independently and leaves the project byte-identical', async (t) => {
+  const dir = await makeProject('generic');
+  t.after(() => cleanup(dir));
+  const common = { by: 'coordinator:kim', global: true };
+  for (let n = 1; n <= 21; n++) {
+    await addRecord(dir, { ...common, kind: 'decision', text: `Request ${n}\n${'Details '.repeat(50)}` });
+  }
+  await addRecord(dir, { ...common, kind: 'gap', text: 'Later', severity: 'low' });
+  await addRecord(dir, { ...common, kind: 'gap', text: 'Urgent', severity: 'high' });
+  const before = await snapshot(dir);
+  const args = ['context', '--dir', dir, '--inbox', '--limit', '1'];
+  const result = await runCli([...args, '--json']);
+  assert.equal(result.code, 0, result.stderr);
+  const { inbox } = JSON.parse(result.stdout).data;
+  assert.equal(inbox.decisions.total, 21);
+  assert.equal(inbox.decisions.items.length, 1);
+  assert.equal(inbox.decisions.truncated, true);
+  const first = inbox.decisions.items[0];
+  assert.equal(first.textTruncated, true);
+  assert.equal(first.commands.show, 'trellis record show R-001');
+  assert.match(first.commands.required, /resolve R-001 .*--follow-up required --by human:/);
+  assert.match(first.commands.none, /--follow-up none --by human:/);
+  assert.equal(inbox.gaps.total, 2);
+  assert.equal(inbox.gaps.items[0].text, 'Urgent');
+  assert.equal(inbox.gaps.items[0].blocksG6, true);
+  assert.equal(inbox.gate.command, 'trellis gate G0 --approve --by human:<name>');
+  const { stdout } = await runCli(args);
+  assert.match(stdout, /1\/21/);
+  assert.match(stdout, /trellis record show R-001/);
+  assert.match(stdout, /--limit 0/);
+  assert.doesNotMatch(stdout, /\nDetails|R-002/);
+  const normal = await runCli(['context', '--dir', dir]);
+  assert.match(normal.stdout, /21 decision\(s\) need a human.*--inbox/);
+  const shown = await runCli(['record', 'show', 'R-001', '--dir', dir]);
+  assert.ok(shown.stdout.includes(first.commands.required));
+  assert.ok(shown.stdout.includes(first.commands.none));
+  const all = await projectContext(dir, { inbox: true, limit: 0 });
+  assert.equal(all.inbox.decisions.items.length, 21);
+  assert.equal(all.inbox.gaps.items[1].blocksG6, false);
+  assert.deepEqual(await snapshot(dir), before);
+});
+
+test('approval shows the routed gate, changes and only eligible independent role templates', async (t) => {
+  const dir = await makeProject('generic');
+  t.after(() => cleanup(dir));
+  const read = async () => (await projectContext(dir, { role: 'executor', approval: true })).approval;
+  const initial = await read();
+  assert.equal(initial.id, 'G0');
+  assert.equal(initial.previous, null);
+  assert.deepEqual(initial.changed, []);
+  assert.deepEqual(initial.artifacts, ['PROJECT']);
+  assert.ok(initial.read.includes('.trellis/PROJECT.md'));
+  assert.equal(initial.guide, 'trellis guide G0');
+  assert.equal(initial.evidence, null);
+  assert.deepEqual(initial.actions, [{ role: 'human', command: 'trellis gate G0 --approve --by human:<name>' }]);
+  await approveGate(dir, 'G0', { by: 'human:alice' });
+  assert.deepEqual((await read()).actions.map((item) => item.role), ['architect', 'human']);
+  await replace(dir, '.trellis/PROJECT.md', 'test-project', 'another-project');
+  const before = await snapshot(dir);
+  const stale = await read();
+  assert.equal(stale.stale, true);
+  assert.equal(stale.blocked, false);
+  assert.equal(stale.previous.approvedBy, 'human:alice');
+  assert.deepEqual(stale.changed, ['PROJECT']);
+  const cli = await runCli(['context', '--approval', '--role', 'executor', '--dir', dir, '--json']);
+  assert.deepEqual(JSON.parse(cli.stdout).data.approval, stale);
+  assert.deepEqual(await snapshot(dir), before);
+});
+
+test('planning approval includes the files to inspect and suppresses waiver hints on blocked gates', async (t) => {
+  const dir = await makeProject('generic');
+  t.after(() => cleanup(dir));
+  const read = async () => (await projectContext(dir, { approval: true })).approval;
+  await approveGate(dir, 'G0', { by: 'human:alice' });
+  await approveGate(dir, 'G1', { by: 'architect:ann' });
+  assert.ok((await read()).read.includes('.trellis/docs/adr/*.md'));
+  await approveGate(dir, 'G2', { by: 'architect:ann' });
+  assert.equal((await read()).tasks.total, 1);
+  await approveGate(dir, 'G3', { by: 'human:alice' });
+  assert.ok((await read()).read.includes('.trellis/docs/ROADMAP.md'));
+  await rm(path.join(dir, '.trellis/docs/RESEARCH.md'));
+  const blocked = await read();
+  assert.equal(blocked.id, 'G1');
+  assert.deepEqual(blocked.actions, []);
+  assert.doesNotMatch(JSON.stringify(blocked), /--approve|--waive/);
+  const panel = await runCli(['context', '--approval', '--dir', dir, '--panel', '--limit', '1']);
+  assert.match(panel.stdout, /trellis doc check RESEARCH/);
+  assert.doesNotMatch(panel.stdout, /--approve|--waive|re-approve/);
+});
+
+test('proposal progress reads legacy evidence without migration and excludes stale passes on solo boards', async (t) => {
+  const dir = await makeProject('solo');
+  t.after(() => cleanup(dir));
+  for (const gate of ['G0', 'G3']) await approveGate(dir, gate, { by: 'human:a' });
+  const { intake } = await projectContext(dir, {
+    requirement: 'Export', proposal: true, milestone: 'M1', exit: 1, scope: 'reports', acceptance: 'A1: CSV; A2: BOM', verification: 'test'
+  });
+  const by = 'coordinator:kim';
+  const record = await addRecord(dir, { by, proposal: intake.proposal });
+  await resolveRecord(dir, record.id, { by: 'human:a', resolution: 'Accepted', followUp: 'required' });
+  const { ids } = await registerProposal(dir, intake.proposal, { decision: record.id, by, change: 'new' });
+  await updateTaskStatus(dir, ids.P1, 'done');
+  const item = { taskId: ids.P1, kind: 'test', uri: 'test', verdict: 'pass', producedBy: 'executor:a' };
+  await write(dir, '.trellis/evidence.json', JSON.stringify({ items: [
+    { ...item, id: 'EV-old', commit: 'other', proves: 'A1' }, { ...item, id: 'EV-live', proves: 'A2' }
+  ] }));
+  await execFileAsync('git', ['init', '--quiet'], { cwd: dir });
+  await execFileAsync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.com',
+    'commit', '--allow-empty', '--no-gpg-sign', '-m', 'fixture'], { cwd: dir });
+  const before = await snapshot(path.join(dir, '.trellis'));
+  const { proposals: [status] } = await proposalStatus(dir, ids.P1);
+  assert.equal(status.tasks[0].g5, 'skipped');
+  assert.deepEqual(status.tasks[0].stale, ['EV-old']);
+  assert.equal(status.progress.covered, 1);
+  assert.equal(status.progress.verified, 0);
+  assert.equal(status.status, 'needs_verification');
+  const { proposals: [impact] } = await proposalImpact(dir, record.id, { requirement: 'Keep CSV and add Excel' });
+  assert.deepEqual(impact.ifReopenedClearsG5, []);
+  assert.deepEqual(impact.tasks[0].stale, ['EV-old']);
+  assert.equal(impact.passesToReview, 1);
+  assert.deepEqual(impact.tasks[0].coverage.items.map((item) => item.evidence), [[], ['EV-live']]);
+  assert.deepEqual(await snapshot(path.join(dir, '.trellis')), before);
+});
+
+test('revision refreshes an unrecorded draft against live exits without migrating legacy files', async (t) => {
+  const dir = await makeProject('generic');
+  t.after(() => cleanup(dir));
+  await approvePlan(dir);
+  await claimTask(dir, 'T-001', { by: 'executor:alice' });
+  const { intake } = await projectContext(dir, {
+    requirement: 'Export', proposal: true, milestone: 'M1', exit: 1, scope: 'reports', acceptance: 'CSV', verification: 'test'
+  });
+  const draft = intake.proposal;
+  await replace(dir, '.trellis/docs/ROADMAP.md', draft.tasks[0].exitText, 'Updated target');
+  await write(dir, '.trellis/leases.json', JSON.stringify({ items: [{ id: 'L-old', state: 'released' }] }));
+  await write(dir, '.trellis/evidence.json', JSON.stringify({ items: [{ id: 'EV-old', taskId: 'T-001', verdict: 'pass' }] }));
+  const before = await snapshot(dir);
+  const revised = await projectContext(dir, { fromProposal: intake.proposal, edits: {} });
+  assert.equal(revised.intake.proposal.revision.bases[0].decision, null);
+  assert.deepEqual(revised.intake.proposal.revision.changes[0].fields.exitText, {
+    before: draft.tasks[0].exitText, after: 'Updated target'
+  });
+  assert.deepEqual(await snapshot(dir), before);
+});
+
+test('approval reads legacy evidence and leases in memory and distinguishes stale and retracted evidence', async (t) => {
+  const dir = await makeProject('generic');
+  t.after(() => cleanup(dir));
+  await approvePlan(dir);
+  await completeTask(dir, 'T-001');
+  await write(dir, '.trellis/leases.json', JSON.stringify({ items: [{ id: 'L-old', state: 'released' }] }));
+  const item = { taskId: 'T-001', kind: 'test', uri: 'test', verdict: 'fail', producedBy: 'executor:old' };
+  await write(dir, '.trellis/evidence.json', JSON.stringify({ items: [
+    { ...item, id: 'EV-old', commit: 'other' }, { ...item, id: 'EV-gone', retracted: { reason: 'mistake' } },
+    { ...item, id: 'EV-other', taskId: 'T-002' }
+  ] }));
+  await execFileAsync('git', ['init', '--quiet'], { cwd: dir });
+  await execFileAsync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.com',
+    'commit', '--allow-empty', '--no-gpg-sign', '-m', 'fixture'], { cwd: dir });
+  const before = await snapshot(dir);
+  const { approval } = await projectContext(dir, { approval: true, limit: 1 });
+  assert.equal(approval.id, 'G5');
+  assert.equal(approval.taskDetail.id, 'T-001');
+  assert.equal(approval.actions[0].command, 'trellis gate G5 --task T-001 --approve --by reviewer:<name>');
+  assert.equal(approval.evidence.total, 2);
+  assert.equal(approval.evidence.passing, 1);
+  assert.equal(approval.evidence.failing, 0);
+  assert.equal(approval.evidence.stale, 1);
+  assert.equal(approval.evidence.truncated, true);
+  assert.ok(approval.warnings.total > 0);
+  const panel = await runCli(['context', '--approval', '--dir', dir, '--limit', '1']);
+  assert.match(panel.stdout, /Acceptance: .+/);
+  assert.match(panel.stdout, /1 passing .* 0 failing .* 1 stale/);
+  assert.match(panel.stdout, /--limit 0/);
+  assert.ok(panel.stdout.includes(approval.command));
+  const full = (await projectContext(dir, { approval: true, limit: 0 })).approval;
+  assert.equal(full.evidence.items[1].id, 'EV-old');
+  assert.equal(full.evidence.items[1].stale, true);
+  assert.deepEqual(await snapshot(dir), before);
+});
+
+test('inbox checks the selected project gate and does not suggest a blocked approval', async (t) => {
+  const dir = await makeProject('generic');
+  t.after(() => cleanup(dir));
+  await approveGate(dir, 'G0', { by: 'human:alice' });
+  await replace(dir, '.trellis/PROJECT.md', '## Problem', '## Missing');
+  const { inbox } = await projectContext(dir, { inbox: true });
+  assert.equal(inbox.gate.id, 'G0');
+  assert.equal(inbox.gate.stale, true);
+  assert.equal(inbox.gate.blocked, true);
+  assert.equal(inbox.gate.blockers.items[0].artifact, 'PROJECT');
+  assert.equal(inbox.gate.command, 'trellis doc check PROJECT');
+  const { approval } = await projectContext(dir, { approval: true });
+  assert.deepEqual(approval.actions, []);
+  assert.equal(approval.blockers.items[0].command, inbox.gate.command);
+  const card = await runCli(['context', '--dir', dir, '--approval']);
+  assert.match(card.stdout, /trellis doc check PROJECT/);
+  assert.doesNotMatch(card.stdout, /--approve|--waive|re-approve/);
+  const { stdout } = await runCli(['context', '--dir', dir, '--inbox', '--panel']);
+  assert.match(stdout, /blocked/);
+  assert.doesNotMatch(stdout, /--approve|re-approve/);
+});
+
+test('inbox distinguishes task questions, outstanding follow-ups and a future gate', async (t) => {
+  const dir = await makeProject('generic');
+  t.after(() => cleanup(dir));
+  await approvePlan(dir);
+  const by = 'executor:alice';
+  await claimTask(dir, 'T-001', { by });
+  await askTask(dir, 'T-001', { by, question: 'CSV?' });
+  const read = async () => (await projectContext(dir, { inbox: true, role: by })).inbox;
+  const open = await read();
+  assert.equal(open.gate, null);
+  assert.equal((await projectContext(dir, { approval: true, role: by })).approval, null);
+  assert.match((await runCli(['context', '--approval', '--dir', dir])).stdout, /No gate/);
+  assert.equal(open.decisions.items[0].fromTask, 'T-001');
+  await resolveRecord(dir, 'R-001', { by: 'human:alice', resolution: 'Rework T-001', followUp: 'required' });
+  const after = await read();
+  assert.equal(after.decisions.total, 0);
+  assert.equal(after.followUps.items[0].source, 'RECORD#R-001');
+  assert.equal(after.followUps.items[0].code, 'DECISION_UNFULFILLED');
+  assert.equal(after.followUps.items[0].blocksG6, true);
+  const shown = await runCli(['record', 'show', 'R-001', '--dir', dir]);
+  assert.doesNotMatch(shown.stdout, /record resolve/);
+});
+
+test('inbox refuses ambiguous modes and invalid options', async () => {
+  for (const extra of [['--inbox'], ['--requirement', 'x'], ['--proposal'], ['--limit', '-1']]) {
+    assert.equal((await runCli(['context', '--approval', ...extra])).code, 2);
+  }
+  await assert.rejects(projectContext('.', { approval: 'true' }), { code: 'USAGE' });
+  for (const args of [['context', '--requirement', 'x'], ['context', '--proposal'], ['context', '--scope', 'src'],
+    ['context', '--limit', '2x'], ['next']]) {
+    assert.equal((await runCli([...args, '--inbox'])).code, 2);
+  }
+  await assert.rejects(projectContext('.', { inbox: 'true' }), { code: 'USAGE' });
+  await assert.rejects(projectContext('.', { inbox: true, limit: -1 }), { code: 'USAGE' });
 });
 
 test('context returns the candidate set and a concrete next command', async () => {
@@ -119,6 +371,8 @@ test('context names a lease conflict on a ready task', async () => {
     assert.ok(conflict, 'the lease-blocked task must be named');
     assert.equal(conflict.code, 'LEASE_CONFLICT');
     assert.deepEqual(conflict.heldBy, ['T-001']);
+    const { inbox } = await projectContext(dir, { inbox: true, role: 'executor:bob' });
+    assert.deepEqual(inbox.leaseConflicts.items, [conflict]);
   } finally {
     await cleanup(dir);
   }

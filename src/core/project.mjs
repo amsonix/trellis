@@ -3,10 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROTOCOL_VERSION, TASK_TRANSITIONS, LEGACY_TASK_STATUSES, GATE_DEFS, ROLES, PROJECT_GATES, META_DIR, TASK_PRIORITIES, AUDIT_FILE } from './constants.mjs';
 import { clampText, recordCard } from './page.mjs';
+import { proposalChange, proposalRows, reviewedProposal } from './proposal.mjs';
+import { readProposalStatus } from './proposal-status.mjs';
+import { approvalCommand, buildApproval, buildInbox, decisionCommand } from './inbox.mjs';
+import { assessRequirement, intakeOptions } from './intake.mjs';
 import { makeCheck, summarize, hasBlocking, exitCodeFor } from './checks.mjs';
 import { getProfile, listProfiles } from './profiles.mjs';
 import { checkAllArtifacts, readArtifact, ARTIFACTS } from './artifacts.mjs';
-import { parseTasks, validateTasks, milestonesFromRoadmap, taskById, readyTasks, updateTaskStatus, updateTaskScope, updateTaskFields, appendTask, nextTaskId, isTaskId } from './tasks.mjs';
+import { parseTasks, validateTasks, milestonesFromRoadmap, taskById, readyTasks, updateTaskStatus, updateTaskScope, updateTaskFields, appendTaskRows, prepareTaskRows, nextTaskId, isTaskId } from './tasks.mjs';
 import {
   approveGate,
   waiveGate,
@@ -18,27 +22,28 @@ import {
   gateSatisfied,
   taskGateSatisfied,
   firstUnsatisfiedProjectGate,
-  isWaiverExpired,
+  gateStatus,
+  expiredTaskWaivers,
   staleGates,
   driftedGates,
   gateDigest,
   gateChanges
 } from './gates.mjs';
-import { addEvidence, verifyTaskEvidence, requirePassingEvidence, listEvidence } from './evidence.mjs';
+import { addEvidence, evidencePreview, verifyTaskEvidence, requirePassingEvidence, listEvidence } from './evidence.mjs';
 import { acquireLease, releaseLease, leaseStatus, leaseConflicts, leaseLastSeen } from './lease.mjs';
 import { headCommit } from './git.mjs';
 import { milestoneProgress as computeMilestoneProgress } from './milestones.mjs';
 import { adrReferenceIdsFromProject, coverageFor, projectAcceptanceFromMarkdown, researchReferencesFromMarkdown, sourceMap } from './coverage.mjs';
-import { addRecord, listRecords, recordSummary, resolveRecord, recordRefsForTask } from './records.mjs';
+import { addRecord, getRecord, listRecords, proposalRecords, recordSummary, resolveRecord, recordRefsForTask, recordsForTask } from './records.mjs';
 import { taskReportSummary, saveTaskReport } from './reports.mjs';
 import { boardWarnings } from './board.mjs';
-import { getChange, listChanges, isChangeTask } from './changes.mjs';
+import { changesPath, commitChange, getChange, listChanges, isChangeTask, prepareChange } from './changes.mjs';
 import { acceptanceCoverage, parseAcceptanceCriteria } from './acceptance.mjs';
 import { listTrustedKeys, signatureSummary } from './signing.mjs';
 import { defaultState, loadState, saveState, appendAudit } from './store.mjs';
 import { RefusedError, UnavailableError, UsageError } from './errors.mjs';
-import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, writeText, writeTextExclusive, ensureDir, listDirStrict, readText, covers, overlaps, normalizeSource, exists, statIfExists, removeFile, sha256 } from './util.mjs';
-import { currentAgent } from './identity.mjs';
+import { nowIso, parseActor, parseScope, isSafeDomain, assertMaxLength, appendCheckpoint, writeText, writeTextExclusive, ensureDir, listDirStrict, readText, covers, overlaps, normalizeSource, exists, statIfExists, removeFile, sha256 } from './util.mjs';
+import { currentAgent, sessionId } from './identity.mjs';
 import { guideForStage, listGuides, readGuide } from './guides.mjs';
 import { assertCanonicalBoard } from './canonical.mjs';
 import { listAdrFiles } from './adr.mjs';
@@ -391,16 +396,10 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
   };
 }
 
-export async function runChecks(root, stage = null, { changes = null } = {}) {
+export async function runChecks(root, stage = null, { changes = null, preview = null } = {}) {
   const state = await loadState(root);
   const profile = getProfile(state.project.profile);
   const checks = [];
-
-  checks.push(
-    makeCheck('STATE_OK', 'pass', `state schema ${state.schemaVersion}, profile ${profile.id}`, {
-      stage: computeStage(state, [])
-    })
-  );
 
   checks.push(...(await checkAllArtifacts(root, profile)));
 
@@ -422,6 +421,17 @@ export async function runChecks(root, stage = null, { changes = null } = {}) {
     checks.push(...taskChecks);
     if (!taskChecks.some((check) => check.severity === 'fail' || check.severity === 'unavailable')) {
       checks.push(makeCheck('TASKS_VALID', 'pass', `${parsed.tasks.length} task(s) form a valid graph`, { stage: 'ready' }));
+    }
+    const linked = parsed.tasks.filter((task) => task.source?.includes('RECORD#'));
+    if (linked.length) {
+      const ids = new Set((await listRecords(root)).map((item) => item.id));
+      for (const task of linked) {
+        for (const ref of task.source.split(',').map((part) => part.trim())) {
+          if (!/^RECORD#R-\d+$/.test(ref) || ids.has(ref.slice(7))) continue;
+          checks.push(makeCheck('TASK_RECORD_UNKNOWN', 'warn',
+            `${task.id} references missing ${ref}`, { stage: 'ready', task: task.id, reference: ref }));
+        }
+      }
     }
     const doneIds = new Set(parsed.tasks.filter((task) => task.status === 'done').map((task) => task.id));
     for (const task of parsed.tasks) {
@@ -476,13 +486,16 @@ export async function runChecks(root, stage = null, { changes = null } = {}) {
     );
   }
 
-  const signatureStage = computeStage(state, parsed.tasks ?? []);
+  const signatureStage = computeStage(state, parsed.tasks ?? [], stale);
+  checks.unshift(makeCheck('STATE_OK', 'pass', `state schema ${state.schemaVersion}, profile ${profile.id}`, {
+    stage: signatureStage
+  }));
   try {
     const trustedKeys = await listTrustedKeys(root);
     let evidenceItems = [];
     if (trustedKeys.length > 0) {
       try {
-        evidenceItems = await listEvidence(root);
+        evidenceItems = preview ? await preview.list() : await listEvidence(root);
       } catch {
         // Evidence corruption is reported by the evidence checks; gates still verify.
       }
@@ -516,7 +529,7 @@ export async function runChecks(root, stage = null, { changes = null } = {}) {
 
   for (const gateId of Object.keys(GATE_DEFS)) {
     const gate = state.gates?.[gateId];
-    if (gate?.status === 'waived' && isWaiverExpired(gate)) {
+    if (gateStatus(gate) === 'expired') {
       checks.push(
         makeCheck(
           'GATE_WAIVER_EXPIRED',
@@ -528,11 +541,12 @@ export async function runChecks(root, stage = null, { changes = null } = {}) {
     }
   }
 
+  checks.push(...expiredTaskWaivers(state, parsed.tasks ?? []));
   const filtered = stage ? checks.filter((check) => check.stage === stage) : checks;
   const summary = summarize(filtered);
   return {
     project: { name: state.project.name, profile: state.project.profile },
-    stage: computeStage(state, parsed.tasks ?? []),
+    stage: signatureStage,
     checks: filtered,
     summary,
     exitCode: exitCodeFor(filtered)
@@ -665,19 +679,19 @@ async function buildAttention(root, state, tasks, checks) {
   return attention;
 }
 
-function staleGateResult(item, tasks, role) {
-  const approvers = GATE_DEFS[item.gate].approvers;
+function waiverCommand(gate) {
+  if (gate.stale || !gate.approvers.includes('human')) return null;
+  return `trellis gate ${gate.id} --waive --by human:<name> --reason "<why>"`;
+}
+
+function gateAction(id, details, checks = []) {
+  const { title, approvers } = GATE_DEFS[id];
+  const blockedReview = id === 'G5' && hasBlocking(checks);
+  const gate = { ...details, id, title, approvers, ...(blockedReview ? { blocked: true } : {}) };
   return {
-    kind: 'gate',
-    gate: { id: item.gate, title: GATE_DEFS[item.gate].title, stale: true, approvers },
-    checks: [],
-    summary: { pass: 0, warn: 0, fail: 0, unavailable: 0, total: 0 },
-    command: `trellis gate ${item.gate} --approve --by ${approvers[0]}:<name>`,
-    waiveCommand: approvers.includes('human')
-      ? `trellis gate ${item.gate} --waive --by human:<name> --reason "<why>"`
-      : null,
-    candidate: candidateTask(tasks, role, item.gate),
-    reason: `${item.gate} is approved but stale; re-approve it before integration`
+    kind: 'gate', gate, checks, summary: summarize(checks),
+    command: blockedReview ? `trellis verify ${gate.task}` : approvalCommand(gate),
+    waiveCommand: waiverCommand(gate)
   };
 }
 
@@ -696,6 +710,11 @@ function candidateTask(tasks, role, gateId) {
 function stopReason(result) {
   if (result.kind === 'gate') {
     const gate = result.gate;
+    if (gate.blocked) {
+      const blocker = result.checks.find((check) => hasBlocking([check]));
+      return `${gate.id} blocked by ${blocker.code}: ${blocker.message}`;
+    }
+    if (gate.stale) return `${gate.id} is approved but stale; re-approve it before proceeding`;
     if (gate.id === 'G5') return `task review G5 for ${gate.task ?? 'a task'} needs a reviewer`;
     return `gate ${gate.id}${gate.title ? ` (${gate.title})` : ''} needs approval`;
   }
@@ -706,8 +725,29 @@ function stopReason(result) {
   return null;
 }
 
-async function nextFrom(root, state, tasks, checks, role = null, { limit = null, batch = null, strategy = 'priority', context = false, changes = null, brief = null } = {}) {
-  const result = await computeNext(root, state, tasks, checks, role, changes, limit);
+function attachTaskContext(result, tasks, brief, sources) {
+  if (result.kind !== 'tasks') return;
+  const read = [...new Set([`${META_DIR}/docs/TASKS.md`, ...brief.read])];
+  result.stage = brief.stage;
+  result.gate = brief.gate;
+  result.read = read;
+  result.tasks = result.tasks.map((summary) => {
+    const full = tasks.find((item) => item.id === summary.id);
+    const children = tasks.filter((item) => item.parent === summary.id);
+    return {
+      ...summary,
+      milestone: full?.milestone ?? null,
+      effectiveSource: sources.get(summary.id) ?? summary.source ?? null,
+      parent: full?.parent ?? null,
+      openChildren: children.filter((item) => !['done', 'canceled'].includes(item.status)).length,
+      read
+    };
+  });
+}
+
+async function nextFrom(root, state, tasks, checks, role, options) {
+  const { limit = null, batch = null, strategy = 'priority' } = options;
+  const result = await computeNext(root, state, tasks, checks, role, options);
   if (result.kind === 'tasks' && result.source === 'ready' && Number.isInteger(batch) && batch > 0) {
     const skip = new Set((result.excluded ?? []).map((item) => item.id));
     result.tasks = selectTaskBatch(tasks, role, { batch, strategy, excludeIds: skip });
@@ -719,30 +759,9 @@ async function nextFrom(root, state, tasks, checks, role = null, { limit = null,
   if (Number.isInteger(limit) && limit > 0 && Array.isArray(result.tasks)) {
     result.tasks = result.tasks.slice(0, limit);
   }
-  if (context && Array.isArray(result.tasks)) {
-    // A caller that already loaded the project (context) passes its brief, so
-    // this block does not parse the board and run the checks again.
-    const current = brief ?? await agentBrief(root, { role });
-    const read = [...new Set([`${META_DIR}/docs/TASKS.md`, ...current.read])];
-    result.stage = current.stage;
-    result.gate = current.gate;
-    result.read = read;
-    result.tasks = result.tasks.map((summary) => {
-      const full = tasks.find((item) => item.id === summary.id);
-      const children = tasks.filter((item) => item.parent === summary.id);
-      return {
-        ...summary,
-        milestone: full?.milestone ?? null,
-        effectiveSource: sourceMap(tasks).get(summary.id) ?? summary.source ?? null,
-        parent: full?.parent ?? null,
-        openChildren: children.filter((item) => !['done', 'canceled'].includes(item.status)).length,
-        read
-      };
-    });
-  }
   const needsUser = result.kind !== 'tasks';
-  if (needsUser && gateSatisfied(state, 'G4') && !gateSatisfied(state, 'G6')) {
-    const { ready, excluded } = await leaseBlockedReady(root, tasks, role);
+  if (needsUser && computeStage(state, tasks, options.changes.stale) === 'executing') {
+    const { ready } = await leaseBlockedReady(root, tasks, role, options.leases);
     if (ready.length > 0) {
       result.alsoReady = ready.map(({ id, title, priority }) => ({ id, title, priority }));
     }
@@ -750,7 +769,10 @@ async function nextFrom(root, state, tasks, checks, role = null, { limit = null,
   return { ...result, needsUser, reason: needsUser ? stopReason(result) : null };
 }
 
-async function computeNext(root, state, tasks, checks, role = null, changes = null, limit = null) {
+async function computeNext(root, state, tasks, checks, role, {
+  changes, limit = null, reviewTask = null, actor = null, leases = null, current = null,
+  records = null, preflightStale = false, preview = null
+}) {
   const invalid = tasks.filter((task) => task.statusValid === false || task.priorityValid === false);
   if (invalid.length > 0) {
     return {
@@ -770,15 +792,12 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
       )
     };
   }
-  const stage = computeStage(state, tasks);
-  const stale = changes ? changes.stale : await staleGates(root, state);
-  // A stale plan gate must be re-approved before review/integration, but it does
-  // not stop execution that G4 already allows. Putting it first made `next`
-  // return an approved-but-stale gate while ready tasks were claimable.
-  const executingNow = gateSatisfied(state, 'G4') && !gateSatisfied(state, 'G6') && stage === 'executing';
-  if (stale.length > 0 && !executingNow) {
-    return staleGateResult(stale[0], tasks, role);
-  }
+  const { stale } = changes;
+  const stage = computeStage(state, tasks, stale);
+  const beforeIntegration = stage === 'executing' || stage === 'integrating';
+  const needsReview = (task) => task.status === 'done' && !taskGateSatisfied(state, task.id);
+  const pendingReview = reviewTask && needsReview(reviewTask);
+  const executingNow = stage === 'executing' && !pendingReview;
   const staleAttention = stale.map((item) => ({
     kind: 'gate',
     code: 'GATE_STALE',
@@ -786,23 +805,21 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
     gate: item.gate
   }));
 
-  // While G4 is satisfied and G6 is not, execution is the work. A reviewer can
-  // ask for --role reviewer to see the per-task review gate instead.
-  if (gateSatisfied(state, 'G4') && !gateSatisfied(state, 'G6') && stage === 'executing') {
-    const { ready, excluded } = await leaseBlockedReady(root, tasks, role);
-    if (ready.length > 0) {
-      // A task's own conclusions travel with it: the agent should not need a
-      // second call to learn what was already decided about this work.
-      const shown = ready.slice(0, limit ?? NEXT_TASK_CAP);
-      const ledger = await listRecords(root);
-      const recordRefs = new Map();
-      for (const task of shown) recordRefs.set(task.id, await recordRefsForTask(root, task.id, { records: ledger }));
-      return {
-        kind: 'tasks',
-        source: 'ready',
-        tasksTotal: ready.length,
-        truncated: shown.length < ready.length,
-        tasks: shown.map((task) => ({
+  if (executingNow) {
+    const { ready, excluded } = await leaseBlockedReady(root, tasks, role, leases);
+    const owned = actor ? new Set(leases.filter((lease) => lease.actor === actor).map((lease) => lease.taskId)) : null;
+    const active = tasks.filter((task) => task.status === 'in_progress' &&
+      (!role || task.role === role) && (!owned || owned.has(task.id)));
+    if (current) active.sort((a, b) => Number(b.id === current.taskId) - Number(a.id === current.taskId));
+    const useReady = ready.length > 0 && !(actor && active.length > 0);
+    const candidates = useReady ? ready : active;
+    if (candidates.length > 0) {
+      const shown = candidates.slice(0, limit ?? NEXT_TASK_CAP);
+      const ledger = records ?? (shown.length ? await listRecords(root) : []);
+      const sources = sourceMap(tasks);
+      const cards = [];
+      for (const task of shown) {
+        cards.push({
           id: task.id,
           title: task.title,
           role: task.role,
@@ -811,93 +828,54 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
           priority: task.priority,
           createdAt: task.createdAt,
           ageDays: ageDays(task),
-          records: recordRefs.get(task.id) ?? { open: [], conclusions: [], openTotal: 0 },
+          records: await recordRefsForTask(root, task.id, { records: ledger, source: sources.get(task.id) }),
           parent: task.parent ?? null,
           source: task.source ?? null,
           openChildren: tasks.filter(
             (item) => item.parent === task.id && !['done', 'canceled'].includes(item.status)
           ).length
-        })),
+        });
+      }
+      return {
+        kind: 'tasks',
+        ...(useReady ? { source: 'ready' } : { note: 'in progress' }),
+        tasksTotal: candidates.length,
+        truncated: shown.length < candidates.length,
+        tasks: cards,
         ...(staleAttention.length > 0 ? { attention: staleAttention } : {}),
         ...(excluded.length > 0 ? { excluded } : {})
       };
     }
-    const active = tasks.filter((task) => task.status === 'in_progress' && (!role || task.role === role));
-    if (active.length > 0) {
-      const activeShown = active.slice(0, limit ?? NEXT_TASK_CAP);
-      // Claiming a task must not make its open records disappear: an agent
-      // that has just claimed the work needs the decisions about it.
-      const activeLedger = await listRecords(root);
-      const activeRefs = new Map();
-      for (const task of activeShown) {
-        activeRefs.set(task.id, await recordRefsForTask(root, task.id, { records: activeLedger }));
-      }
-      return {
-        kind: 'tasks',
-        tasksTotal: active.length,
-        truncated: activeShown.length < active.length,
-        tasks: activeShown.map((task) => ({
-          id: task.id,
-          title: task.title,
-          role: task.role,
-          scope: task.scope,
-          acceptance: clampText(task.acceptance, 240),
-          priority: task.priority,
-          createdAt: task.createdAt,
-          ageDays: ageDays(task),
-          records: activeRefs.get(task.id) ?? { open: [], conclusions: [], openTotal: 0 },
-          parent: task.parent ?? null,
-          source: task.source ?? null,
-          openChildren: tasks.filter(
-            (item) => item.parent === task.id && !['done', 'canceled'].includes(item.status)
-          ).length
-        })),
-        note: 'in progress',
-        ...(staleAttention.length > 0 ? { attention: staleAttention } : {})
-      };
-    }
-    if (stale.length > 0) return staleGateResult(stale[0], tasks, role);
-    const reviewed = tasks.find((task) => task.status === 'done' && !taskGateSatisfied(state, task.id));
-    if (reviewed) {
-      return {
-        kind: 'gate',
-        gate: { id: 'G5', title: GATE_DEFS.G5.title, task: reviewed.id, approvers: GATE_DEFS.G5.approvers },
-        checks: [],
-        summary: { pass: 0, warn: 0, fail: 0, unavailable: 0, total: 0 },
-        command: `trellis gate G5 --task ${reviewed.id} --approve --by reviewer:<name>`
-      };
-    }
-    return { kind: 'waiting', attention: await buildAttention(root, state, tasks, checks) };
   }
 
-  // A done task still needs its per-task review before integration.
-  if (gateSatisfied(state, 'G4') && !gateSatisfied(state, 'G6')) {
-    const reviewed = tasks.find((task) => task.status === 'done' && !taskGateSatisfied(state, task.id));
-    if (reviewed) {
-      return {
-        kind: 'gate',
-        gate: { id: 'G5', title: GATE_DEFS.G5.title, task: reviewed.id, approvers: GATE_DEFS.G5.approvers },
-        checks: [],
-        summary: { pass: 0, warn: 0, fail: 0, unavailable: 0, total: 0 },
-        command: `trellis gate G5 --task ${reviewed.id} --approve --by reviewer:<name>`
-      };
+  // Stale planning approvals precede review. A stale integration approval
+  // can only be renewed after the additional work has passed review.
+  const plan = stale.find((item) => !['G6', 'G7'].includes(item.gate));
+  if (plan) {
+    const results = preflightStale
+      ? await gateChecks(root, plan.gate, { profile: getProfile(state.project.profile), state, tasks })
+      : [];
+    return {
+      ...gateAction(plan.gate, { stale: true }, results),
+      candidate: candidateTask(tasks, role, plan.gate)
+    };
+  }
+  if (beforeIntegration) {
+    const review = reviewTask ? (pendingReview ? reviewTask : null) : tasks.find(needsReview);
+    if (review) {
+      const profile = getProfile(state.project.profile);
+      const reviewChecks = await gateChecks(root, 'G5', { profile, state, tasks, taskId: review.id, preview });
+      return gateAction('G5', { task: review.id, status: gateStatus(state.taskGates?.[review.id]) }, reviewChecks);
     }
+    if (executingNow) return { kind: 'waiting', attention: await buildAttention(root, state, tasks, checks) };
   }
 
-  const gate = firstUnsatisfiedProjectGate(state);
+  const gate = firstUnsatisfiedProjectGate(state, stale);
   if (gate) {
     const profile = getProfile(state.project.profile);
-    const approvers = GATE_DEFS[gate]?.approvers ?? [];
-    const gateChecksResult = await gateChecks(root, gate, { profile, state, tasks });
+    const gateChecksResult = await gateChecks(root, gate, { profile, state, tasks, records, preview });
     return {
-      kind: 'gate',
-      gate: { ...state.gates[gate], id: gate, title: GATE_DEFS[gate]?.title ?? gate, approvers },
-      checks: gateChecksResult,
-      summary: summarize(gateChecksResult),
-      command: `trellis gate ${gate} --approve --by ${approvers[0] ?? '<role>'}:<name>`,
-      waiveCommand: approvers.includes('human')
-        ? `trellis gate ${gate} --waive --by human:<name> --reason "<why>"`
-        : null,
+      ...gateAction(gate, stale.some((item) => item.gate === gate) ? { stale: true } : state.gates[gate], gateChecksResult),
       candidate: candidateTask(tasks, role, gate)
     };
   }
@@ -905,12 +883,10 @@ async function computeNext(root, state, tasks, checks, role = null, changes = nu
 }
 
 function taskGateCounts(taskGates = {}) {
-  const counts = { total: 0, passed: 0, failed: 0, pending: 0 };
+  const counts = { total: 0, passed: 0, failed: 0, pending: 0, waived: 0, expired: 0 };
   for (const gate of Object.values(taskGates)) {
     counts.total += 1;
-    if (gate.status === 'passed') counts.passed += 1;
-    else if (gate.status === 'failed') counts.failed += 1;
-    else counts.pending += 1;
+    counts[gateStatus(gate)] += 1;
   }
   return counts;
 }
@@ -937,16 +913,22 @@ async function projectHealth(root, board) {
   };
 }
 
+export async function proposalStatus(root, target) {
+  return readProposalStatus(root, await loadState(root), target);
+}
+
+export async function proposalImpact(root, target, { requirement, scope } = {}) {
+  if (typeof requirement !== 'string' || !requirement.trim()) throw new UsageError('proposal impact needs --requirement "<change>"');
+  const request = intakeOptions({ requirement, scope });
+  return readProposalStatus(root, await loadState(root), target, request);
+}
+
 export async function projectStatus(root) {
   const state = await loadState(root);
   const parsed = await parseTasks(root);
   const tasks = parsed.tasks ?? [];
-  const changes = await gateChanges(root, state);
-  const checksResult = await runChecks(root, null, { changes });
+  const { next: nextResult, checksResult, changes } = await readNext(root, state, tasks, null, { limit: 0 });
   const attention = await buildAttention(root, state, tasks, checksResult.checks);
-  // Status only needs the routing decision and count; do not build task cards
-  // that `next` will return separately as the authoritative candidate set.
-  const nextResult = await nextFrom(root, state, tasks, checksResult.checks, null, { changes, limit: 0 });
   // `status` is a snapshot, not a second candidate-selection surface. Keep a
   // compact summary here; runtimes must call `next` for the only authorized
   // task candidate set. This avoids returning the same task cards in two APIs.
@@ -959,6 +941,8 @@ export async function projectStatus(root) {
         id: nextResult.gate?.id ?? null,
         title: nextResult.gate?.title ?? null,
         task: nextResult.gate?.task ?? null,
+        ...(nextResult.gate.blocked ? { blocked: true } : {}),
+        ...(nextResult.gate.stale ? { stale: true } : {}),
         approvers: nextResult.gate?.approvers ?? []
       },
       command: nextResult.command ?? null,
@@ -979,12 +963,13 @@ export async function projectStatus(root) {
     if (gates[item.gate]) gates[item.gate].stale = true;
   }
   if (tasks.length > 0 && gateActive(state, 'G5')) {
-    const taskGateStates = tasks.map((task) => state.taskGates?.[task.id]?.status ?? 'pending');
-    const g5Passed = taskGateStates.every((status) => status === 'passed' || status === 'waived');
+    const reviewable = tasks.filter((task) => task.status !== 'canceled');
+    const expired = reviewable.some((task) => gateStatus(state.taskGates?.[task.id]) === 'expired');
+    const passed = reviewable.every((task) => taskGateSatisfied(state, task.id));
     gates.G5 = {
       ...gates.G5,
-      status: g5Passed ? 'passed' : 'pending',
-      approvedBy: g5Passed ? tasks.map((task) => state.taskGates?.[task.id]?.approvedBy).filter(Boolean).join(', ') : null
+      status: expired ? 'expired' : passed ? 'passed' : 'pending',
+      approvedBy: passed ? reviewable.map((task) => state.taskGates?.[task.id]?.approvedBy).filter(Boolean).join(', ') || null : null
     };
   }
   const health = await projectHealth(root, parsed.board);
@@ -1002,7 +987,7 @@ export async function projectStatus(root) {
   }
   return {
     project: { name: state.project.name, profile: state.project.profile },
-    stage: computeStage(state, tasks),
+    stage: checksResult.stage,
     gates,
     staleGates: stale,
     driftedGates: drift,
@@ -1022,12 +1007,31 @@ export async function projectStatus(root) {
   };
 }
 
+// Use one routing decision for the cards, guide and approval commands. A brief
+// alone needs the gate but can skip materializing candidate cards (limit: 0).
+async function readNext(root, state, tasks, role, options = {}) {
+  const changes = await gateChanges(root, state);
+  const checksResult = await runChecks(root, null, { changes, preview: options.preview });
+  const next = await nextFrom(root, state, tasks, checksResult.checks, role, { ...options, changes });
+  if (next.gate?.blocked) {
+    const failures = next.checks.filter((item) => hasBlocking([item]));
+    checksResult.checks.push(...failures);
+    checksResult.summary = summarize(checksResult.checks);
+    checksResult.exitCode = exitCodeFor(checksResult.checks);
+  }
+  return { next, checksResult, changes };
+}
+
 export async function nextAction(root, role = null, { limit = null, batch = null, strategy = 'priority', context = false } = {}) {
   const state = await loadState(root);
-  const parsed = await parseTasks(root);
-  const tasks = parsed.tasks ?? [];
-  const checksResult = await runChecks(root);
-  return nextFrom(root, state, tasks, checksResult.checks, role, { limit, batch, strategy, context });
+  const { tasks = [] } = await parseTasks(root);
+  const { next, checksResult } = await readNext(root, state, tasks, role, { limit, batch, strategy });
+  if (context && next.kind === 'tasks') {
+    const sources = sourceMap(tasks);
+    const brief = await briefFrom(root, state, tasks, checksResult, { role, next, sources });
+    attachTaskContext(next, tasks, brief, sources);
+  }
+  return next;
 }
 
 // Context is a projection, not a second source of truth: every field below is
@@ -1050,43 +1054,71 @@ function leaseCard(lease) {
   };
 }
 
-export async function projectContext(root, { role = null } = {}) {
+export async function projectContext(root, options = {}) {
+  const { role = null } = options;
+  let saved;
+  if (options.extend !== undefined) {
+    if (typeof options.extend !== 'string' || !/^R-\d+$/.test(options.extend) || options.fromDecision !== undefined ||
+        options.fromProposal !== undefined || (options.proposal !== undefined && options.proposal !== true)) {
+      throw new UsageError('extend needs a registered decision ID, separate from a revision');
+    }
+    saved = await proposalRecords(root, options.extend);
+    options = { ...options, proposal: true, milestone: options.milestone ?? saved.proposal.milestone.id };
+  }
+  if (options.fromDecision !== undefined) {
+    if (options.fromProposal !== undefined || options.decision !== undefined) {
+      throw new UsageError('Use fromDecision separately from fromProposal and decision');
+    }
+    saved = await proposalRecords(root, options.fromDecision);
+    options = { ...options, fromProposal: saved.proposal, decision: saved.record.id };
+  }
+  const request = intakeOptions(options);
   const requestedRole = role === null || role === undefined || String(role).trim() === ''
     ? null
     : String(role).trim();
   const roleName = requestedRole ? requestedRole.split(':')[0] : null;
-  // An actor (`executor:alice`) keeps its name half for lease ownership; the
-  // selection filter only ever uses the role half, exactly like `next --role`.
+  // Filter ready tasks by role. For active work match the full lease owner.
   const actor = requestedRole && requestedRole.includes(':') ? requestedRole : null;
 
   const state = await loadState(root);
   const parsed = await parseTasks(root);
   const tasks = parsed.tasks ?? [];
-  const checksResult = await runChecks(root);
-  const brief = await briefFrom(root, state, tasks, checksResult, { role: roleName });
-  const next = await nextFrom(root, state, tasks, checksResult.checks, roleName, { context: true, brief });
-  const leases = await leaseStatus(root);
-  const openRecords = await listRecords(root, { status: 'open' });
-  const ready = readyTasks(tasks, roleName);
-
-  // `next` hides lease-blocked tasks behind its active-task branch, so context
-  // recomputes the conflict from the same leases rather than losing it.
-  const excluded = [];
-  for (const task of ready) {
-    const held = leases.filter((lease) =>
-      lease.taskId !== task.id &&
-      task.scope.some((domain) => lease.domains.some((other) => overlaps(domain, other)))
-    );
-    if (held.length > 0) {
-      excluded.push({ id: task.id, code: 'LEASE_CONFLICT', heldBy: held.map((lease) => lease.taskId) });
-    }
+  const preview = options.approval || request?.revision || request?.extend ? evidencePreview(root) : null;
+  const leases = await leaseStatus(root, { migrate: !preview });
+  const session = sessionId();
+  const current = actor && session ? await activeTaskFrom(root, { tasks, leases, session, actor }) : null;
+  const records = saved?.records ?? await listRecords(root);
+  const preflightStale = options.inbox || options.approval;
+  const { next, checksResult, changes } = await readNext(root, state, tasks, roleName, {
+    actor, leases, current, records, preview, limit: preflightStale ? 0 : null, preflightStale
+  });
+  const sources = sourceMap(tasks);
+  const brief = await briefFrom(root, state, tasks, checksResult, { role: roleName, next, sources });
+  if (options.approval) {
+    return {
+      project: brief.project, stage: brief.stage, role: requestedRole,
+      approval: buildApproval({ next, brief, state, changes, counts: taskCounts(tasks), preview, limit: options.limit })
+    };
+  }
+  // The active-task branch of next can hide ready tasks excluded by leases.
+  const { ready, excluded } = await leaseBlockedReady(root, tasks, roleName, leases);
+  if (options.inbox) {
+    return {
+      project: brief.project, stage: brief.stage, role: requestedRole,
+      inbox: buildInbox({ next, brief, checks: checksResult.checks, tasks, records, excluded, limit: options.limit })
+    };
   }
 
+  attachTaskContext(next, tasks, brief, sources);
+  const openRecords = records.filter((record) => record.status === 'open');
   const inProgress = tasks.filter((task) => task.status === 'in_progress');
+  const first = next.tasks?.[0]?.id;
+  if (first) inProgress.sort((a, b) => Number(b.id === first) - Number(a.id === first));
   const active = [];
   for (const task of inProgress.slice(0, CONTEXT_TASK_CAP)) {
     const lease = leases.find((item) => item.taskId === task.id) ?? null;
-    const evidence = (await listEvidence(root, task.id)).filter((item) => !item.retracted);
+    const items = preview ? await preview.list(task.id) : await listEvidence(root, task.id);
+    const evidence = items.filter((item) => !item.retracted);
     active.push({
       id: task.id,
       title: task.title,
@@ -1094,12 +1126,12 @@ export async function projectContext(root, { role = null } = {}) {
       role: task.role,
       milestone: task.milestone ?? null,
       source: task.source ?? null,
-      effectiveSource: sourceMap(tasks).get(task.id) ?? task.source ?? null,
+      effectiveSource: sources.get(task.id) ?? task.source ?? null,
       scope: task.scope,
       acceptance: clampText(task.acceptance, 240),
       verification: task.verification,
       lease: lease ? leaseCard(lease) : null,
-      records: openRecords.filter((record) => record.fromTask === task.id).map(recordCard),
+      records: recordsForTask(openRecords, task.id, sources.get(task.id)).map(recordCard),
       evidence: {
         active: evidence.length,
         passing: evidence.filter((item) => item.verdict === 'pass').map((item) => item.id),
@@ -1120,8 +1152,7 @@ export async function projectContext(root, { role = null } = {}) {
   const gate = next.kind === 'gate' && next.gate
     ? {
         ...next.gate,
-        status: state.gates?.[next.gate.id]?.status ?? 'pending',
-        approvers: GATE_DEFS[next.gate.id]?.approvers ?? [],
+        status: brief.gate.status,
         needsUser: true,
         command: next.command ?? null,
         waiveCommand: next.waiveCommand ?? null
@@ -1134,18 +1165,38 @@ export async function projectContext(root, { role = null } = {}) {
   // Nothing here creates a new ledger or blocks task/change creation; it names
   // the existing commands an agent should use to evaluate and get confirmation.
   const intake = {
-    guidance: 'check backlog, records, settled decisions and existing tasks before adding work; use --follow-up-of or --parent inside an approved task, and confirm out-of-plan requirements with a human before registering executable tasks',
+    guidance: 'Check all task states and settled decisions (increase --limit if truncated). Clarify scope, acceptance, reuse, milestone and ROADMAP impact. Use --parent or --follow-up-of for in-scope work. After G4, ask a human to confirm new work (required) or close without work (none). Link confirmed tasks to the decision and the matching milestone exit.',
     commands: {
-      backlog: 'trellis task list --ready',
+      inbox: 'trellis context --inbox',
+      assess: 'trellis context --requirement "<requirement>" --json',
+      propose: 'trellis context --requirement "<requirement>" --proposal',
+      backlog: 'trellis task list --json',
       records: 'trellis record list --json',
       search: 'trellis search "<requirement>"',
       coverage: 'trellis plan coverage --strict',
       decision: 'trellis record add --kind decision --global --text "<proposal>" --by <role>:<name>',
-      confirm: 'trellis record resolve <R-NNN> --resolution "<decision>" --by human:<name>',
+      confirm: decisionCommand('<R-NNN>', 'required'),
+      close: decisionCommand('<R-NNN>', 'none'),
       change: 'trellis change add --title "<title>" --scope <paths> --acceptance "<a>" --by <role>:<name>',
-      task: 'trellis task add --title "<title>" --scope <paths> --acceptance "<a>" --verification "<v>" --change C-NNN --by <role>:<name>'
+      task: 'trellis task add --title "<title>" --scope <paths> --acceptance "<a>" --verification "<v>" --milestone Mx --source "RECORD#R-NNN,ROADMAP#Mx/exit-N" --change C-NNN --by <role>:<name>'
     }
   };
+
+  if (request) {
+    const [registeredChanges, milestones] = await Promise.all([listChanges(root), milestonesFromRoadmap(root)]);
+    Object.assign(intake, assessRequirement(request, {
+      state, tasks, sources, records, changes: registeredChanges, milestones, leases, stale: changes.stale
+    }));
+    if (intake.proposal) {
+      intake.commands.recordProposal = 'trellis record add --from-proposal <file|-> --by <role>:<name>';
+      intake.commands.showProposal = 'trellis proposal show <R-NNN>';
+      intake.commands.proposalStatus = 'trellis proposal status <R-NNN|T-NNN|C-NNN|M0>';
+      intake.commands.proposalImpact = 'trellis proposal impact <R-NNN> --requirement "<change>"';
+      intake.commands.extendProposal = 'trellis proposal extend <R-NNN> --requirement "<change>" --json';
+      intake.commands.reviseProposal = `trellis proposal revise <R-NNN> --edits '{"P1":{"scope":"src/api"}}' --json`;
+      intake.commands.registerProposal = 'trellis task add --from-decision <R-NNN> --change new --by <role>:<name>';
+    }
+  }
 
   // A candidate can already be in progress: `next` returns active work when
   // nothing new is ready. Telling the agent to claim it again would be wrong.
@@ -1162,6 +1213,7 @@ export async function projectContext(root, { role = null } = {}) {
   }
 
   const blocking = checksResult.checks.filter((check) => hasBlocking([check]));
+  const decisions = openRecords.filter((record) => record.kind === 'decision');
   return {
     project: { name: state.project.name, profile: state.project.profile },
     stage: brief.stage,
@@ -1177,16 +1229,14 @@ export async function projectContext(root, { role = null } = {}) {
       excluded,
       active,
       activeTotal: inProgress.length,
-      totalReady: ready.length,
+      totalReady: ready.length + excluded.length,
       truncated: Boolean(next.truncated)
     },
     records: {
       open: openRecords.slice(0, CONTEXT_RECORD_CAP).map(recordCard),
       openTotal: openRecords.length,
-      decisionsNeedingHuman: openRecords
-        .filter((record) => record.kind === 'decision')
-        .slice(0, CONTEXT_RECORD_CAP)
-        .map(recordCard)
+      decisionsTotal: decisions.length,
+      decisionsNeedingHuman: decisions.slice(0, CONTEXT_RECORD_CAP).map(recordCard)
     },
     leases: {
       mine: mine.map(leaseCard),
@@ -1229,8 +1279,8 @@ function unblockCounts(tasks) {
   return counts;
 }
 
-async function leaseBlockedReady(root, tasks, role) {
-  const leases = (await leaseStatus(root)).filter((lease) => lease.state === 'held');
+async function leaseBlockedReady(root, tasks, role, held = null) {
+  const leases = (held ?? await leaseStatus(root)).filter((lease) => lease.state === 'held');
   const ready = readyTasks(tasks, role);
   const usable = [];
   const excluded = [];
@@ -1407,7 +1457,7 @@ export async function projectReport(root) {
       severity: 'high',
       code: 'GATE_STALE',
       message: `${item.gate} was approved before ${item.changed.join(', ')} changed`,
-      action: `trellis gate ${item.gate} --approve --by ${GATE_DEFS[item.gate].approvers[0]}:<name>`
+      action: approvalCommand(GATE_DEFS[item.gate])
     });
   }
 
@@ -1417,7 +1467,9 @@ export async function projectReport(root) {
       severity: record.severity === 'high' ? 'high' : 'medium',
       code: record.kind === 'decision' ? 'DECISION_OPEN' : 'GAP_OPEN',
       message: `${record.id} (${record.kind}) from ${record.fromTask ?? 'project'}: ${clampText(record.text)}`,
-      action: `trellis record resolve ${record.id} --resolution "..." --by human:<name>`
+      action: record.kind === 'decision'
+        ? decisionCommand(record.id, '<required|none>')
+        : `trellis record resolve ${record.id} --resolution "..." --by human:<name>`
     });
   }
   const reportHead = await headCommit(root);
@@ -1485,9 +1537,12 @@ const ROLE_MUST_NOT = {
 
 // The brief is pure over already-loaded project data, so `context` can build
 // one without re-reading the board and the checks a second time.
-async function briefFrom(root, state, tasks, checksResult, { role = null } = {}) {
-  const stage = computeStage(state, tasks);
-  const gateId = firstUnsatisfiedProjectGate(state);
+async function briefFrom(root, state, tasks, checksResult, { role, next, sources }) {
+  const stage = checksResult.stage;
+  const selected = next.kind === 'gate' ? next.gate : null;
+  const stale = checksResult.checks.filter((check) => check.code === 'GATE_STALE');
+  const gateId = selected?.id ?? firstUnsatisfiedProjectGate(state, stale);
+  const isStale = stale.some((check) => check.gate === gateId);
   const gate = gateId ? GATE_DEFS[gateId] : null;
   const chosenRole = role ?? gate?.approvers?.[0] ?? 'human';
   if (!ROLES.includes(chosenRole)) {
@@ -1495,7 +1550,7 @@ async function briefFrom(root, state, tasks, checksResult, { role = null } = {})
   }
 
   const artifactPath = (id) => `${META_DIR}/${ARTIFACTS[id].path}`;
-  const guideBase = guideForStage(stage);
+  const guideBase = guideForStage(selected ? gate.stage : stage);
   const guide = guideBase ? { ...guideBase, available: await exists(path.join(root, guideBase.path)) } : null;
   const artifactRead = (gateId ? gate.reads ?? gate.artifacts : ['PROJECT', 'OPERATIONS']).map(artifactPath);
   const read = [...(guide?.available ? [guide.path] : []), ...artifactRead];
@@ -1509,16 +1564,18 @@ async function briefFrom(root, state, tasks, checksResult, { role = null } = {})
       message: check.message,
       artifact: check.artifact ?? null
     }));
-  const focus = stage === 'executing'
-    ? tasks.find((task) => task.status === 'in_progress') ??
-      tasks.find((task) => ['todo', 'ready'].includes(task.status)) ??
-      null
-    : null;
+  let focus = null;
+  if (selected?.task) focus = taskById(tasks, selected.task);
+  else if (next.tasks?.length) focus = taskById(tasks, next.tasks[0].id);
+  else if (next.kind === 'tasks' && stage === 'executing') {
+    focus = tasks.find((task) => task.status === 'in_progress') ?? tasks.find((task) => ['todo', 'ready'].includes(task.status));
+  }
 
-  const canApprove = gate ? gate.approvers.includes(chosenRole) : false;
-  const waiveCommand = gate?.approvers.includes('human')
-    ? `trellis gate ${gate.id} --waive --by human:<name> --reason "<why>"`
-    : null;
+  const actionable = selected && !selected.blocked;
+  const canApprove = actionable && gate.approvers.includes(chosenRole);
+  const target = selected ?? gate;
+  const gateState = selected?.task ? state.taskGates?.[selected.task] : state.gates?.[gateId];
+  const waiveCommand = target && !isStale ? waiverCommand(target) : null;
   return {
     project: { name: state.project.name, profile: state.project.profile },
     stage,
@@ -1527,7 +1584,11 @@ async function briefFrom(root, state, tasks, checksResult, { role = null } = {})
       ? {
           id: gate.id,
           title: gate.title,
-          status: state.gates?.[gate.id]?.status ?? 'pending',
+          status: gateStatus(gateState),
+          ...(!selected ? { preview: true } : {}),
+          ...(selected?.blocked ? { blocked: true } : {}),
+          ...(selected?.task ? { task: selected.task } : {}),
+          ...(isStale ? { stale: true } : {}),
           approvers: gate.approvers,
           waiveCommand
         }
@@ -1544,7 +1605,7 @@ async function briefFrom(root, state, tasks, checksResult, { role = null } = {})
           role: focus.role,
           milestone: focus.milestone ?? null,
           source: focus.source ?? null,
-          effectiveSource: sourceMap(tasks).get(focus.id) ?? focus.source ?? null,
+          effectiveSource: sources.get(focus.id) ?? focus.source ?? null,
           scope: focus.scope,
           acceptance: focus.acceptance,
           verification: focus.verification
@@ -1552,23 +1613,25 @@ async function briefFrom(root, state, tasks, checksResult, { role = null } = {})
       : null,
     checks: { summary: checksResult.summary, blocking },
     commands: {
-      check: gate ? `trellis check --stage ${gate.stage}` : 'trellis check',
-      approve: canApprove ? `trellis gate ${gate.id} --approve --by ${chosenRole}:<name>` : null,
-      waive: waiveCommand,
+      check: selected?.blocked ? next.command : gate ? `trellis check --stage ${gate.stage}` : 'trellis check',
+      approve: canApprove ? approvalCommand(target, chosenRole) : null,
+      waive: actionable ? waiveCommand : null,
       request:
-        gate && !canApprove
-          ? `ask ${gate.approvers.join(' or ')} to run: trellis gate ${gate.id} --approve --by ${gate.approvers[0]}:<name>`
+        actionable && !canApprove
+          ? `ask ${gate.approvers.join(' or ')} to run: ${approvalCommand(target)}`
           : null,
-      blocked: focus ? `trellis task report ${focus.id} --state blocked --note "<one question>"` : null
+      blocked: focus?.status === 'in_progress' && !selected
+        ? `trellis task ask ${focus.id} --question "<one question>" --by ${role ?? focus.role}:<name>`
+        : null
     }
   };
 }
 
 export async function agentBrief(root, { role = null } = {}) {
   const state = await loadState(root);
-  const parsed = await parseTasks(root);
-  const checksResult = await runChecks(root);
-  return briefFrom(root, state, parsed.tasks ?? [], checksResult, { role });
+  const { tasks = [] } = await parseTasks(root);
+  const { next, checksResult } = await readNext(root, state, tasks, role, { limit: 0 });
+  return briefFrom(root, state, tasks, checksResult, { role, next, sources: sourceMap(tasks) });
 }
 
 export async function reapLeases(root, { by, olderThanHours = 24, reason = null, observe = false } = {}) {
@@ -1741,7 +1804,7 @@ export async function claimTask(root, taskId, { by, paths, dryRun = false } = {}
     acceptance: task.acceptance,
     verification: task.verification,
     scope: task.scope,
-    records: await recordRefsForTask(root, taskId),
+    records: await recordRefsForTask(root, taskId, { source: sourceMap(tasks).get(taskId) }),
     reports: await taskReportSummary(root, taskId),
     finish: `trellis task finish ${taskId} --run "<verification>" --clear --report "<what you did>" --by ${actor.raw}`
   };
@@ -1806,7 +1869,7 @@ export async function startTask(root, taskId, { by, paths = null } = {}) {
       }
     );
   }
-  const session = process.env.TRELLIS_SESSION?.trim() || null;
+  const session = sessionId();
   let previous = null;
   if (session) {
     const existing = await activeTaskFrom(root, { tasks, session, actor: actor.raw });
@@ -1837,6 +1900,119 @@ export async function startTask(root, taskId, { by, paths = null } = {}) {
     throw error;
   }
   return { ...claimed, start: { role: actor.role, candidate, session } };
+}
+
+function checkBacklogCapacity(tasks, count, actor, force = false) {
+  const openTasks = tasks.filter((task) => OPEN_STATUSES.includes(task.status));
+  const maxOpen = backlogLimit();
+  if (maxOpen > 0 && openTasks.length + count > maxOpen) {
+    if (!force) {
+      throw new RefusedError(
+        'TASK_BACKLOG_FULL',
+        `${openTasks.length} open task(s) plus ${count} requested (limit ${maxOpen}); close work before adding more`,
+        { open: openTasks.length, limit: maxOpen }
+      );
+    }
+    if (actor.role !== 'human') {
+      throw new RefusedError('TASK_BACKLOG_FORCE_ROLE', 'only a human may exceed TRELLIS_MAX_OPEN', {
+        actor: actor.raw,
+        open: openTasks.length,
+        limit: maxOpen
+      });
+    }
+  }
+}
+
+async function openChange(root, id) {
+  const change = await getChange(root, id);
+  if (!change) throw new RefusedError('CHANGE_UNKNOWN', `change ${id} does not exist`, { change: id });
+  if (change.status === 'archived') {
+    throw new RefusedError('CHANGE_ARCHIVED', `change ${id} is archived; open a new change instead`, { change: id });
+  }
+  return change;
+}
+
+function validateTaskAddition(tasks, references) {
+  const checks = validateTasks(tasks, references);
+  const blocking = checks.filter((check) => check.severity === 'fail');
+  if (blocking.length > 0) {
+    throw new RefusedError('TASK_INVALID', blocking.map((check) => check.message).join('; '), { checks: blocking });
+  }
+}
+
+function auditTaskAddition(state, actor, task) {
+  appendAudit(state, 'task.added', actor, {
+    task: task.id,
+    title: task.title,
+    milestone: task.milestone,
+    parent: task.parent
+  });
+}
+
+export async function registerProposal(root, input, { decision, fromDecision, change: target, by } = {}) {
+  if (fromDecision !== undefined && (input !== undefined || decision !== undefined)) {
+    throw new UsageError('Use --from-decision separately from --from-proposal and --decision');
+  }
+  const saved = fromDecision === undefined ? null : await proposalRecords(root, fromDecision);
+  decision = saved?.record.id ?? decision;
+  if (!decision || !target || !by) throw new UsageError('task add needs --from-decision or --from-proposal with --decision, --change new|C-NNN and --by');
+  const actor = parseActor(by);
+  const proposal = reviewedProposal(saved?.proposal ?? input);
+  const state = await loadState(root);
+  const { tasks, error } = await parseTasks(root);
+  if (error) throw new UsageError(error.message);
+  const milestones = await milestonesFromRoadmap(root);
+  const records = saved?.records ?? await listRecords(root);
+  const record = saved?.record ?? await getRecord(root, decision, records);
+  const changeCreated = target === 'new';
+  let change = changeCreated
+    ? await prepareChange(root, proposalChange(proposal, record.id, by))
+    : await openChange(root, target);
+  const batch = proposalRows(proposal, {
+    tasks, milestones, taskIdMode: state.taskIdMode, record, records, change,
+    leases: proposal.extension ? await leaseStatus(root, { migrate: false }) : []
+  });
+  const plan = activeProjectGates(state).filter((id) => /^G[0-4]$/.test(id));
+  const pending = plan.find((id) => !gateSatisfied(state, id));
+  if (pending) throw new RefusedError('TASK_BEFORE_PLAN', `Proposal registration needs ${pending} first`, { gate: pending });
+  const { stale } = await gateChanges(root, state, plan);
+  if (stale.length) throw new RefusedError('GATE_STALE', `${stale[0].gate} changed since approval`, stale[0]);
+  if (batch.count) checkBacklogCapacity(tasks, batch.count, actor);
+  const updates = batch.updated ?? [];
+  const patches = new Map(updates.map((patch) => [patch.id, patch]));
+  const revised = tasks.map((task) => patches.has(task.id) ? { ...task, ...patches.get(task.id) } : task);
+  validateTaskAddition([...revised, ...batch.tasks], { milestones, ...await sourceReferenceIdsFor(root) });
+  const board = await prepareTaskRows(root, batch.tasks, { requireSource: true, updates });
+  for (const { id, ...patch } of updates) {
+    appendAudit(state, 'task.edited', actor, { task: id, fields: Object.keys(patch), decision: record.id });
+  }
+  for (const task of batch.tasks) auditTaskAddition(state, actor, task);
+
+  // All validation, including the Markdown round trip, precedes the first
+  // write. The lock covers log checkpoints, publication and any rollback.
+  const undo = [];
+  try {
+    if (changeCreated) {
+      undo.push(await appendCheckpoint(changesPath(root)));
+      change = await commitChange(root, change);
+    }
+    await writeText(board.file, board.updated);
+    undo.push(() => writeText(board.file, board.original));
+    undo.push(await appendCheckpoint(path.join(root, META_DIR, AUDIT_FILE)));
+    await saveState(root, state);
+  } catch (error) {
+    const errors = [error];
+    for (const restore of undo.reverse()) {
+      try {
+        await restore();
+      } catch (failure) {
+        errors.push(failure);
+      }
+    }
+    if (errors.length > 1) throw new AggregateError(errors, `Proposal rollback failed after ${error.message}. Check ${change.id} and the board.`);
+    throw error;
+  }
+  return { ...batch, change, changeCreated, nextCommand: 'trellis next --role executor --json' };
 }
 
 export async function addTask(
@@ -1890,24 +2066,7 @@ export async function addTask(
       );
     }
   }
-  const openTasks = tasks.filter((task) => OPEN_STATUSES.includes(task.status));
-  const maxOpen = backlogLimit();
-  if (maxOpen > 0 && openTasks.length >= maxOpen) {
-    if (!force) {
-      throw new RefusedError(
-        'TASK_BACKLOG_FULL',
-        `${openTasks.length} open task(s) (limit ${maxOpen}); close work before adding more`,
-        { open: openTasks.length, limit: maxOpen }
-      );
-    }
-    if (actor.role !== 'human') {
-      throw new RefusedError('TASK_BACKLOG_FORCE_ROLE', 'only a human may exceed TRELLIS_MAX_OPEN', {
-        actor: actor.raw,
-        open: openTasks.length,
-        limit: maxOpen
-      });
-    }
-  }
+  checkBacklogCapacity(tasks, 1, actor, force);
   const milestones = await milestonesFromRoadmap(root);
   const sourceReferenceIds = await sourceReferenceIdsFor(root);
   const taskId = id ? String(id).trim() : nextTaskId(tasks, state.taskIdMode === 'hash' ? 'hash' : 'seq');
@@ -1975,11 +2134,7 @@ export async function addTask(
   if (changeId !== null && changeId !== undefined && String(changeId).trim() !== '') {
     const id = String(changeId).trim();
     if (!/^C-\d+$/.test(id)) throw new UsageError(`--change '${id}' does not look like C-001`);
-    const change = await getChange(root, id);
-    if (!change) throw new RefusedError('CHANGE_UNKNOWN', `change ${id} does not exist`, { change: id });
-    if (change.status === 'archived') {
-      throw new RefusedError('CHANGE_ARCHIVED', `change ${id} is archived; open a new change instead`, { change: id });
-    }
+    await openChange(root, id);
     const parts = String(effectiveSource ?? '').split(',').map((part) => part.trim()).filter(Boolean);
     if (!parts.includes(`CHANGE#${id}`)) parts.push(`CHANGE#${id}`);
     effectiveSource = parts.join(',');
@@ -2036,44 +2191,28 @@ export async function addTask(
     source: effectiveSource
   };
 
-  const checks = validateTasks([...tasks, task], { milestones, ...sourceReferenceIds });
-  const blocking = checks.filter((check) => check.severity === 'fail');
-  if (blocking.length > 0) {
-    throw new RefusedError('TASK_INVALID', blocking.map((check) => check.message).join('; '), { checks: blocking });
-  }
+  validateTaskAddition([...tasks, task], { milestones, ...sourceReferenceIds });
 
-  await appendTask(root, task);
+  // G3 tracks board presence. Only an authorized addition to a clean,
+  // unsigned G4 graph can be folded into its baseline without reapproval.
+  const readyGate = state.gates?.G4;
+  const refreshReady = readyGate?.status === 'passed' && readyGate.digest?.files && !readyGate.proof &&
+    !isChangeTask(task) && (parent || ['coordinator', 'human'].includes(actor.role)) &&
+    (await gateChanges(root, state, ['G4'])).stale.length === 0;
+  await appendTaskRows(root, [task]);
   if (parent) {
     state.followUps = state.followUps ?? {};
     state.followUps[task.id] = { parent: parent.id, depth, at: nowIso(), by: actor.raw };
     appendAudit(state, 'task.followUp', actor, { task: task.id, parent: parent.id, depth });
-    for (const gateId of ['G3', 'G4']) {
-      if (state.gates?.[gateId]?.status === 'passed') {
-        state.gates[gateId].digest = await gateDigest(root, gateId);
-        appendAudit(state, 'gate.digest.refreshed', actor, { gate: gateId, reason: `follow-up ${task.id}` });
-      }
-    }
   } else {
-    appendAudit(state, 'task.added', actor, {
-      task: task.id,
-      title: task.title,
-      milestone: task.milestone,
-      parent: task.parent
+    auditTaskAddition(state, actor, task);
+  }
+  if (refreshReady) {
+    readyGate.digest = await gateDigest(root, 'G4');
+    appendAudit(state, 'gate.digest.refreshed', actor, {
+      gate: 'G4',
+      reason: parent ? `follow-up ${task.id}` : `task ${task.id} added within an approved milestone`
     });
-    // An approved plan accepts new work inside an existing milestone when a
-    // coordinator (or human) adds it. G3 is shape-only; G4 is refreshed here
-    // because its graph digest otherwise goes stale on every new row.
-    if (['coordinator', 'human'].includes(actor.role)) {
-      for (const gateId of ['G3', 'G4']) {
-        if (state.gates?.[gateId]?.status === 'passed') {
-          state.gates[gateId].digest = await gateDigest(root, gateId);
-          appendAudit(state, 'gate.digest.refreshed', actor, {
-            gate: gateId,
-            reason: `task ${task.id} added within an approved milestone`
-          });
-        }
-      }
-    }
   }
   await saveState(root, state);
   return { task, followUpOf: parent?.id ?? null, depth };
@@ -2222,14 +2361,19 @@ export async function taskShow(root, taskId, { context = false } = {}) {
   if (criteriaParsed.explicit) {
     acceptanceCriteria = acceptanceCoverage(task.acceptance, await listEvidence(root, taskId));
   }
-  const changeRef = String(task.source ?? '').split(',').map((part) => part.trim()).find((part) => /^CHANGE#C-\d+$/.test(part));
-  const change = changeRef ? await getChange(root, changeRef.slice('CHANGE#'.length)) : null;
-  const effectiveSource = sourceMap(tasks).get(taskId) ?? null;
+  const changeRefs = new Set((task.source ?? '').split(',').filter((part) => /^CHANGE#C-\d+$/.test(part)));
+  const changes = changeRefs.size ? (await listChanges(root))
+    .filter((change) => changeRefs.has(`CHANGE#${change.id}`))
+    .map(({ id, title, status }) => ({ id, title, status })) : [];
+  const firstChange = changeRefs.values().next().value;
+  const sources = sourceMap(tasks);
+  const effectiveSource = sources.get(taskId) ?? null;
   const base = {
     task: { ...task, ageDays: ageDays(task) },
-    change: change ? { id: change.id, title: change.title, status: change.status } : null,
+    change: changes.find((change) => `CHANGE#${change.id}` === firstChange) ?? null,
+    changes,
     acceptanceCriteria,
-    records: await listRecords(root, { related: taskId }),
+    records: await listRecords(root, { related: taskId, source: effectiveSource }),
     reports: await taskReportSummary(root, taskId),
     effectiveSource,
     parent: parent ? summary(parent) : null,
@@ -2238,7 +2382,13 @@ export async function taskShow(root, taskId, { context = false } = {}) {
   };
   if (!context) return base;
 
-  const brief = await agentBrief(root, { role: task.role });
+  const { next, checksResult } = await readNext(root, state, tasks, task.role, { limit: 0, reviewTask: task });
+  const brief = await briefFrom(root, state, tasks, checksResult, { role: task.role, next, sources });
+  const ownReview = task.status === 'done' && gateActive(state, 'G5') && taskGateSatisfied(state, taskId);
+  const gate = ownReview ? {
+    id: 'G5', title: GATE_DEFS.G5.title, task: taskId, status: gateStatus(state.taskGates[taskId]),
+    approvers: GATE_DEFS.G5.approvers, waiveCommand: null
+  } : brief.gate;
   const evidence = await listEvidence(root, taskId);
   const activeEvidence = evidence.filter((item) => !item.retracted);
   const leases = (await leaseStatus(root)).filter((lease) => lease.taskId === taskId);
@@ -2269,7 +2419,7 @@ export async function taskShow(root, taskId, { context = false } = {}) {
   return {
     ...base,
     stage: brief.stage,
-    gate: brief.gate,
+    gate,
     milestone: milestone ? { id: milestone.id, title: milestone.title } : null,
     read,
     evidence: {
@@ -2278,7 +2428,7 @@ export async function taskShow(root, taskId, { context = false } = {}) {
       passing: activeEvidence.filter((item) => item.verdict === 'pass').map((item) => item.id)
     },
     leases: leases.map((lease) => ({ id: lease.id, actor: lease.actor, domains: lease.domains, createdAt: lease.createdAt })),
-    claimCommand: `trellis task claim ${taskId} --by ${task.role}:<name>`
+    claimCommand: ['todo', 'ready'].includes(task.status) ? `trellis task claim ${taskId} --by ${task.role}:<name>` : null
   };
 }
 
@@ -2658,7 +2808,9 @@ export async function finishTask(root, taskId, { run, by, disposition = null, ga
     args = ['-c', run];
   }
   await new Promise((resolve) => {
-    const child = spawn(shell, args, { cwd: root });
+    const session = sessionId();
+    const env = session ? { ...process.env, TRELLIS_SESSION: session } : process.env;
+    const child = spawn(shell, args, { cwd: root, env });
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.stdout.on('data', (chunk) => { output += chunk; });
     child.stderr.on('data', (chunk) => { output += chunk; });
@@ -2778,14 +2930,12 @@ export async function reindex(root) {
   }
   const parsed = await parseTasks(root);
   const tasks = parsed.tasks ?? [];
-  appendAudit(state, 'project.reindex', null, {
-    tasks: tasks.length,
-    stage: computeStage(state, tasks)
-  });
+  const stage = computeStage(state, tasks, await staleGates(root, state));
+  appendAudit(state, 'project.reindex', null, { tasks: tasks.length, stage });
   await saveState(root, state);
   return {
     project: { name: state.project.name, profile: state.project.profile },
-    stage: computeStage(state, tasks),
+    stage,
     tasks: taskCounts(tasks),
     taskError: parsed.error
   };

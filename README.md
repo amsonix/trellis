@@ -236,6 +236,10 @@ reads (`trellis_doc_list`, `trellis_doc_show`, `trellis_doc_check`,
 `trellis_task_cancel`, `trellis_task_recover`, `trellis_evidence_retract`,
 `trellis_reindex`, `trellis_compact`).
 
+For a confirmed proposal, `trellis_task_add` accepts `change: "new"` to open a
+change and register the tasks together. Pass an existing ID as `change` to link
+an open change. Use `trellis change add` to create a standalone change.
+
 Gate approval is deliberately **not** exposed: a gate approver must not be the
 role that produced the work, so that decision stays in the CLI.
 
@@ -305,10 +309,11 @@ tasks by the optional `Created` column (older first) and returns `ageDays`.
 
 `TRELLIS_DIR` supplies the default project directory (an explicit `--dir` or a
 positional directory wins), and `TRELLIS_ACTOR` fills a missing `--by`.
-`TRELLIS_SESSION` names the agent session (the `--session` flag sets it). These
+`TRELLIS_SESSION` names the agent session. The `--session` flag overrides it
+for one invocation and its verification command. These
 are input defaults, not permissions: role checks, human-only operations and
 approval independence still run on the resolved value, and the JSON envelope
-reports which default was used under `meta.defaults`.
+reports directory and actor defaults under `meta.defaults`.
 
 `task start` also binds its task to the session when one is set:
 `task show`, `lease heartbeat` and `task finish` may then omit the task id for
@@ -413,12 +418,19 @@ recorded in the audit log.
 An approval records a content and structure digest of the artifacts it depends
 on. If the structure changes — `PROJECT.md`, `ROADMAP.md`, the task graph, an
 ADR — the gate becomes **stale**: `check` fails with `GATE_STALE`, later gates
-are refused, and `status` marks it `STALE` until it is re-approved. Task status
+are refused, and `status` marks it `STALE`. Request re-approval in gate order.
+A human may explicitly waive the affected gate with a reason. Task status
 changes, whitespace-only edits, prose-only edits (`GATE_CONTENT_DRIFT` warn) and
-change tasks do not make a gate stale. G3's task digest is shape-only, so adding
-tasks inside an approved milestone does not re-open the plan; a coordinator or
-human `task add` refreshes G3/G4, an executor addition stales G4. A new ADR
-stales G2.
+change tasks preserve G3/G4. G3 checks board presence. Coordinator or human
+additions and valid follow-ups refresh only a current, unsigned G4. Changes
+to a signed graph and ordinary executor additions require G4 reapproval.
+A new ADR stales G2.
+
+After G6, new tasks that stale integration go through execution and review
+before G6 reapproval. Canceled tasks are excluded. An expired G5 waiver on a
+remaining task blocks G6 and G7. For failed review checks, run the suggested
+`trellis verify <task>`. Use `trellis context --role executor:alice` to resume
+Alice's session or other held work and see decisions linked through Source.
 
 ---
 
@@ -430,7 +442,7 @@ trellis status [dir] [--panel] [--json]
 trellis check [dir] [--stage <stage>] [--json]
 trellis next [dir] [--role <role>] [--limit <n>] [--json]
 trellis brief [dir] [--role <role>] [--json]
-trellis context [dir] [--role <role>] [--panel] [--json]
+trellis context [dir] [--role <role>] [--inbox [--limit <n>] | --approval [--limit <n>] | --from-proposal <file|-> (--edits <json> | --reconcile [--edits <json>]) [--decision <R-NNN>] [--milestone <M0>] [--limit <n>] | --requirement <text> [--scope <paths>] [--milestone <M0>] [--limit <n>] [--proposal [--draft-tasks <json> | [--exit <n>] [--acceptance <a>] [--verification <v>]]]] [--panel] [--json]
 trellis report [dir] [--json]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
@@ -442,6 +454,15 @@ trellis change show <C-NNN> [--json]
 trellis change archive <C-NNN> --by <role>:<name> [--note <text>]
 
 trellis task list [dir] [--json]
+trellis record add --from-proposal <file|-> --by <role>:<name>
+trellis proposal show <R-NNN> [--json]
+trellis proposal status <R-NNN|T-NNN|C-NNN|M0> [--json]
+trellis proposal impact <R-NNN|T-NNN|C-NNN|M0> --requirement "<change>" [--scope <paths>] [--json]
+trellis proposal diff <R-NNN> <R-NNN> [--json]
+trellis proposal extend <R-NNN> --requirement "<change>" [--edits <json>] [--draft-tasks <json>] [--milestone <M0>] [--json]
+trellis proposal revise <R-NNN> (--edits <json> | --reconcile [--edits <json>]) [--milestone <M0>] [--limit <n>] [--json]
+trellis task add --from-decision <R-NNN> --change <new|C-NNN> --by <role>:<name>
+trellis task add --from-proposal <file|-> --decision <R-NNN> --change <new|C-NNN> --by <role>:<name>
 trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text> \
                    [--role <role>] [--milestone <M0>] [--depends-on <T-NNN>] \
                    [--priority <high|medium|low>] [--follow-up-of <T-NNN>] [--change <C-NNN>] \
@@ -528,17 +549,169 @@ gets a `proof` and `identity.mode = "signed"`, and an evidence record gets a
 `SIGNATURE_INVALID` or `TRUST_CORRUPT` instead of silently trusting them.
 Unsigned approvals and evidence keep the asserted model.
 
-New requirements and bug reports go in through `trellis task add`: it validates
-the milestone, role, acceptance, verification and write scope (relative paths
-only: no `..`, `*` or absolute prefixes) before
-appending the row to `.trellis/docs/TASKS.md`, and records `task.added` in the
-audit. If the work overlaps an open task, pass `--depends-on` instead of widening
-its scope.
+Run `trellis context --inbox` to see the current gate, human decisions, required
+follow-ups, open gaps, failing checks and lease conflicts. Each group shows up to
+five entries. Use `--limit 0` for all entries or `--json` for `data.inbox`.
+MCP clients can call `trellis_context` with `{"inbox":true}`.
+
+Use `trellis context --approval` to review the gate selected by `next`. Keep
+`--role` consistent with the inbox. The request lists the files to read, changes
+since approval, eligible roles, blocking checks and inspection commands. G5 and
+G6 show the evidence checked. G7 shows the earlier G6 decision. Use `--limit 0`
+for all entries. Hosts can read `data.approval` with `--json` or call
+`trellis_context` with `{"approval":true}`. A null request means the current step
+has no gate. Refresh before an independent approver uses a CLI template.
+
+Open a decision with `trellis record show R-001` to read the full text and see
+both human response templates. When a response requires work, the decision stays
+in the inbox until a task cites `RECORD#R-001` in Source. If all linked tasks are
+canceled, the inbox flags the decision for review.
+
+For a new request, clarify scope and acceptance, then preview related work:
+
+```bash
+trellis context --requirement "Export reports in bulk" --scope src/export --milestone M1 --limit 3
+```
+
+Start with just `--requirement` if scope or milestone is still open. The read-only
+view shows matches across task states, sources, dependencies, records, changes,
+milestone exits, overlapping leases and possible gate effects. Check the reasons
+for each match before deciding whether to reuse a task. Use `--limit 0` for all
+matches or `--json` for `data.intake.assessment`.
+
+Add `--proposal` to print a review draft. Start with the request alone and fill
+in open questions as you go. The opening summary (`intake.proposal.diff` in JSON)
+shows new work, paths that could be written in parallel, prerequisites and the
+projected number of exits linked by Source. Check that each selected exit is
+open and that the proposed acceptance actually addresses it.
+
+```bash
+trellis context --requirement "Export reports in bulk" --proposal \
+  --scope src/export --milestone M1 --exit 1 \
+  --acceptance "One CSV per selected report" --verification "node --test"
+```
+
+For several tasks, pass `--draft-tasks '[{"title":"API"},{"title":"UI","dependsOn":["P1"]}]'`.
+MCP `trellis_context` accepts `proposal: true` and `draftTasks` as an array.
+Review `intake.proposal.text` alongside the structured draft (`--json` on the CLI).
+Append `--json > draft.json` to the complete example above for submission.
+You can also pipe `--json` directly to `trellis record add --from-proposal - --by coordinator:kim`.
+
+For new scope after G4, check the proposal and substitute the returned IDs below.
+
+```bash
+trellis record add --from-proposal draft.json --by coordinator:kim
+trellis proposal show R-001
+# The human runs this if the proposed split is accepted as written.
+trellis record resolve R-001 --resolution "Accept this split" --follow-up required --by human:alice
+# The coordinator checks the resolution and registers the work.
+trellis task add --from-decision R-001 --change new --by coordinator:kim
+```
+
+`task show` previews multiline decisions alongside the resolution. Use
+`proposal show R-001` to resume with the full proposal, history and resolution
+once the draft file is gone. For older text-only decisions, use `record show`
+and register with `--from-proposal draft.json --decision R-001`. If the original
+file is missing, submit a fresh draft for human review.
+Complete each title, scope, acceptance, verification and open exit before review.
+`--change new` derives a change from the reviewed requirement, paths and criteria.
+Use `--change C-001` if an open change already covers all paths. Registration maps
+`P1` etc. to real IDs and links the decision, exit and change in Source. JSON
+includes `change`, `changeCreated`, `ids` and `nextCommand`. Run the suggested
+`trellis next --role executor --json` to check which tasks are ready to start.
+
+Use `trellis proposal status R-001` to follow a request across revisions, changes,
+tasks and G5 reviews. Start from a task, change or milestone with the same command,
+for example `trellis proposal status M1 --json`. Each linked proposal has its own
+task counts, current evidence, numbered criteria coverage and next step. MCP
+accepts the same ID in `trellis_status` as `{"proposal":"M1"}`.
+
+When a registered request changes, preview the work that needs review.
+
+```bash
+trellis proposal impact R-001 --requirement "Keep CSV and add Excel" --scope src/export
+```
+
+MCP `trellis_status` accepts `{"proposal":"R-001","impact":"Keep CSV and add Excel","scope":"src/export"}`.
+Omit scope to start from every linked task except canceled work. Review downstream
+dependencies, parent and child tasks, exit criteria, current evidence and conditional
+gate effects. Confirm any new scope with the developer before registering it.
+
+For completed tasks, `tasks[].review` recommends keeping the acceptance baseline,
+rechecking evidence, testing downstream behavior or checking parent/child scope.
+Run the task's `verification` to retest. `trellis verify T-002` checks the recorded
+evidence. If the original CSV contract was broken, inspect `review.reopenPreview`
+with your coordinator name and reason. A new encoding policy or Excel support
+belongs in an increment.
+The JSON `reviewPlan` groups these decisions for developer review and repeats
+the draft command. It does not register tasks or approve a gate.
+
+Suppose `R-001` registered CSV export `T-002` and download page `T-003`, and
+exit 1 is still open. Keep CSV, update the download page and propose Excel
+in one new decision for the developer to review.
+
+```bash
+trellis proposal extend R-001 --requirement "Keep CSV and add Excel" \
+  --edits '{"T-003":{"acceptance":"ZIP with CSV and XLSX","dependsOn":["T-002","P1"]}}' \
+  --draft-tasks '[{"title":"Excel","scope":"src/export/excel","exit":1,"acceptance":"XLSX","verification":"npm test","dependsOn":["T-002"]}]' \
+  --json | trellis record add --from-proposal - --by coordinator:kim
+```
+
+Omit `--draft-tasks` for edits alone or `--edits` for additions alone. MCP
+`trellis_context` takes `extend: "R-001"`, `requirement`, `edits` and `draftTasks`.
+Edit acceptance, verification or dependencies on directly linked, unleased
+`todo` or `ready` change tasks. `dependsOn` replaces the complete list.
+If the new decision is `R-002`, check `trellis proposal diff R-001 R-002`.
+After the developer resolves it with `--follow-up required`, run
+`trellis task add --from-decision R-002 --change new --by coordinator:kim`.
+Inspect `updated` for the edits and `ids` for the real ID of `P1`.
+
+To narrow the scope before registration, submit a revision for developer review.
+
+```bash
+trellis proposal revise R-001 --edits '{"P1":{"scope":"src/export/csv"}}' --json | \
+  trellis record add --from-proposal - --by coordinator:kim
+trellis proposal diff R-001 R-002
+```
+
+For multiple tasks, `{"P2":null}` removes P2. Update dependencies using the
+original keys. Check `intake.proposal.revision` for changed fields and renumbering,
+then `diff` for current exit coverage. Use the new decision ID
+in the confirmation and registration steps above. A human resolution requiring
+follow-up on the revision supersedes the linked base for batch registration.
+`proposal diff` follows renumbered tasks between a draft and its direct revision.
+Other pairs are compared by displayed draft key.
+
+If two confirmed revisions need the same outstanding decision, registration
+returns `PROPOSAL_CONFLICT`. Inspect both with `trellis context --inbox` and
+`trellis proposal diff R-002 R-003`. To select R-002, run the following command.
+
+```bash
+trellis proposal revise R-002 --reconcile --json | \
+  trellis record add --from-proposal - --by coordinator:kim
+```
+
+This keeps only the selected tasks. Use optional `--edits` to adjust them.
+Have the developer check every alternative's follow-up and confirm the new
+draft. Register with the new decision ID.
+
+With MCP, pass the `proposal` object and `by` to `trellis_record_add`. Use
+`trellis_record_show` with `record` and `proposal: true` to resume or `compareTo`
+to compare. Revise with `trellis_context` using `fromDecision` and `edits` or
+`reconcile: true`. After human confirmation, pass `fromDecision`, `change`
+(`"new"` or an open change ID) and `by` to `trellis_task_add`. Use `--follow-up none` to close a decision without work. In-scope
+details can use `--parent` or `--follow-up-of`.
+
+`trellis task add` validates the milestone, role, acceptance, verification and
+write scope (relative paths only, no `..`, `*` or absolute prefixes) before
+appending the row to `.trellis/docs/TASKS.md` and recording the audit event.
+Use `--depends-on` for prerequisites.
 
 `trellis task start <T-NNN> --by <role>:<name>` is the controlled entry into
 execution: it refuses with `TASK_NOT_IN_NEXT` unless `next` names that task for
 the role, then performs the ordinary `task claim` (same lease, scope and
-dependency checks) and returns the work package. It stores no extra state.
+dependency checks) and returns the work package. With a session, it
+stores a task pointer in `.trellis/sessions.json` to let you omit the task id.
 
 Failed evidence can be retracted by a human, reviewer or verifier with a reason:
 `evidence retract <EV-id> --reason "..."`. The record stays in its task shard
@@ -548,9 +721,8 @@ producing role cannot retract its own failure.
 
 Work discovered during execution can keep the loop running: `task add
 --follow-up-of T-NNN` inherits the parent's milestone, must sit inside the
-parent's scope, depends on it, and does **not** re-open G3/G4. It is capped at
-three follow-ups per task and two levels deep; anything else still stales the
-plan gates and needs a human.
+parent's scope and depends on it. The G4 refresh rules above apply. It is capped at
+three follow-ups per task and two levels deep.
 
 Project-level acceptance uses stable IDs in `PROJECT.md`, and a task's `Source`
 names the upstream items it serves (G0 acceptance, G1 findings, G2 ADRs, G3

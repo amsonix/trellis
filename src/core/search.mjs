@@ -23,7 +23,7 @@ function tokenize(text) {
 const K1 = 1.2;
 const B = 0.75;
 
-function rank(docs, query, limit) {
+export function rankDocuments(docs, query, limit = docs.length) {
   const queryTokens = [...new Set(tokenize(query))];
   if (queryTokens.length === 0) return [];
   const docTokens = docs.map((doc) => tokenize(doc.text));
@@ -73,5 +73,5 @@ export async function searchProject(root, query, { limit = 10 } = {}) {
     title: task.title,
     resolution: null
   }));
-  return rank([...records, ...taskDocs], query, limit);
+  return rankDocuments([...records, ...taskDocs], query, limit);
 }

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 /**
  * Attribution, not authentication.
  *
@@ -13,15 +15,25 @@ export function currentAgent() {
   return trimmed.slice(0, 120);
 }
 
+// Embedded CLI calls can overlap. Pointers use the full session id while audit
+// and evidence retain their existing length limit.
+const sessions = new AsyncLocalStorage();
+
+export function withSession(session, operation) {
+  return sessions.run(session?.trim() || process.env.TRELLIS_SESSION?.trim() || null, operation);
+}
+
+export function sessionId() {
+  const local = sessions.getStore();
+  if (local !== undefined) return local;
+  return process.env.TRELLIS_SESSION?.trim() || null;
+}
+
 // Which agent session produced an event. Without it an audit log cannot answer
 // "did this session re-do what the last one did", which is the only way to
 // prove a coordination change worked.
 export function currentSession() {
-  const value = process.env.TRELLIS_SESSION;
-  if (!value) return null;
-  const trimmed = String(value).trim();
-  if (trimmed === '') return null;
-  return trimmed.slice(0, 120);
+  return sessionId()?.slice(0, 120) ?? null;
 }
 
 /** What the ledger can say about an actor today: the name is self-declared. */

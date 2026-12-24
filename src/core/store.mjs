@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { SCHEMA_VERSION, ALL_GATES, META_DIR, STATE_DIR, AUDIT_FILE } from './constants.mjs';
 import { UnavailableError } from './errors.mjs';
-import { appendText, nowIso, readJson, renameWithRetry, writeJson, syncFile, syncDirectory } from './util.mjs';
+import { appendText, nowIso, readJson, writeJson, syncFile, syncDirectory } from './util.mjs';
 import { currentAgent, currentSession } from './identity.mjs';
 
 const STATE_FILE = 'state.json';
@@ -111,11 +111,7 @@ async function flushAudit(root, state) {
 export async function saveState(root, state) {
   state.project.updatedAt = nowIso();
   await flushAudit(root, state);
-  const file = statePath(root);
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-  await writeJson(tmp, state);
-  await renameWithRetry(tmp, file);
-  await syncDirectory(path.dirname(file));
+  await writeJson(statePath(root), state);
 }
 
 export function appendAudit(state, action, actor = null, detail = null) {

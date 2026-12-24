@@ -75,13 +75,13 @@ intake → discovery → architecture → plan → ready → executing → integ
 
 The stage is derived, not stored as an independent field:
 
-- `G7` satisfied → `maintained`
-- `G6` satisfied → `releasing`
-- `G4` satisfied and every task is `done` → `integrating`
-- `G4` satisfied → `executing`
-- otherwise the stage of the first unsatisfied gate in `G0..G4`
+- A current G6 with all tasks done or canceled (or a G6 waiver covering unfinished work) leads to `releasing`, then `maintained` when G7 is satisfied.
+- Otherwise the first unsatisfied active gate in G0–G4 sets the stage.
+- After planning, a nonempty board of done or canceled tasks leads to `integrating`. Other boards lead to `executing`.
 
-`G5` is a per-task gate and does not define a project stage.
+When new work makes G6 stale, `next` routes through execution and G5 before
+G6 reapproval. An expired G5 waiver on a non-canceled task requires a fresh
+review or waiver even after integration. A valid G6 approval can then be reused.
 
 ## 5. Gates
 
@@ -91,10 +91,10 @@ The stage is derived, not stored as an independent field:
 | `G1` Research | discovery | architect, human | `RESEARCH` | missing/empty required sections |
 | `G2` Architecture | architecture | architect, human | `ARCHITECTURE` | missing/empty sections; no containers table with `Container`, `Responsibility`, `Interface` |
 | `G3` Plan | plan | human | `ROADMAP`, `TASKS`, `VERIFICATION` | missing milestone exit criteria; no task table; missing verification sections |
-| `G4` Ready | ready | coordinator, human | — | empty task table; invalid role/status/scope/acceptance/verification; unknown dependency; cycle; concurrent tasks sharing a write domain |
+| `G4` Ready | ready | coordinator, human | — | empty task table; invalid role/status/scope/acceptance/verification; unknown dependency; cycle |
 | `G5` Task review | executing | reviewer | — | task not `done`; no passing evidence; failing evidence; inconclusive evidence is not a pass |
-| `G6` Integration | integrating | verifier, human | `VERIFICATION` | any task not `done`; any task without passing evidence |
-| `G7` Release | releasing | human, operator | `OPERATIONS` (when the profile requires it) | missing/empty deploy/rollback/monitoring/runbook sections |
+| `G6` Integration | integrating | verifier, human | `VERIFICATION` | unfinished task, missing evidence or outstanding active G5 review (canceled tasks excluded) |
+| `G7` Release | releasing | human, operator | `OPERATIONS` (when the profile requires it) | missing/empty deploy/rollback/monitoring/runbook sections or expired applicable G5 waiver |
 
 Rules:
 
@@ -106,16 +106,16 @@ Rules:
    error details.
 4. Only a human may **waive** a gate, with a written reason. A waiver is
    recorded and is visible in `status`.
-5. A gate cannot be approved twice.
+5. A satisfied gate can be re-approved only when stale.
 6. An approval records a digest of the artifacts the gate depends on: `PROJECT`
    for G0, `RESEARCH` for G1, `ARCHITECTURE` and `docs/adr/*.md` for G2,
    `ROADMAP`, `TASKS` and `VERIFICATION` for G3, `ROADMAP` and `TASKS` for G4,
    `TASKS` and `VERIFICATION` for G6, `OPERATIONS` for G7.
 7. If those artifacts change after approval, the gate is **stale**: `check`
-   reports `GATE_STALE`, and any later gate is refused until the stale gate is
-   re-approved. Re-approval happens in gate order: an earlier stale gate blocks
-   later ones, never the reverse. Re-approval is the only way to clear it; a waiver is explicit and
-   no longer goes stale itself, but it can expire. The digest hashes normalized
+   reports `GATE_STALE`. The default action is re-approval in gate order.
+   Earlier stale gates block later approvals. A human may explicitly waive the
+   affected gate with a written reason. A waiver can expire but does not itself
+   go stale. The digest hashes normalized
    content, so line-ending and trailing-whitespace edits do not stale a gate.
 8. Table rows split on unescaped `|` only; `\|` is cell content (GFM), so
    acceptance or title text may contain a pipe. A row whose cell count differs
@@ -134,8 +134,10 @@ Rules:
     `change list`, `change show`, `change archive`). Archiving a change requires
     its linked tasks to be done or canceled. G3's TASKS digest is shape-only
     (`TASKS` present); ROADMAP/VERIFICATION changes still stale G3. G4's digest
-    still covers the graph fields of non-change tasks, but a coordinator or
-    human `task add` refreshes it (`gate.digest.refreshed`).
+    covers the graph fields of non-change tasks. A coordinator or human addition
+    or a valid follow-up refreshes only a current, unsigned G4 digest
+    (`gate.digest.refreshed`). Graph changes to a signed approval require
+    reapproval. Adding a task preserves existing stale approvals.
 11. A waiver is an object: the gate, an optional check code, the digest at
     waiver time, the granting identity, a reason, and an `until` date. A waiver
     without `--until` defaults to `TRELLIS_WAIVER_DEFAULT_DAYS` (default 30)
@@ -286,9 +288,8 @@ Rules:
    **warning**. Overlap is prevented at claim time by the lease (`LEASE_CONFLICT`,
    and `--paths` narrows a lease); G4 no longer blocks on it. Dependencies stay
    for real ordering. A coordinator (or human) adding a task inside an approved
-   plan refreshes the G3/G4 digests; G3 itself is shape-only, so adding rows to
-   an existing milestone does not require the plan to be approved again. If an
-   executor adds a row, G4 is stale until re-approved.
+   plan may refresh G4 under §5 rule 10. Ordinary executor additions to the
+   plan require G4 reapproval.
 10. `Priority` is `high`, `medium` or `low`; a missing column or cell means
     `medium`. An unknown value is `TASK_PRIORITY_INVALID`: `next` refuses to
     rank the board instead of silently treating it as `medium`.
@@ -317,16 +318,12 @@ Rules:
     `done` and use `task finish`).
 15. New work — a requirement, a bug report, test feedback — is added with
     `task add`, which validates rules 1–9 before appending the row and records
-    `task.added` with the actor. Overlapping scope without a dependency is
-    refused, so the caller must declare the dependency rather than widen the
-    domain.
+    `task.added` with the actor. Overlap follows rule 9.
 14. A **follow-up** (`task add --follow-up-of T-NNN`) is execution-time work
     discovered while doing a task: it inherits the parent's milestone, its scope
     must be covered by the parent's scope, it depends on the parent, and it is
-    limited to three children per task and two levels deep. A follow-up does not
-    make G3/G4 stale — their digests are refreshed and the change is audited as
-    `task.followUp` — so a runtime can keep the loop running inside the approved
-    plan. Anything else is a normal `task add` and stales the plan gates.
+    limited to three children per task and two levels deep. It records
+    `task.followUp` and follows the G4 digest rules in §5.
 15. A **decision** (`task ask`) records a `decision` record and leaves the task
     status unchanged. Only a human may answer it (`task answer R-NNN
     --follow-up required|none`); the answer is stored on the record. Open
@@ -338,7 +335,12 @@ Rules:
     `--decision <text>` (which create records). `task ask` creates a `decision`
     record and leaves the task status unchanged; `task answer` resolves it.
     A resolved decision that implies work must create a task whose `Source`
-    includes `RECORD#R-NNN`; see rule 20.
+    includes `RECORD#R-NNN`. CLI, MCP and public API record mutations use the
+    project write lock. Related records include the task's effective Source,
+    explicit mentions and records originating from the task. Missing record IDs
+    produce `TASK_RECORD_UNKNOWN` warnings. G6 warns with
+    `DECISION_FOLLOW_UP_CANCELED` when only canceled tasks cite a required
+    decision. A required decision with no linked task blocks G6.
 20. **Task reports** are narrative accounts archived in
     `.trellis/reports/<T-NNN>/` with an append-only index at
     `.trellis/reports/index.jsonl`. `task report-save <T> --text ...` creates an
@@ -474,7 +476,7 @@ Rules:
 | Architect | architecture, ADRs, roadmap | `G1`, `G2` | product code |
 | Executor | code/tests inside a task's scope | — | approve its own gate; edit architecture |
 | Reviewer | review comments | `G5` | change the code under review |
-| Verifier | evidence | `G5`, `G6` | change the code under test |
+| Verifier | evidence | `G6` | change the code under test |
 | Operator | operations, deploy | `G7` | change product code |
 
 The `--by role:name` string is self-declared. `TRELLIS_AGENT` adds process
@@ -542,7 +544,11 @@ Exit codes:
 
 `context` is the single read entry: it projects the stage and gate, the `next`
 candidate set with each task's read set, in-progress tasks with their leases and
-open records, open records, held leases, blocking checks and one next command.
+open records, held leases, blocking checks and one next command.
+With `--role executor:alice`, context prioritizes Alice's live session task,
+then her other leases, then ready work. Other actors' tasks remain visible in
+active work. A preview gate describes a later step. A blocked G5 shows its
+failing checks and recommends `trellis verify <task>` before approval.
 It is built from the same state as `status`, `next`, `brief` and
 `task show --context`; it adds no ledger of its own. `--panel` renders a compact
 terminal panel (the default when stdout is a TTY), and `--json` wins over it.
@@ -551,8 +557,9 @@ terminal panel (the default when stdout is a TTY), and `--json` wins over it.
 is given, `TRELLIS_ACTOR` fills a missing `--by`, and `TRELLIS_SESSION` (or
 `--session`) names the agent session. These are input defaults, not
 permissions: every role, human-only and approval-independence check still runs
-on the resolved value, and the JSON envelope reports the defaults used in
-`meta.defaults`.
+on the resolved value. The JSON envelope reports directory and actor defaults
+in `meta.defaults`. An explicit `--session` applies to that CLI invocation and
+its verification command, including when calls overlap in one process.
 
 A session may carry one active task. `task start` records it in
 `.trellis/sessions.json` when a session is set; `task show`, `lease heartbeat`
@@ -623,6 +630,275 @@ The array is bounded: `next` returns at most 10 tasks by default (`--limit`
 raises it) and reports `tasksTotal` and `truncated` alongside it. A truncated
 batch is still the candidate set; re-run `next` after claiming to see the
 rest.
+
+### Pending work inbox
+
+`context --inbox` (MCP `trellis_context` with `inbox: true`) returns a compact
+read-only result with `project`, `stage`, `role` and `inbox`. Use this mode separately
+from requirement assessment and draft options. `role` scopes routing and lease
+conflicts. Record obligations are project-wide.
+
+- `gate` is null unless `next` selects a gate. It names the gate, task if any,
+  status, stale flag, approver roles and blocking checks. A blocked gate gives
+  an inspection command. Otherwise `command` is an approval template for an
+  eligible role. The host must obtain an independent decision before acting.
+- `decisions` includes open global and task decisions. `followUps` lists required
+  work missing a Source link or linked only to canceled tasks. `gaps` includes
+  every open gap. Record cards include `blocksG6` under the rules in section 7 and a
+  `commands.show` link. Open decisions also give `required` and `none` human
+  response templates. Review the full text before deciding.
+  Revision cards summarize the request and list decision IDs under
+  `revision.bases`, `supersededBy` and `conflictsWith`. Conflicts include
+  `commands.reconcile`. Follow-ups sort G6 blockers first, then current versions
+  within each group. Superseded obligations count until linked to work.
+- `checks` lists other failing or unavailable project checks. `leaseConflicts`
+  names ready tasks excluded by held leases. Lists, including `gate.blockers`,
+  expose `items`, `total` and `truncated`. `limit` is a nonnegative integer per
+  list (default 5, 0 for all). Execution candidates still come from `next.tasks`.
+
+### Read-only gate approval request
+
+`context --approval` (MCP `trellis_context` with `approval: true`) returns
+`project`, `stage`, `role` and `approval`. Use it separately from inbox, requirement
+and draft options. It uses the same routing and role as the inbox. `approval` is
+null whenever the selected step has no gate. Reading a request leaves legacy
+lease and evidence files in place.
+
+- The request includes the inbox gate fields, a `summary`, the `guide` command,
+  digest dependencies (`artifacts`), reading paths (`read`), the `previous` decision
+  when available and the changed artifacts that triggered re-approval (`changed`).
+  G3, G4, G6 and G7 include task counts. G5 includes `taskDetail`.
+- `checks` summarizes this gate's preflight. Each blocker has an inspection
+  command. With any blocker, `actions` is empty and `command` inspects the first
+  blocker. Otherwise `actions` contains a CLI template for each allowed role and
+  `command` prefers the requested role when eligible.
+- G5 and G6 summarize the active evidence checked for the selected task or all
+  uncanceled tasks respectively. `evidence.total` includes `stale` items from
+  other commits. Only current items count towards `passing`, `failing` and
+  `inconclusive`. Current failures appear first. G7 reports the historical G6
+  decision and available provenance under `integration`.
+- `blockers`, `warnings` and `evidence` use the inbox pagination rules. Preflight
+  and counts always use full results. Hosts should refresh before an independent
+  approver confirms the scope and uses the CLI. Role labels are self-declared.
+  MCP provides the request only. The CLI repeats gate checks on approval.
+
+### Read-only requirement assessment
+
+`trellis context --requirement <text>` and MCP `trellis_context` with
+`requirement` add `intake.assessment` to the context result. Supply nonblank
+text up to 2,000 characters. Optional `scope` (comma-separated relative paths),
+`milestone` (e.g. `M1`) and `limit` (nonnegative integer) refine this assessment.
+Use the corresponding `--` options on the CLI.
+
+`tasks`, `records`, `changes` and `milestones` each return `items`, `total` and
+`truncated` (default 10 per group, 0 for all). Each item lists its `reasons`
+for inclusion, drawn from text, scope overlap, links and the requested milestone.
+The review includes all task states, effective sources, immediate relationships,
+exit coverage and `leaseConflicts` for the supplied scope. `gates` separates
+`alreadyStale` from current approvals whose tracked digests would change on
+PROJECT edits, structural ROADMAP edits or addition of a change task.
+
+These matches inform a proposal. The agent and developer assess reuse, milestone
+fit and acceptance changes. Assessment writes no records and grants no execution
+or approval rights. Execution candidates still come from `next.tasks`.
+
+### Review draft
+
+With a requirement, `--proposal` (MCP `proposal: true`) adds `intake.proposal`.
+The CLI prints its `text` by default. JSON retains the assessment and includes
+`requirement`, `phase`, `reuse`, `record`, `milestone`, `tasks`, `questions`,
+`gates`, `leaseConflicts`, `diff` and `text` in the proposal. Reuse considers matches
+before pagination. It requires a `todo`, `ready` or `in_progress` task with a
+text hit on the task or a record in its effective Source. The suggested milestone
+comes from an explicit request, then the reuse candidate, then ROADMAP text.
+
+One draft takes optional `acceptance`, `verification` and `exit`. For a split,
+supply `--draft-tasks` as a nonempty JSON array (MCP `draftTasks` as an array).
+Each item requires `title` and accepts `scope` (defaults to the request scope),
+`dependsOn` and the three single-draft fields. Supply those three only on the
+items when using the array. All drafts share the milestone. An `exit` requires
+an explicit milestone and a positive index on that open milestone. The draft
+returns the corresponding `source` and `exitText`. Missing information becomes
+review questions. Dependencies may name existing non-canceled tasks or earlier
+drafts by local key (`P1`, `P2`, …). Drafts reserve no IDs.
+
+`diff` captures the board at draft time, independent of `--limit`. `scope` is
+the union of draft paths after defaults. Proposal leases use those paths.
+`outsideReuse` lists paths beyond the reuse candidate. `dependencies` gives
+each direct edge with the prerequisite's status or `draft`. `overlaps` counts
+all new task/path pairs that would warn under `TASK_SCOPE_OVERLAP` and shows
+the first ten. Direct and transitive prerequisites serialize the writes.
+
+`coverage` is null without an open target. Otherwise `before` and `after` count
+distinct exits linked by Source out of `total`. `exits` lists selected references,
+existing task IDs, draft keys and checked state. Checked exits require a new
+selection before registration. Only unchecked selections can add coverage.
+The reviewer assesses acceptance and any ROADMAP edits. Import uses the saved
+preview in the review text and accepts older drafts without `diff`.
+
+### Revising a complete draft
+
+`context --from-proposal <file|-> --edits <json>` previews a revision. MCP
+`trellis_context` takes `fromProposal` and `edits`. Input follows the import
+rules below. The patch maps original draft keys to partial draft fields or
+`null` for removal. All dependencies use original keys. Remove or replace
+references to deleted tasks explicitly. At least one row must survive. The
+survivors keep their order and receive consecutive keys. The milestone defaults
+to the original one. `--milestone` selects a new one for the entire batch.
+The selected exits are read again, so `{}` can refresh changed exit text.
+Unknown keys fail. Ordinary revisions need a task or exit change.
+
+`proposal.revision.keys` maps original keys to new ones or null. `changes`
+compares task fields using original dependency keys. `proposal.diff` projects
+the revised tasks against the live board. `revision.bases` lists prior review
+text SHA-256 digests, starting with the selected draft and its history. An exact global decision match adds its ID.
+For multiple matches select one via `--decision` (MCP `decision`). Unrecorded
+drafts contribute only their digest. The reserved first line `Revision of `
+lists comma-separated `RECORD#R-NNN@sha256:<digest>` or `draft@sha256:<digest>`
+references, followed on the next line by `Draft for review: ` and the request.
+
+Submit the new text for a fresh decision. A preview or open decision leaves
+the earlier batch eligible. A human resolution with `followUp: required` on
+the revision blocks batch registration of the named earlier versions
+(`PROPOSAL_SUPERSEDED`). At registration, each named base must match its
+digest and have a human resolution. Tasks cite each required prior decision
+in addition to the new one. A prior `none` contributes no task reference.
+An existing task reference to any required decision blocks duplicate import.
+Historical records retain their original text and resolution.
+
+When current revisions require the same outstanding earlier decision, batch
+registration of any competing version fails with `PROPOSAL_CONFLICT`. A current
+version has a human `required` decision and no superseding required revision.
+Only global decisions with matching base IDs and digests establish these links.
+Open or declined alternatives and a shared `none` base create no conflict.
+
+Use `context --from-proposal chosen.json --decision R-002 --reconcile --json`
+(MCP `reconcile: true`) on a competing version. This read-only preview keeps
+the selected tasks, permits optional `--edits`, and names the alternatives in
+`revision.reconciles`. Append their decisions and histories to `revision.bases`,
+deduplicating by decision and digest. A human must check that the resulting
+tasks cover every required follow-up and resolve the new text. Registration
+checks for conflicts again under the project lock, including later confirmations.
+
+### Registering a reviewed batch
+
+`record add --from-proposal <file|-> --by <actor>` creates an open global decision
+from the rendered text. The same `add` event in `.trellis/records.jsonl` stores
+an optional `proposal` snapshot of the review fields. Record views indicate
+availability with `hasProposal: true`. File imports accept context JSON,
+`proposal show --json` output or the proposal object, with `-` for stdin.
+A batch contains 1–200 additions and updates combined. Each new task needs
+a title, scope, acceptance, verification and an
+explicit milestone exit. The text must match the rendered fields, including
+the entire exit text.
+
+- `proposal show R-NNN` recovers the proposal, resolution and related decisions
+  (`history`) from revision and extension headers with matching digests. Recovery renders the
+  saved fields again and rejects mismatched text (`PROPOSAL_STALE`). A text-only
+  decision returns `PROPOSAL_NOT_STORED`. Use the original JSON for that decision
+  or submit a new proposal for review.
+- `proposal status <R-NNN|T-NNN|C-NNN|M0>` and MCP `trellis_status` with
+  `proposal` return `target`, `proposals` and project-level G6/G7 `projectGates`.
+  Each result groups global reviews connected by validated revision or extension headers.
+  A task belongs through an exact `RECORD#` in its effective Source, inherited
+  from Parent when empty. Changes match `CHANGE#` on those tasks or an exact
+  `RECORD#` in change Spec. Milestones match saved versions or linked tasks.
+  A known target without a match returns an empty list. Unknown IDs are errors.
+  Text-only drafts retain their review title and task links.
+  Canceled tasks appear separately. `progress.done` counts board completions,
+  `verified` counts passing task evidence, and `covered` / `criteria` count
+  numbered criteria with passing evidence / all numbered criteria. Verification
+  uses the same current-tree and retraction rules as `verify`. `pendingReviews`
+  lists reviewable tasks with passing evidence and outstanding G5. `issues`
+  contains linked G6 record checks. `tasks_complete` describes the linked work
+  only. The read-only `next` hint leaves task eligibility to `trellis next`.
+- `proposal impact <R-NNN|T-NNN|C-NNN|M0> --requirement "<change>" [--scope <paths>]`
+  uses the same proposal lookup. MCP `trellis_status` takes `proposal`, `impact`
+  (the change text) and optional `scope`. Each proposal starts with its linked,
+  non-canceled tasks, narrowed by path overlap when scope is supplied. It follows
+  downstream Depends on edges across the board, then adds immediate parents and
+  children for context. Canceled tasks are excluded throughout. `tasks[].reasons`
+  records the links, `linked` marks membership, `otherTasks` lists remaining
+  active linked IDs. `textMatch` is a lexical hint only. `exits` includes only
+  explicitly sourced exits in the task milestone, including inherited references.
+  `passesToReview` counts current passing items once per candidate task and item.
+  `gateImpact` and each task's `ifStructureChanges` and `ifTextChanges` forecast
+  effects on tracked current approvals. `ifReopenedClearsG5` lists done tasks
+  with a passed or valid waived G5. With completed candidates and active G6,
+  `gateImpact.ifTaskReopened` explains the integration check or current waiver.
+  Reopening retains evidence. Task status alone leaves the G6 digest intact.
+  For `done` candidates, `review.action` recommends `reverify` on blocking evidence
+  checks. Otherwise it recommends `keep` for starting tasks, `regression` for
+  downstream tasks and `check_context` for containment alone, in that order.
+  `review.uncovered` lists missing numbered criteria. `review.verifyCommand`
+  checks recorded evidence. Use `verification` to repeat the actual check.
+  Only starting tasks offer `review.reopenPreview`, a dry run for a confirmed
+  unmet original criterion. `reviewPlan` groups candidate IDs into `keep`,
+  `reverify`, `regression`, `checkContext` and `reopenCandidates`, and repeats
+  the draft command and confirmation question. Confirm new scope with the
+  developer as separate work. All recommendations are read-only.
+- `proposal extend R-NNN --requirement "<change>" [--edits <json>] [--draft-tasks <json>]`
+  previews an increment to a saved, human-required decision with directly linked,
+  non-canceled work. MCP `trellis_context` uses `extend`, `requirement`, `edits` and
+  `draftTasks`. The draft defaults to the original milestone for additions.
+  `extension.keep` lists other directly linked, non-canceled IDs. `extension.updates`
+  records each edited row's prior fields, proposed values and referenced exits.
+  The header `Extension of RECORD#R-NNN@sha256:<digest>` binds the original review
+  text. The new decision joins its history and leaves the original in effect.
+  Regenerate a changed increment from the registered decision for fresh review.
+- Only unleased `todo` or `ready` change tasks with direct Source links to the
+  original decision and open exits on their milestone can be edited. Key `edits`
+  by task ID. Supply `acceptance`, `verification` or a replacement `dependsOn`
+  list (empty clears it). Dependencies may use existing non-canceled tasks and
+  new P keys. Omit new task fields for edits alone. Omit edits for additions alone.
+- `proposal diff R-001 R-002` compares task fields in either direction. Direct
+  revisions use the original-to-current key mapping (`comparedBy: revision`).
+  Direct increments use the reviewed before/after fields of existing IDs and
+  the new draft keys (`comparedBy: extension`). Other pairs use displayed keys (`comparedBy: key`). Dependencies
+  use the displayed keys on each side.
+- `proposal revise R-NNN` previews edits or reconciliation with the same options
+  as `context --from-proposal`. Pipe its `--json` output to `record add --from-proposal -`
+  to request a new decision.
+- MCP `trellis_record_add` accepts `proposal` and `by`. On `trellis_record_show`
+  use `proposal: true` for recovery or `compareTo` for comparison. For revisions
+  use `trellis_context` with `fromDecision` and `edits` or `reconcile: true`.
+
+`task add --from-decision R-NNN --change <new|C-NNN> --by <actor>` restores the
+snapshot under the project lock. The file form takes `--from-proposal <file|->
+--decision R-NNN` in place of `--from-decision R-NNN`. Both forms require a
+human-resolved global decision with matching text and `followUp`
+`required`. Check that the resolution accepts this exact split before importing.
+The command checks all active plan gates through G4, the open change's path
+coverage, the open milestone and unchanged, unchecked exits, dependencies,
+backlog capacity and task validation. A direct task Source link to this decision
+blocks a repeat import, including after cancellation.
+
+For an increment, obtain a fresh human decision with required follow-up. Under the
+lock Trellis rechecks the base digest, linked IDs, edited rows, leases and exits,
+then validates dependencies across the entire resulting board. Changed rows keep
+prior Source references and add the new decision and change. New tasks cite both
+decisions. `task show` lists all direct changes in `changes` and retains the
+first Source change in `change`. `updated` contains the patches with real IDs.
+`count`, `ids` and `tasks`
+cover additions only. The backlog limit applies to additions.
+
+`--change C-NNN` links an existing open change. In proposal mode only, `--change new`
+opens one change for the batch. Its title is the requirement, falling back to the
+first task title for a multiline requirement, a pipe or more than 200 characters.
+Scope is the union of task paths. Acceptance is the single task's text or the
+criteria by draft key. Above 2,000 characters it points to the full decision.
+Each task keeps its own criteria. The change's `spec` is `RECORD#R-NNN`.
+
+Under the project lock, registration validates the entire batch before writing,
+maps draft keys to real IDs, replaces TASKS once and records one audit event per
+task. Each new row is `todo`, `executor`, `medium` and cites the decision, exit and
+change in the required Source column. On a write error, registration attempts to
+restore the board and both logs before releasing the lock. A process crash can
+interrupt this sequence. Output contains `ids`, `tasks`, `count`, `change`,
+`changeCreated` and `nextCommand` to check current execution candidates.
+MCP `trellis_task_add` accepts `fromDecision` (or `proposal` and `decision`), `change`, `by` and optional
+`dir` for this mode. Ordinary task creation, Parent and follow-up use their
+existing rules.
 
 ## 11. Checks and severity
 
@@ -776,7 +1052,9 @@ Implemented through `0.2.x`:
   default (15 reads, including `trellis_context`; 11 writes behind
   `TRELLIS_MCP_WRITE=1`);
   `TRELLIS_MCP_TOOLSET=full` (alias `all`) exposes the complete 43-tool
-  surface; gate approval is never exposed. Every tool carries
+  surface; gate approval is never exposed. `trellis_task_add` accepts an open
+  change ID or, for a confirmed proposal, `change: "new"`. Use the CLI
+  (`trellis change add`) to open a standalone change. Every tool carries
   `annotations`, so a client can tell a read from a write instead of assuming
   the spec default (`destructiveHint: true`). A disabled tool answers as a tool
   error (`isError: true`) rather than an unknown method, so the model reads the

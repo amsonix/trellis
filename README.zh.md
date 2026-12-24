@@ -175,6 +175,9 @@ cp -R skills/trellis ~/.agents/skills/trellis
 `trellis_task_recover`、`trellis_evidence_retract`、`trellis_reindex`、
 `trellis_compact`）。
 
+对已确认的审阅稿，`trellis_task_add` 支持用 `change: "new"` 同时新建变更并登记任务。
+已有开放变更可传 `change: "C-001"`。单独新建变更使用 CLI `trellis change add`。
+
 gate 批准**故意不暴露**：批准者不能是产出这项工作的角色，这个决定留在 CLI 里。
 
 DSH 配置：
@@ -231,9 +234,11 @@ DSH 配置：
 `TRELLIS_DIR` 提供默认项目目录（显式 `--dir` 或位置参数优先），`TRELLIS_ACTOR`
 补齐缺失的 `--by`，`TRELLIS_SESSION`（或 `--session`）标记 agent session。
 这些只是输入默认值，不是权限：角色、human-only 和审批独立性检查仍会执行，
-JSON envelope 会在 `meta.defaults` 中报告实际使用的默认值。
+`meta.defaults` 标明实际使用的目录和操作者默认值。显式 `--session` 的作用域是本次调用及其验证子进程。
 
-`task start` 在设置了 session 时会把任务绑定到该 session；之后 `task show`、
+多人协作时，`trellis context --role executor:alice` 优先推荐 Alice 当前会话和本人持有的任务，并展示通过 Source 关联的定论。G5 预检遇到失败证据时，按提示运行 `trellis verify <任务 ID>`。G6 后追加任务导致集成审批失效时，先执行和评审新任务，再重批 G6。未取消任务的 G5 豁免过期会阻断 G6 和 G7。
+
+设置 session 后，`task start` 将任务指针写入 `.trellis/sessions.json`。之后 `task show`、
 `lease heartbeat` 和 `task finish` 可以由启动它的 actor 省略任务 ID。该绑定只是
 投影，每次读取都会用任务板和租约重新验证：任务完成、取消、恢复，租约释放或被接管，
 session 过期（`TRELLIS_SESSION_TTL_MINUTES`，默认 720），或换到另一个项目目录后
@@ -292,8 +297,8 @@ gate 只能由 **人类豁免（waive）**，且必须给出理由，豁免会�
 
 批准时会记录该 gate 所依赖产物的摘要。之后如果这些产物变了——`PROJECT.md`、
 `ROADMAP.md`、任务结构、ADR——gate 就变成 **stale**：`check` 报 `GATE_STALE`，
-后续 gate 被拒绝，`status` 标记为 `STALE`，直到重新批准。任务状态变化和纯空白
-编辑不会让 gate 失效；G3 只随计划形状变化（ROADMAP/VERIFICATION）；coordinator/human 在已批准计划内新增任务会刷新 G3/G4，executor 新增任务会让 G4 变 stale；新增 ADR 仍会让 G2 变 stale。profile 也可以用 `gates` 选择活跃 gate（`solo` 跳过 G1/G2/G4/G5）。
+后续 gate 被拒绝，`status` 标记为 `STALE`。默认按顺序重新批准，人类可写明理由并显式豁免。
+任务状态变化、行尾空白和换行格式的变化不会让 gate 失效。G3 只随计划形状变化（ROADMAP/VERIFICATION）；coordinator/human 新增计划内任务或合法 follow-up 时，仅刷新当前有效且未签名的 G4。已签名任务图变化、executor 普通新增计划任务均需重批 G4。新增 ADR 仍会让 G2 变 stale。profile 也可以用 `gates` 选择活跃 gate（`solo` 跳过 G1/G2/G4/G5）。
 
 ---
 
@@ -305,13 +310,22 @@ trellis status [dir] [--json]
 trellis check [dir] [--stage <stage>] [--json]
 trellis next [dir] [--role <role>] [--limit <n>] [--json]
 trellis brief [dir] [--role <role>] [--json]
-trellis context [dir] [--role <role>] [--panel] [--json]
+trellis context [dir] [--role <role>] [--inbox [--limit <n>] | --approval [--limit <n>] | --from-proposal <file|-> (--edits <json> | --reconcile [--edits <json>]) [--decision <R-NNN>] [--milestone <M0>] [--limit <n>] | --requirement <text> [--scope <paths>] [--milestone <M0>] [--limit <n>] [--proposal [--draft-tasks <json> | [--exit <n>] [--acceptance <a>] [--verification <v>]]]] [--panel] [--json]
 trellis report [dir] [--json]
 
 trellis gate <G0..G7> --approve --by <role>:<name> [--task <T-NNN>] [--note <text>]
 trellis gate <G0..G7> --waive   --by human:<name> --reason <text> [--task <T-NNN>] [--until <ISO date> | --permanent]
 
 trellis task list [dir] [--json]
+trellis record add --from-proposal <file|-> --by <role>:<name>
+trellis proposal show <R-NNN> [--json]
+trellis proposal status <R-NNN|T-NNN|C-NNN|M0> [--json]
+trellis proposal impact <R-NNN|T-NNN|C-NNN|M0> --requirement "<变更>" [--scope <路径>] [--json]
+trellis proposal diff <R-NNN> <R-NNN> [--json]
+trellis proposal extend <R-NNN> --requirement "<变更>" [--edits <json>] [--draft-tasks <json>] [--milestone <M0>] [--json]
+trellis proposal revise <R-NNN> (--edits <json> | --reconcile [--edits <json>]) [--milestone <M0>] [--limit <n>] [--json]
+trellis task add --from-decision <R-NNN> --change <new|C-NNN> --by <role>:<name>
+trellis task add --from-proposal <file|-> --decision <R-NNN> --change <new|C-NNN> --by <role>:<name>
 trellis task add --title <text> --scope <paths> --acceptance <text> --verification <text> \
                    [--role <role>] [--milestone <M0>] [--depends-on <T-NNN>] \
                    [--priority <high|medium|low>] [--follow-up-of <T-NNN>] \
@@ -350,10 +364,136 @@ Shell 补全由同一份命令表生成：`source <(trellis completion bash)`、
 派生出的进度、阻塞检查、被阻塞的任务、标了 done 却没有通过证据的任务，以及超过
 24 小时的租约。
 
-新需求或 bug 反馈通过 `trellis task add` 进入任务板：它先校验 milestone、角色、
-验收标准、验证方式和写域重叠，再把行追加到 `.trellis/docs/TASKS.md`，并在审计里
-记一条 `task.added`。如果和未完成任务写域重叠，用 `--depends-on` 声明依赖，而
-不是扩大自己的 scope。
+运行 `trellis context --inbox` 集中查看当前 Gate、待人工裁决的需求与任务问题、待跟进决议、
+未关闭的 gap、失败检查和租约冲突。每组默认显示 5 条，加 `--limit 0` 展开全部，
+加 `--json` 读取 `data.inbox`。MCP 调用 `trellis_context` 时传 `{"inbox":true}`。
+
+运行 `trellis context --approval` 审阅 `next` 当前选中的 Gate。沿用待办视图的 `--role`，
+可查看待审文件、上次批准后变化的材料、可审批角色和阻塞项。G5、G6 展示本次检查的证据，
+G7 展示 G6 当时的结论。阻塞时按提示排查，加 `--limit 0` 查看完整列表。宿主可用 `--json`
+读取 `data.approval`，或调用 `trellis_context` 并传 `{"approval":true}`。当前步骤没有 Gate 时
+返回 `approval: null`。审批前刷新请求，由独立审批人核对后通过 CLI 执行。
+
+按提示运行 `trellis record show R-001` 查看全文和两条人工裁决命令模板。选择 `required` 后，
+待办会提示用 `RECORD#R-001` 关联任务。任务的 Source 包含该引用后，待办消失。
+如果关联任务全部取消，待办会再次提醒复核。
+
+收到新需求，先澄清范围和验收条件，再查看可能承接的工作。
+
+```bash
+trellis context --requirement "批量导出报表" --scope src/export --milestone M1 --limit 3
+```
+
+范围或里程碑待定时，只传 `--requirement` 即可。只读结果展示各状态的相关任务、来源、依赖、
+记录与决议、变更、里程碑验收项、租约重叠和可能受影响的审批。结合命中原因判断能否复用任务。
+`--limit 0` 展开各组全部命中，`--json` 在 `data.intake.assessment` 返回结构化结果。
+
+加 `--proposal` 可直接输出审阅稿。先用一句需求起草，再按待确认问题补齐信息。
+开头的差异摘要（JSON 中的 `intake.proposal.diff`）列出拟新增任务、可能并行写入的路径、
+前置依赖和登记前后有 Source 关联的验收项数量。指定 `--exit` 时核对编号、勾选状态，
+再判断任务的验收条件能否满足该项要求。
+
+```bash
+trellis context --requirement "批量导出报表" --proposal \
+  --scope src/export --milestone M1 --exit 1 \
+  --acceptance "每份选中的报表各生成一个 CSV" --verification "node --test"
+```
+
+拆成多项时可传 `--draft-tasks '[{"title":"导出接口"},{"title":"下载界面","dependsOn":["P1"]}]'`。
+MCP 的 `trellis_context` 支持 `proposal: true` 和数组 `draftTasks`。CLI 加 `--json` 可取
+`data.intake.proposal` 及其审阅稿 `text`。在上面的完整示例末尾加 `--json > draft.json`，即可用文件提审。
+也可将 `--json` 输出直接通过管道交给 `trellis record add --from-proposal - --by coordinator:kim`。
+
+G4 后新增范围时，先核对方案。以下命令中的 ID 请换成实际返回值。
+
+```bash
+trellis record add --from-proposal draft.json --by coordinator:kim
+trellis proposal show R-001
+# 开发者确认接受这份拆分后亲自执行
+trellis record resolve R-001 --resolution "同意按原方案登记" --follow-up required --by human:alice
+# 协调者核对裁决，再创建变更和任务
+trellis task add --from-decision R-001 --change new --by coordinator:kim
+```
+
+`task show` 对多行决策显示首行、裁决和原文入口。提审后，即使原文件已删除，也可用
+`proposal show R-001` 找回方案、版本历史和裁决。历史纯文本决议用 `record show` 查看，
+以 `--from-proposal draft.json --decision R-001` 登记。原文件丢失时，重新提审并请开发者确认。
+提审前为每项补齐标题、范围、验收、验证方式和开放的里程碑验收项。`--change new` 根据已确认的需求、
+路径和验收条件创建变更。已有开放变更覆盖全部路径时，改用 `--change C-001`。登记时自动把 `P1` 等依赖
+替换为实际 ID，并在 Source 关联决策、里程碑验收项和变更。JSON 返回的 `change`、`changeCreated`、
+`ids` 和 `nextCommand` 可用于核对结果。执行 `trellis next --role executor --json` 查看当前可领取的任务。
+
+用 `trellis proposal status R-001` 追踪需求历次裁决、关联变更、任务和 G5 评审。
+也可以从任务、变更或里程碑反查，例如 `trellis proposal status M1 --json`。
+每份需求单独列出任务完成数、当前证据、编号验收项覆盖和下一步。MCP 调用
+`trellis_status` 时传入 `{"proposal":"M1"}` 即可查询。
+
+登记后如果需求变化，可以先预览需要复核的工作。
+
+```bash
+trellis proposal impact R-001 --requirement "保留 CSV 并新增 Excel 导出" --scope src/export
+```
+
+MCP 调用 `trellis_status` 时传入 `{"proposal":"R-001","impact":"保留 CSV 并新增 Excel 导出","scope":"src/export"}`。
+省略范围会从全部未取消的关联任务出发。核对下游依赖、直接父子任务、里程碑退出项、已有证据和
+不同操作对审批的影响。新增范围经开发者确认后再登记。
+
+已完成任务的 `tasks[].review` 会建议保留原验收、补充验证、回归下游或核对父子范围。
+按任务的 `verification` 实际复测，用 `trellis verify T-002` 检查已登记证据。若确认 CSV
+违反原编码约定，可在 `review.reopenPreview` 中填入协调者名称和原因预演重开。新编码规则
+和 Excel 支持作为增量提审。
+JSON 中的 `reviewPlan` 会汇总这些处理项并重复增量起草命令，供开发者确认。它不会登记任务，
+也不会批准 gate。
+
+假设 `R-001` 已登记 CSV 导出 `T-002` 和下载页 `T-003`，里程碑的第 1 项仍开放。
+保留导出任务、修改下载页并新增 Excel 任务，可一次提交增量稿供开发者审阅。
+
+```bash
+trellis proposal extend R-001 --requirement "保留 CSV 并新增 Excel 导出" \
+  --edits '{"T-003":{"acceptance":"下载包包含 CSV 和 XLSX","dependsOn":["T-002","P1"]}}' \
+  --draft-tasks '[{"title":"Excel","scope":"src/export/excel","exit":1,"acceptance":"导出有效 XLSX","verification":"npm test","dependsOn":["T-002"]}]' \
+  --json | trellis record add --from-proposal - --by coordinator:kim
+```
+
+仅修改时省略 `--draft-tasks`，仅新增时省略 `--edits`。MCP `trellis_context` 使用
+`extend: "R-001"`、`requirement`、`edits` 和 `draftTasks`。只可改直接关联、未领取的
+`todo` 或 `ready` 变更任务的验收、验证方式和依赖。`dependsOn` 替换整份依赖列表。
+若新决议为 `R-002`，用 `trellis proposal diff R-001 R-002` 核对差异。开发者对新决议确认
+`--follow-up required` 后，执行 `trellis task add --from-decision R-002 --change new --by coordinator:kim`。
+`updated` 列出修改内容，`ids` 给出 `P1` 的实际编号。
+
+登记前若开发者要求缩小范围，可直接修订完整稿并提交新决议。
+
+```bash
+trellis proposal revise R-001 --edits '{"P1":{"scope":"src/export/csv"}}' --json | \
+  trellis record add --from-proposal - --by coordinator:kim
+trellis proposal diff R-001 R-002
+```
+
+多项方案可用 `{"P2":null}` 删除 P2，依赖按原编号调整。查看 `intake.proposal.revision` 中的字段差异与编号映射，
+再看 `diff` 中重算的验收项覆盖。沿用上面的确认和登记步骤，换成新决议 ID。
+开发者将修订稿裁决为需要跟进后，系统会阻止批量登记关联的旧稿。`proposal diff` 比较直接父子稿时会追踪编号变化，
+其他版本按各稿显示编号比较。
+
+两份已确认的修订稿争用同一条尚未登记任务的原决议时，批量登记会返回 `PROPOSAL_CONFLICT`。
+用 `trellis context --inbox` 找到冲突编号，用 `trellis proposal diff R-002 R-003` 核对。若选 R-002，执行以下命令提审。
+
+```bash
+trellis proposal revise R-002 --reconcile --json | \
+  trellis record add --from-proposal - --by coordinator:kim
+```
+
+新稿只沿用选中版本的任务，可用 `--edits` 补充修改。开发者核对所有版本的跟进要求并确认后，
+用新决议编号登记。
+
+MCP 提审向 `trellis_record_add` 传 `proposal` 对象和 `by`。向 `trellis_record_show` 传 `record`
+和 `proposal: true` 恢复，或传 `compareTo` 比较。修订时向 `trellis_context` 传 `fromDecision`
+及 `edits` 或 `reconcile: true`。开发者确认后向 `trellis_task_add` 传 `fromDecision`、`change` 和 `by`。
+`change` 填 `"new"` 或已有的开放变更编号。若裁决调整了范围，先核对修订方案。无需后续工作时用
+`--follow-up none` 关闭决策。计划内细化可直接用 `--parent` 或 `--follow-up-of`。
+
+`trellis task add` 校验 milestone、角色、验收标准、验证方式和写域，再把任务追加到
+`.trellis/docs/TASKS.md` 并记录审计事件。用 `--depends-on` 声明前置任务。
 
 G0 的项目验收使用稳定编号；任务的 `Source` 指明它服务的上游条目（G0 验收、G1 结论、
 G2 ADR、G3 Roadmap 出口）以及账本对象。精确语法与校验规则以 [SPEC.md](SPEC.md) §7
@@ -376,9 +516,8 @@ PROJECT 验收、无效或重复引用、以及 **active** 里程碑的未覆盖
 通过证据。产出者角色不能撤回自己的失败。
 
 执行过程中发现的工作可以让循环继续跑：`task add --follow-up-of T-NNN` 会继承父
-任务的 milestone，写域必须在父任务范围内，自动依赖父任务，并且**不**重开 G3/G4。
-每个任务最多派生 3 个跟进、最深 2 层；超出则和普通新任务一样让规划 gate 失效，
-交由人决策。
+任务的 milestone，写域必须在父任务范围内，自动依赖父任务，按上述 G4 摘要规则处理。
+每个任务最多派生 3 个跟进、最深 2 层，超出时 Trellis 拒绝登记。
 
 决策以记录的形式向上走：`task ask` 记录一条 decision，不改任务状态；`next`/`report`
 会把它作为 open record 呈现，只有 human 能用 `task answer` 解决。需要后续工作的决定，

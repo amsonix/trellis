@@ -6,6 +6,8 @@ import path from 'node:path';
 import { initProject } from '../src/core/project.mjs';
 import { approveGate } from '../src/core/gates.mjs';
 import { runCli } from './cli-inproc.mjs';
+import { main } from '../src/cli.mjs';
+import { readSessions } from '../src/core/sessions.mjs';
 
 // `main(argv)` is exported and may run several times in one Node process. A
 // --session flag must apply only to that call; leaking it into process.env
@@ -19,6 +21,41 @@ async function executingProject() {
   ]) await approveGate(dir, gate, { by });
   return dir;
 }
+
+test('overlapping main calls isolate session pointers, audit and JSON defaults', async (t) => {
+  const first = await executingProject();
+  const second = await executingProject();
+  const saved = { TRELLIS_DIR: process.env.TRELLIS_DIR, TRELLIS_SESSION: process.env.TRELLIS_SESSION };
+  const envelopes = [];
+  t.mock.method(console, 'log', (line) => envelopes.push(JSON.parse(line)));
+  try {
+    process.env.TRELLIS_DIR = first;
+    process.env.TRELLIS_SESSION = 'outer';
+    const start = ['task', 'start', 'T-001', '--json', '--by', 'executor:alice'];
+    const codes = await Promise.all([
+      main([...start, '--session', 'one']),
+      main([...start, '--session', 'two', '--dir', second])
+    ]);
+    assert.deepEqual(codes, [0, 0]);
+    assert.equal(process.env.TRELLIS_SESSION, 'outer');
+    for (const [dir, session] of [[first, 'one'], [second, 'two']]) {
+      const { sessions } = await readSessions(dir);
+      assert.deepEqual(Object.keys(sessions), [session]);
+      assert.equal(sessions[session].taskId, 'T-001');
+      const audit = await readFile(path.join(dir, '.trellis/audit.jsonl'), 'utf8');
+      assert.equal(JSON.parse(audit.trim().split('\n').at(-1)).session, session);
+      const result = envelopes.find((item) => item.data.start.session === session);
+      assert.equal(result.meta?.defaults?.dir, dir === first ? 'TRELLIS_DIR' : undefined);
+    }
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(first, { recursive: true, force: true });
+    await rm(second, { recursive: true, force: true });
+  }
+});
 
 test('main restores an unset TRELLIS_SESSION after --session', async () => {
   const dir = await executingProject();
@@ -38,6 +75,16 @@ test('main restores an unset TRELLIS_SESSION after --session', async () => {
     const viaSession = await runCli(['task', 'show', '--session', 's1', '--dir', dir, '--json']);
     assert.equal(viaSession.code, 0, viaSession.stderr);
     assert.equal(JSON.parse(viaSession.stdout).data.task.id, 'T-001');
+    assert.equal(process.env.TRELLIS_SESSION, undefined);
+
+    const finished = await runCli([
+      'task', 'finish', '--session', 's1', '--run', 'node -p "process.env.TRELLIS_SESSION"',
+      '--clear', '--by', 'executor:alice', '--dir', dir, '--json'
+    ]);
+    assert.equal(finished.code, 0, finished.stdout);
+    const { evidence, log } = JSON.parse(finished.stdout).data;
+    assert.equal(evidence.session, 's1');
+    assert.equal((await readFile(path.join(dir, log), 'utf8')).trim(), 's1');
     assert.equal(process.env.TRELLIS_SESSION, undefined);
   } finally {
     if (saved === undefined) delete process.env.TRELLIS_SESSION;

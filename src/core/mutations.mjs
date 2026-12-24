@@ -6,12 +6,14 @@
  * project root first, exactly like the function it wraps.
  */
 import { withLock } from './lock.mjs';
+import { addRecord as addRecordUnlocked, resolveRecord as resolveRecordUnlocked } from './records.mjs';
 import {
   claimTask as claimTaskUnlocked,
   startTask as startTaskUnlocked,
   reportTask as reportTaskUnlocked,
   addTask as addTaskUnlocked,
   addTasks as addTasksUnlocked,
+  registerProposal as registerProposalUnlocked,
   askTask as askTaskUnlocked,
   answerTask as answerTaskUnlocked,
   applyTaskScope as applyTaskScopeUnlocked,
@@ -38,7 +40,10 @@ export const claimTask = locked(claimTaskUnlocked);
 export const startTask = locked(startTaskUnlocked);
 export const reportTask = locked(reportTaskUnlocked);
 export const addTask = locked(addTaskUnlocked);
+export const addRecord = locked(addRecordUnlocked);
+export const resolveRecord = locked(resolveRecordUnlocked);
 export const addTasks = locked(addTasksUnlocked);
+export const registerProposal = locked(registerProposalUnlocked);
 export const askTask = locked(askTaskUnlocked);
 export const answerTask = locked(answerTaskUnlocked);
 export const applyTaskScope = locked(applyTaskScopeUnlocked);

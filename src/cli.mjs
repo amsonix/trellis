@@ -4,6 +4,7 @@ import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { PROTOCOL_VERSION, TASK_STATUSES } from './core/constants.mjs';
 import { ProtocolError, RefusedError, UsageError, UnavailableError } from './core/errors.mjs';
+import { sessionId, withSession } from './core/identity.mjs';
 import { summarize } from './core/checks.mjs';
 import { listDocs, showDoc, checkDoc, scaffoldDoc, createAdr } from './core/docs.mjs';
 import { closeMilestone, getMilestone, listMilestones, reopenMilestone } from './core/milestones.mjs';
@@ -11,20 +12,23 @@ import { planCoverage, sourceMap } from './core/coverage.mjs';
 import { planTrace } from './core/trace.mjs';
 import { listAdrs, setAdrStatus } from './core/adr.mjs';
 import { loadState, saveState, appendAudit } from './core/store.mjs';
-import { renderStatusPanel, renderContextPanel, preferPanel } from './core/text.mjs';
-import { listRecords, addRecord, resolveRecord, getRecord } from './core/records.mjs';
+import { gateLabel, renderStatusPanel, renderContextPanel, renderApproval, renderInbox, renderStoredProposal, renderProposalStatus, renderProposalImpact, renderAssessment, preferPanel } from './core/text.mjs';
+import { listRecords, getRecord, showProposal } from './core/records.mjs';
+import { decisionCommand } from './core/inbox.mjs';
 import { listChanges, getChange } from './core/changes.mjs';
 import { listGuides, readGuide } from './core/guides.mjs';
 import { listTrustedKeys } from './core/signing.mjs';
 import { listIntegrations } from './core/integrations.mjs';
 import { saveTaskReport, listTaskReports, readTaskReport, taskReportSummary } from './core/reports.mjs';
 import { searchProject } from './core/search.mjs';
-import { paginate, parseLimit, taskCard, fullTask, recordCard, childrenOf } from './core/page.mjs';
+import { clampText, paginate, parseLimit, taskCard, fullTask, recordCard, childrenOf } from './core/page.mjs';
 import { boardStats, stripBoardColumn } from './core/board.mjs';
 import {
   initProject,
   syncSkill,
   projectStatus,
+  proposalStatus,
+  proposalImpact,
   projectContext,
   resolveActiveTask,
   runChecks,
@@ -38,6 +42,9 @@ import {
 } from './core/project.mjs';
 import {
   addTask,
+  registerProposal,
+  addRecord,
+  resolveRecord,
   addChange,
   archiveChange,
   openIntegration,
@@ -74,6 +81,25 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+async function readImport(file, kind) {
+  try {
+    const raw = file === '-' ? await readStdin() : await readFile(file, 'utf8');
+    return JSON.parse(raw);
+  } catch (error) {
+    throw new UsageError(`cannot read ${kind} JSON from ${file}: ${error.message}`);
+  }
+}
+
+async function proposalInput(options, allowed) {
+  const source = options['from-decision'] === undefined ? 'from-proposal' : 'from-decision';
+  for (const key of Object.keys(options)) {
+    if (!GLOBAL_FLAGS.has(key) && !['dir', 'by', source, ...allowed].includes(key)) {
+      throw new UsageError(`--${source} cannot be combined with --${key}`);
+    }
+  }
+  if (source === 'from-proposal') return readImport(options[source], 'proposal');
+}
+
 const VALUE_OPTIONS = new Set([
   'dir',
   'profile',
@@ -103,6 +129,10 @@ const VALUE_OPTIONS = new Set([
   'session',
   'limit',
   'scope',
+  'requirement',
+  'draft-tasks',
+  'edits',
+  'exit',
   'milestone',
   'acceptance',
   'verification',
@@ -121,6 +151,8 @@ const VALUE_OPTIONS = new Set([
   'port',
   'out',
   'from',
+  'from-proposal',
+  'from-decision',
   'run',
   'logs-keep',
   'supersedes',
@@ -154,7 +186,7 @@ const VALUE_OPTIONS = new Set([
   'commit'
 ]);
 
-const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'board-only', 'global', 'agents-md', 'permanent', 'clear', 'minimal']);
+const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'board-only', 'global', 'agents-md', 'permanent', 'clear', 'minimal', 'proposal', 'inbox', 'approval', 'reconcile']);
 
 // A flag is only accepted where it means something. Every other flag is a
 // usage error, so `task add --dry-run` cannot silently write a task.
@@ -169,7 +201,11 @@ const FLAG_SCOPES = {
   scope: ['apply', 'force'],
   export: ['a2a'],
   'a2a:serve': ['no-cancel'],
-  'task:add': ['force'],
+  'task:add': ['force', 'from-proposal', 'from-decision'],
+  proposal: ['dir'],
+  'proposal:extend': ['dir', 'requirement', 'scope', 'milestone', 'edits', 'draft-tasks', 'exit', 'acceptance', 'verification', 'limit'],
+  'proposal:impact': ['dir', 'requirement', 'scope'],
+  'proposal:revise': ['dir', 'limit', 'milestone', 'edits', 'reconcile'],
   'task:edit': ['force'],
   'task:report': ['dry-run'],
   'task:claim': ['dry-run'],
@@ -178,9 +214,9 @@ const FLAG_SCOPES = {
   'task:show': ['context'],
   'task:finish': ['clear'],
   next: ['context'],
-  context: ['panel'],
+  context: ['panel', 'inbox', 'approval', 'requirement', 'proposal', 'draft-tasks', 'exit', 'from-proposal', 'edits', 'reconcile'],
   'record:list': ['open', 'full'],
-  'record:add': ['severity', 'global'],
+  'record:add': ['severity', 'global', 'from-proposal'],
   'plan:coverage': ['strict'],
   'plan:trace': ['strict'],
   restore: ['force'],
@@ -196,6 +232,7 @@ const FLAG_SCOPES = {
 // listed none of its real handlers, and agents were told to run `task decide`
 // long after it was deleted.
 const SUBCOMMANDS = {
+  proposal: ['show', 'status', 'impact', 'diff', 'revise', 'extend'],
   task: ['list', 'show', 'add', 'edit', 'claim', 'start', 'finish', 'ask', 'answer', 'report', 'report-save', 'report-show', 'reports', 'recover', 'cancel'],
   evidence: ['add', 'list', 'retract'],
   record: ['list', 'show', 'add', 'resolve'],
@@ -220,7 +257,7 @@ function validateFlags(command, subcommand, options) {
   const key = subcommand ? `${command}:${subcommand}` : command;
   const allowed = new Set([...GLOBAL_FLAGS, ...(FLAG_SCOPES[key] ?? FLAG_SCOPES[command] ?? [])]);
   for (const name of Object.keys(options)) {
-    if (!FLAG_OPTIONS.has(name)) continue;
+    if (command !== 'proposal' && !FLAG_OPTIONS.has(name) && !['requirement', 'draft-tasks', 'exit', 'from-proposal', 'from-decision', 'edits'].includes(name)) continue;
     if (!allowed.has(name)) {
       throw new UsageError(`trellis ${command}${subcommand ? ` ${subcommand}` : ''} does not take --${name}`);
     }
@@ -264,7 +301,7 @@ function parseArgv(argv) {
 
   const command = positionals.shift() ?? null;
   let subcommand = null;
-  if (['task', 'evidence', 'lease', 'integration', 'trust', 'guard', 'profile', 'scope', 'doc', 'adr', 'milestone', 'plan', 'record', 'change', 'skill', 'board', 'a2a'].includes(command)) {
+  if (Object.hasOwn(SUBCOMMANDS, command) || ['guard', 'profile', 'scope', 'a2a'].includes(command)) {
     subcommand = positionals.shift() ?? null;
   }
   validateFlags(command, subcommand, options);
@@ -281,19 +318,17 @@ function dirOf(args, positionalIndex = 0) {
   const looksLikeId =
     typeof candidate === 'string' && /^(EV-[A-Za-z0-9-]+|T-(?:\d+|[0-9a-f]{8})|Q-\d+|R-\d+|RP-\d+|C-\d+)$/.test(candidate);
   if (typeof candidate === 'string' && !looksLikeId) return path.resolve(candidate);
-  return defaultDir();
+  return defaultDir(args);
 }
 
 // The environment supplies a default, never an override: an explicit --dir or
 // positional directory is resolved before this is consulted. `defaultsUsed`
 // lets the JSON envelope say which value came from where, so a caller can tell
 // a deliberate target from an inherited one.
-let defaultsUsed = {};
-
-function defaultDir() {
+function defaultDir(args) {
   const fromEnv = process.env.TRELLIS_DIR;
   if (fromEnv && fromEnv.trim() !== '') {
-    defaultsUsed.dir = 'TRELLIS_DIR';
+    args.defaultsUsed.dir = 'TRELLIS_DIR';
     return path.resolve(fromEnv);
   }
   return process.cwd();
@@ -306,7 +341,7 @@ function defaultDir() {
 async function activeTaskIdFor(dir, options, args, command) {
   const explicit = args.positionals[0];
   if (explicit) return explicit;
-  const session = process.env.TRELLIS_SESSION ?? null;
+  const session = sessionId();
   if (!session) {
     throw new UsageError(`${command} needs a task id (or --session plus a task started by task start)`);
   }
@@ -336,9 +371,9 @@ Start here:
        profile defaults to generic, name defaults to the directory name;
        --minimal defers optional artifacts and companion skills)
   trellis status [dir] [--panel] [--json]
-  trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
+  trellis next [dir] [--role <role>] [--context] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]
   trellis brief [dir] [--role <role>] [--json]
-  trellis context [dir] [--role <role>] [--panel] [--json]
+  trellis context [dir] [--role <role>] [--inbox [--limit <n>] | --approval [--limit <n>] | --from-proposal <file|-> (--edits <json> | --reconcile [--edits <json>]) [--decision <R-NNN>] [--milestone <M0>] [--limit <n>] | --requirement <text> [--scope <paths>] [--milestone <M0>] [--limit <n>] [--proposal [--draft-tasks <json> | [--exit <n>] [--acceptance <a>] [--verification <v>]]]] [--panel] [--json]
   trellis check [dir] [--stage <stage>] [--json]
   trellis report [dir] [--json]
   trellis guide [G0..G7|ARTIFACT] [--json]
@@ -365,6 +400,8 @@ Work the board:
                    [--role <role>] [--milestone <M0>] [--depends-on <T-NNN>]
                    [--priority <high|medium|low>] [--follow-up-of <T-NNN>] [--id <T-NNN>]
                    --by <role>:<name> [--dir <dir>]
+  trellis task add --from-proposal <json|-> --decision <R-NNN> --change <new|C-NNN> --by <role>:<name>
+  trellis task add --from-decision <R-NNN> --change <new|C-NNN> --by <role>:<name>
   trellis task list [dir] [--status <s>] [--role <r>] [--ready] [--limit <n>] [--full] [--dir <dir>]
   trellis task show [T-NNN] [dir] [--context] [--json]
   trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dir <dir>]
@@ -387,6 +424,13 @@ Work the board:
   trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--from <T-NNN>] [--limit <n>] [--full]
   trellis record show <R-NNN> [dir] [--json]
   trellis record add --kind gap|decision --text <text> (--from <T-NNN> | --global) --by <role>:<name>
+  trellis record add --from-proposal <json|-> --by <role>:<name>
+  trellis proposal show <R-NNN> [--json]
+  trellis proposal status <R-NNN|T-NNN|C-NNN|M0> [--json]
+  trellis proposal impact <R-NNN|T-NNN|C-NNN|M0> --requirement "<change>" [--scope <paths>] [--json]
+  trellis proposal diff <R-NNN> <R-NNN> [--json]
+  trellis proposal extend <R-NNN> --requirement "<change>" [--edits <json>] [--draft-tasks <json>] [--milestone <M0>] [--json]
+  trellis proposal revise <R-NNN> (--edits <json> | --reconcile [--edits <json>]) [--milestone <M0>] [--limit <n>] [--json]
   trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>
   trellis lease status [--dir <dir>] [--json]
   trellis lease release <T-NNN> --by <role>:<name>
@@ -435,6 +479,10 @@ Exit codes:
 
 
 const HELP_DETAILS = {
+  'proposal:extend': [
+    'Use existing task IDs for --edits (acceptance, verification, dependsOn). Dependencies may reference new draft keys such as P1.',
+    'For a single new task use --scope, --exit, --acceptance and --verification.'
+  ],
   status: [
     '--panel    render one boxed panel instead of the plain listing',
     '--json     print the machine envelope; wins over --panel',
@@ -442,6 +490,20 @@ const HELP_DETAILS = {
   ],
   context: [
     '--role     filter task candidates by role; an actor form (executor:alice) also scopes leases',
+    '--approval    preview the routed gate, changes, evidence, blockers and eligible CLI commands',
+    '--inbox       show the current gate, human decisions, follow-ups, gaps, checks and lease conflicts',
+    '--requirement  review related tasks, decisions, changes, roadmap exits and approval impact',
+    '--scope        check comma-separated paths against scopes and leases for this request',
+    '--milestone    inspect a proposed milestone for this request',
+    '--limit        items per group (inbox/approval 5, requirement 10, 0 for all)',
+    '--proposal     preview tasks, scope overlaps, dependencies and exit coverage for --requirement (read-only)',
+    '--exit         with --proposal and --milestone, cite this exit number on a single draft',
+    '--acceptance, --verification   optional criteria and checks for one proposed task',
+    '--draft-tasks  JSON array for --proposal, e.g. [{"title":"API"},{"title":"UI","dependsOn":["P1"]}]',
+    '               Each draft takes title, scope, acceptance, verification, dependsOn and exit (with --milestone).',
+    '--from-proposal  revise a saved complete draft. Use --decision to select a matching base decision.',
+    '--reconcile    choose this version for fresh review when required revisions conflict. Edits are optional.',
+    '--edits        patch original keys, e.g. {"P1":{"scope":"src/api"},"P2":null}. Submit the result for fresh review.',
     '--panel    render one compact panel (default on a terminal)',
     '--json     print the machine envelope',
     '--dir      project directory (default: TRELLIS_DIR, then cwd)'
@@ -452,9 +514,9 @@ const HELP = {
   init: ['Create .trellis/ in a new or existing project.', 'trellis init [project-dir] [--profile <p>] [--name <n>] [--empty-tasks] [--minimal] [--agents-md] [--task-id-mode seq|hash] (AGENTS.md pointer is created when absent; --agents-md also updates an existing one; --minimal defers optional artifacts, the starter ADR, gate guides and companion skills)'],
   status: ['Where the project is: stage, gates, task counts, attention.', 'trellis status [dir] [--panel] [--json]'],
   check: ['Run the structural checks, optionally for one stage.', 'trellis check [dir] [--stage <stage>] [--json]'],
-  next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
+  next: ['The one action allowed now (tasks batch, gate, or stop reason).', 'trellis next [dir] [--role <role>] [--context] [--limit <n>] [--batch <n>] [--strategy priority|unblock|oldest] [--json]'],
   brief: ['The gate brief: read set, write set, prohibitions, next commands.', 'trellis brief [dir] [--role <role>] [--json]'],
-  context: ['One read-only view of stage, gate, candidates, active tasks, records, leases and the next command.', 'trellis context [dir] [--role <role>] [--panel] [--json]'],
+  context: ['One read-only view of stage, gate, candidates, active tasks, records, leases and the next command.', 'trellis context [dir] [--role <role>] [--inbox [--limit <n>] | --approval [--limit <n>] | --from-proposal <file|-> (--edits <json> | --reconcile [--edits <json>]) [--decision <R-NNN>] [--milestone <M0>] [--limit <n>] | --requirement <text> [--scope <paths>] [--milestone <M0>] [--limit <n>] [--proposal [--draft-tasks <json> | [--exit <n>] [--acceptance <a>] [--verification <v>]]]] [--panel] [--json]'],
   guide: ['Read the method and review guide for a gate or artifact.', 'trellis guide [G0..G7|ARTIFACT] [--json]'],
   report: ['Progress and gaps: gates, tasks, stale gates, questions, leases.', 'trellis report [dir] [--json]'],
   gate: ['Approve or waive a gate.', 'trellis gate <G0..G7> (--approve|--waive) --by <role>:<name> [--task T-NNN] [--note <t>] [--reason <why>] [--until <ISO date> | --permanent] [--check <CODE>]'],
@@ -473,9 +535,16 @@ const HELP = {
   'change:show': ['Show one change and its linked tasks.', 'trellis change show <C-NNN> [--json]'],
   'change:add': ['Open a change with scope and acceptance; tasks link via --change.', 'trellis change add --title <t> --scope <paths> --acceptance <a> [--spec <text>] --by <role>:<name>'],
   'change:archive': ['Archive a change once its linked tasks are closed.', 'trellis change archive <C-NNN> --by <role>:<name> [--note <text>]'],
+  proposal: ['Read, compare and revise saved proposals.', 'trellis proposal <' + subcommandsOf('proposal') + '> ...'],
+  'proposal:show': ['Recover the original proposal and decision history.', 'trellis proposal show <R-NNN> [--json]'],
+  'proposal:status': ['Trace a proposal from a decision, task, change or milestone to current evidence and reviews.', 'trellis proposal status <R-NNN|T-NNN|C-NNN|M0> [--json]'],
+  'proposal:impact': ['Review completed work, retests, downstream dependencies and gate effects. Scope narrows the starting tasks.', 'trellis proposal impact <R-NNN|T-NNN|C-NNN|M0> --requirement "<change>" [--scope <paths>] [--json]'],
+  'proposal:diff': ['Compare task fields by direct revision mapping or displayed draft key.', 'trellis proposal diff <R-NNN> <R-NNN> [--json]'],
+  'proposal:extend': ['Preview new tasks and edits to registered work for fresh review.', 'trellis proposal extend <R-NNN> --requirement "<change>" [--edits <json>] [--draft-tasks <json>] [--milestone <M0>] [--json]'],
+  'proposal:revise': ['Preview edits or reconcile competing versions for fresh review.', 'trellis proposal revise <R-NNN> (--edits <json> | --reconcile [--edits <json>]) [--milestone <M0>] [--limit <n>] [--json]'],
   record: ['Persist gaps and decisions so they are not forgotten.', 'trellis record <' + subcommandsOf('record') + '> ...'],
   'record:list': ['List records.', 'trellis record list [dir] [--open] [--status open|resolved] [--kind gap|decision] [--severity high|medium|low] [--from <T-NNN>] [--related <T-NNN>] [--json]'],
-  'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN> | --global] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>'],
+  'record:add': ['Add a gap or decision record.', 'trellis record add --kind gap|decision --text <text> [--from <T-NNN> | --global] [--severity high|medium|low] [--owner <actor>] --by <role>:<name>\n  trellis record add --from-proposal <json|-> --by <role>:<name>'],
   'record:resolve': ['Resolve a record; decisions require a human and --follow-up.', 'trellis record resolve <R-NNN> --resolution <text> [--follow-up required|none] --by <role>:<name>'],
   'plan:coverage': ['Map PROJECT acceptance and ROADMAP exits to tasks; validate linked RESEARCH and ADR anchors.', 'trellis plan coverage [dir] [--strict] [--json]'],
   'plan:trace': ['Read-only traversal of PROJECT -> RESEARCH/ADR -> ROADMAP -> tasks -> evidence; reports breaks.', 'trellis plan trace [dir] [--strict] [--json]'],
@@ -495,7 +564,7 @@ const HELP = {
   task: ['Task board operations.', 'trellis task <' + subcommandsOf('task') + '> ...'],
   'task:show': ['Show one task, optionally with its context (read set, parent, children, evidence).', 'trellis task show [T-NNN] [dir] [--context] [--json] (the id may be omitted when the session has an active task)'],
   'task:list': ['List the task board.', 'trellis task list [dir] [--status <status>] [--role <role>] [--ready] [--children-of <T-NNN>] [--limit <n>] [--full] [--json]'],
-  'task:add': ['Validate and append a task row.', 'trellis task add --title <t> --scope <paths> --acceptance <a> --verification <v> --by <role>:<name> [--change <C-NNN>] [--role <role>] [--milestone <M0>] [--priority high|medium|low] [--depends-on <ids>] [--follow-up-of <T-NNN>] [--parent <T-NNN>] [--source <ref>] [--id <T-NNN>] [--from <json>] [--force]'],
+  'task:add': ['Validate and append a task row. With --from-proposal, use --change new to open a change and register the reviewed batch together.', 'trellis task add --title <t> --scope <paths> --acceptance <a> --verification <v> --by <role>:<name> [--change <C-NNN>] [--role <role>] [--milestone <M0>] [--priority high|medium|low] [--depends-on <ids>] [--follow-up-of <T-NNN>] [--parent <T-NNN>] [--source <ref>] [--id <T-NNN>] [--from <json>] [--force]\n  trellis task add --from-proposal <json|-> --decision <R-NNN> --change <new|C-NNN> --by <role>:<name>\n  trellis task add --from-decision <R-NNN> --change <new|C-NNN> --by <role>:<name>'],
   'task:claim': ['Claim a task (creates the lease) or take over an orphaned claim.', 'trellis task claim <T-NNN> --by <role>:<name> [--paths <a,b>] [--dry-run]'],
   'task:start': ['Claim only a task that next names for this role, then return its work package. With --session it binds the task to the session.', 'trellis task start <T-NNN> --by <role>:<name> [--paths <a,b>] [--session <id>]'],
   'task:ask': ['Record a decision needed from a human.', 'trellis task ask <T-NNN> --question <text> --by <role>:<name>'],
@@ -675,7 +744,7 @@ function printBrief(data) {
   console.log(`Role:    ${data.role}`);
   console.log(`Project: ${data.project.name} (${data.project.profile})`);
   console.log(`Stage:   ${data.stage}`);
-  if (data.gate) console.log(`Gate:    ${data.gate.id} ${data.gate.title} (${data.gate.status})`);
+  if (data.gate) console.log(`Gate:    ${gateLabel(data.gate)} (${data.gate.status})`);
   if (data.gate?.approvers?.length) console.log(`Approvers: ${data.gate.approvers.join(', ')}`);
   if (data.guide) console.log(`Guide:   ${data.guide.available ? data.guide.path : data.guide.command} (${data.guide.title})`);
   if (data.task) {
@@ -718,8 +787,8 @@ function printContext(data) {
   if (data.gate) {
     const approvers = data.gate.approvers?.length ? ` (approvers: ${data.gate.approvers.join(', ')})` : '';
     const needsUser = data.gate.needsUser ? ' — needs a user decision' : '';
-    console.log(`Gate:    ${data.gate.id} ${data.gate.title} [${data.gate.status}]${approvers}${needsUser}`);
-    if (data.gate.waiveCommand) console.log(`  waive: ${data.gate.waiveCommand}`);
+    console.log(`Gate:    ${gateLabel(data.gate)} [${data.gate.status}]${approvers}${needsUser}`);
+    if (data.commands.waive) console.log(`  waive: ${data.commands.waive}`);
   }
   if (data.guide) console.log(`Guide:   ${data.guide.available ? data.guide.path : data.guide.command} (${data.guide.title})`);
 
@@ -729,6 +798,7 @@ function printContext(data) {
   const activeIds = new Set(data.tasks.active.map((task) => task.id));
   for (const task of data.tasks.candidates.slice(0, 5)) {
     console.log(`  next     ${task.id} ${task.title} (${task.role}) [${task.milestone ?? '-'}] ${task.effectiveSource ?? task.source ?? '-'}`);
+    for (const record of task.records?.conclusions ?? []) console.log(`             resolved ${record.id}: ${record.resolution}`);
     if (activeIds.has(task.id)) continue;
     for (const record of task.records?.open ?? []) console.log(`             open ${record.id} [${record.kind}] ${record.text}`);
   }
@@ -740,7 +810,7 @@ function printContext(data) {
 
   if (data.records.openTotal > 0) {
     console.log(
-      `Records: ${data.records.openTotal} open (${data.records.decisionsNeedingHuman.length} decision(s) need a human)`
+      `Records: ${data.records.openTotal} open (${data.records.decisionsTotal} decision(s) need a human) — trellis context --inbox`
     );
     for (const record of data.records.open.slice(0, 5)) console.log(`  ${record.id} [${record.kind}] ${record.text}`);
   }
@@ -755,7 +825,8 @@ function printContext(data) {
   console.log('Next:');
   console.log(`  ${data.next.command}`);
   if (data.next.reason) console.log(`  (${data.next.reason})`);
-  if (data.intake) console.log(`Intake:  ${data.intake.guidance}`);
+  if (data.intake?.assessment) console.log(renderAssessment(data.intake.assessment));
+  else if (data.intake) console.log(`Intake:  ${data.intake.guidance}`);
   console.log('Read:');
   for (const item of data.read) console.log(`  ${item}`);
   if (data.mustNot.length > 0) {
@@ -862,7 +933,7 @@ function printStatus(data) {
   }
   console.log('Next:');
   if (data.next.kind === 'gate') {
-    console.log(`  approve ${data.next.gate.id} (${data.next.gate.title})`);
+    console.log(data.next.gate.blocked ? `  ${data.next.reason}` : `  approve ${gateLabel(data.next.gate)}`);
     if (data.next.gate.approvers?.length) console.log(`  approvers: ${data.next.gate.approvers.join(', ')}`);
     console.log(`  ${data.next.command}`);
     if (data.next.waiveCommand) console.log(`  ${data.next.waiveCommand}`);
@@ -885,7 +956,7 @@ function printChecks(data) {
 
 function printNext(data) {
   if (data.kind === 'gate') {
-    console.log(`next gate: ${data.gate.id} ${data.gate.title}`);
+    console.log(`next gate: ${gateLabel(data.gate)}`);
     if (data.gate.approvers?.length) console.log(`approvers: ${data.gate.approvers.join(', ')}`);
     console.log(data.command);
     if (data.waiveCommand) console.log(data.waiveCommand);
@@ -897,6 +968,9 @@ function printNext(data) {
     console.log('next tasks:');
     for (const task of data.tasks) {
       console.log(`  ${task.id} ${task.title} (${task.role})`);
+      if ('effectiveSource' in task) {
+        console.log(`      milestone: ${task.milestone ?? '-'} | source: ${task.effectiveSource ?? '-'}`);
+      }
       for (const record of task.records?.open ?? []) {
         console.log(`      open ${record.id} [${record.kind}] ${record.text}`);
       }
@@ -948,7 +1022,11 @@ function printTaskShow(data) {
     console.log('      records:');
     for (const record of data.records) {
       const mark = record.status === 'resolved' ? 'resolved' : 'open';
-      console.log(`        - ${record.id} [${record.kind}/${mark}] ${record.text}`);
+      const compact = !data.read && record.kind === 'decision' && record.text.includes('\n');
+      const text = compact
+        ? `${clampText(record.text.split(/\r?\n/, 1)[0])} (trellis record show ${record.id})`
+        : record.text;
+      console.log(`        - ${record.id} [${record.kind}/${mark}] ${text}`);
       if (record.resolution) console.log(`          → ${record.resolution}`);
     }
   }
@@ -956,7 +1034,7 @@ function printTaskShow(data) {
     console.log(`      reports: ${data.reports.count} archived (latest ${data.reports.latest.id})`);
   }
   if (data.claimCommand) console.log(`      claim: ${data.claimCommand}`);
-  if (data.gate?.approvers?.length) console.log(`      gate: ${data.gate.id} (${data.gate.title ?? ''}) approvers: ${data.gate.approvers.join(', ')}`);
+  if (data.gate?.approvers?.length) console.log(`      gate: ${gateLabel(data.gate)} approvers: ${data.gate.approvers.join(', ')}`);
   if (data.gate?.waiveCommand) console.log(`      waive: ${data.gate.waiveCommand}`);
 }
 
@@ -1054,7 +1132,7 @@ async function dispatch(args) {
   }
 
   if (command === 'init') {
-    const dir = path.resolve(args.positionals[0] || options.dir || defaultDir());
+    const dir = path.resolve(args.positionals[0] || options.dir || defaultDir(args));
     const data = await initProject({
       dir, name: options.name, profile: options.profile || 'generic',
       emptyTasks: Boolean(options['empty-tasks']),
@@ -1127,7 +1205,7 @@ async function dispatch(args) {
     // positional as the query — so `trellis search tenant` used to scan a
     // directory named "tenant". Search takes its root from --dir, TRELLIS_DIR
     // or cwd only.
-    const root = options.dir ? path.resolve(options.dir) : defaultDir();
+    const root = options.dir ? path.resolve(options.dir) : defaultDir(args);
     const data = await searchProject(root, query, { limit });
     return { data, exitCode: 0, print: () => {
       if (data.length === 0) {
@@ -1161,10 +1239,84 @@ async function dispatch(args) {
     return { data, exitCode: 0, print: () => printBrief(data) };
   }
 
-  if (command === 'context') {
+  const extending = command === 'proposal' && subcommand === 'extend';
+  const revising = command === 'proposal' && subcommand === 'revise';
+  if (command === 'proposal') {
+    if (!SUBCOMMANDS.proposal.includes(subcommand)) throw new UsageError(`proposal needs ${subcommandsOf('proposal')}`);
+    if (subcommand === 'impact') {
+      if (args.positionals.length !== 1) throw new UsageError('proposal impact needs one ID');
+      const data = await proposalImpact(dirOf(args), args.positionals[0], options);
+      return { data, exitCode: 0, print: () => console.log(renderProposalImpact(data)) };
+    }
+    if (subcommand === 'status') {
+      if (args.positionals.length !== 1) throw new UsageError('proposal status needs one ID');
+      const data = await proposalStatus(dirOf(args), args.positionals[0]);
+      return { data, exitCode: 0, print: () => console.log(renderProposalStatus(data)) };
+    }
+    const count = subcommand === 'diff' ? 2 : 1;
+    if (args.positionals.length !== count || args.positionals.some((id) => !/^R-\d+$/.test(id))) {
+      throw new UsageError(`proposal ${subcommand} needs ${count} decision ID(s)`);
+    }
+    if (!revising && !extending) {
+      const data = await showProposal(dirOf(args), ...args.positionals);
+      return { data, exitCode: 0, print: () => console.log(renderStoredProposal(data)) };
+    }
+  }
+
+  if (command === 'context' || revising || extending) {
     // One read-only answer to "where am I and what may I do next", built from
     // the same state `status`, `next`, `brief` and `task show` read.
-    const data = await projectContext(dirOf(args), { role: options.role || null });
+    if (options.limit !== undefined && !/^\d+$/.test(options.limit)) {
+      throw new UsageError('--limit must be zero or a positive integer');
+    }
+    let draftTasks;
+    if (options.exit !== undefined && !/^\d+$/.test(options.exit)) {
+      throw new UsageError('--exit needs a positive integer');
+    }
+    if (options['draft-tasks'] !== undefined) {
+      try {
+        draftTasks = JSON.parse(options['draft-tasks']);
+      } catch {
+        throw new UsageError('--draft-tasks needs a JSON array of proposed tasks');
+      }
+    }
+    let edits;
+    if (options.edits !== undefined) {
+      try {
+        edits = JSON.parse(options.edits);
+      } catch {
+        throw new UsageError('--edits needs a JSON object keyed by draft or task IDs');
+      }
+    }
+    const data = await projectContext(dirOf(args), {
+      extend: extending ? args.positionals[0] : undefined,
+      fromDecision: revising ? args.positionals[0] : undefined,
+      fromProposal: options['from-proposal'] === undefined ? undefined : await readImport(options['from-proposal'], 'proposal'),
+      decision: options.decision,
+      edits,
+      reconcile: options.reconcile,
+      role: options.role || null,
+      inbox: options.inbox,
+      approval: options.approval,
+      requirement: options.requirement,
+      proposal: options.proposal,
+      exit: options.exit === undefined ? undefined : Number(options.exit),
+      acceptance: options.acceptance,
+      verification: options.verification,
+      draftTasks,
+      scope: options.scope,
+      milestone: options.milestone,
+      limit: options.limit === undefined ? undefined : Number(options.limit)
+    });
+    if ('approval' in data) {
+      return { data, exitCode: 0, print: () => console.log(renderApproval(data)) };
+    }
+    if (data.inbox) {
+      return { data, exitCode: 0, print: () => console.log(renderInbox(data)) };
+    }
+    if (data.intake.proposal) {
+      return { data, exitCode: 0, print: () => console.log(data.intake.proposal.text) };
+    }
     const usePanel = preferPanel({
       panel: Boolean(options.panel),
       json: Boolean(args.options.json),
@@ -1185,7 +1337,7 @@ async function dispatch(args) {
   if (command === 'gate') {
     const gateId = args.positionals[0];
     if (!gateId) throw new UsageError('gate needs a gate id (G0..G7)');
-    const dir = path.resolve(options.dir || args.positionals[1] || defaultDir());
+    const dir = path.resolve(options.dir || args.positionals[1] || defaultDir(args));
     if (!options.approve && !options.waive) throw new UsageError('gate needs --approve or --waive');
     if (!options.by) throw new UsageError('gate needs --by <role>:<name>');
     if (options.permanent && !options.waive) throw new UsageError('--permanent is only valid with --waive');
@@ -1369,11 +1521,18 @@ async function dispatch(args) {
         console.log(`${data.id} [${data.kind}/${data.status}] ${data.text}`);
         console.log(`  from: ${data.fromTask ?? '-'} | severity: ${data.severity} | by: ${data.by}`);
         if (data.resolution) console.log(`  resolution: ${data.resolution} (${data.resolvedBy})`);
+        if (data.followUp) console.log(`  follow-up: ${data.followUp}`);
+        if (data.kind === 'decision' && data.status === 'open') {
+          console.log(`  Human decision with follow-up: ${decisionCommand(data.id, 'required')}`);
+          console.log(`  Close without follow-up: ${decisionCommand(data.id, 'none')}`);
+        }
       } };
     }
     if (subcommand === 'add') {
+      const proposal = options['from-proposal'] !== undefined
+        ? await proposalInput(options, ['severity', 'owner']) : undefined;
       const data = await addRecord(dirOf(args), {
-        kind: options.kind, text: options.text, fromTask: options.from || null,
+        proposal, kind: options.kind, text: options.text, fromTask: options.from || null,
         severity: options.severity || 'medium', owner: options.owner || null, by: options.by,
         global: Boolean(options.global)
       });
@@ -1517,17 +1676,24 @@ async function dispatch(args) {
   }
 
   if (command === 'task') {
-    const dir = path.resolve(options.dir || (subcommand === 'list' ? args.positionals[0] : args.positionals[1]) || defaultDir());
+    const dir = path.resolve(options.dir || (subcommand === 'list' ? args.positionals[0] : args.positionals[1]) || defaultDir(args));
     if (subcommand === 'add') {
+      if (options['from-proposal'] !== undefined || options['from-decision'] !== undefined) {
+        const input = await proposalInput(options, ['decision', 'change']);
+        const data = await registerProposal(dir, input, {
+          decision: options.decision, fromDecision: options['from-decision'], change: options.change, by: options.by
+        });
+        return { data, exitCode: 0, print: () => {
+          console.log(`${data.changeCreated ? 'opened' : 'linked'} ${data.change.id}: ${data.change.title}`);
+          for (const task of data.updated ?? []) console.log(`updated ${task.id}`);
+          for (const [key, id] of Object.entries(data.ids)) console.log(`${key} -> ${id}`);
+          console.log(`Next: ${data.nextCommand}`);
+        } };
+      }
+      if (options.decision !== undefined) throw new UsageError('task add --decision needs --from-proposal');
       if (options.from) {
         if (!options.by) throw new UsageError('task add --from needs --by <role>:<name>');
-        let items;
-        try {
-          const raw = options.from === '-' ? await readStdin() : await readFile(options.from, 'utf8');
-          items = JSON.parse(raw);
-        } catch (error) {
-          throw new UsageError(`cannot read task JSON from ${options.from}: ${error.message}`);
-        }
+        const items = await readImport(options.from, 'task');
         const data = await addTasks(dir, items, { by: options.by, force: Boolean(options.force) });
         return { data, exitCode: 0, print: () => console.log(`imported ${data.count} task(s)`) };
       }
@@ -2193,7 +2359,6 @@ async function dispatch(args) {
 }
 
 export async function main(argv) {
-  defaultsUsed = {};
   let args;
   try {
     args = parseArgv(argv);
@@ -2207,59 +2372,47 @@ export async function main(argv) {
     return usageError.exitCode;
   }
 
-  // --session applies to this call only. `main` is exported and a host may call
-  // it repeatedly in one process, so the previous value must be restored on
-  // every exit path (success, refusal, usage error and thrown error).
-  const previousSession = process.env.TRELLIS_SESSION;
-  try {
-    if (typeof args.options.session === 'string' && args.options.session.trim() !== '') {
-      process.env.TRELLIS_SESSION = args.options.session.trim();
-    }
-    if (args.options.by === undefined && process.env.TRELLIS_ACTOR && process.env.TRELLIS_ACTOR.trim() !== '') {
-      args.options.by = process.env.TRELLIS_ACTOR.trim();
-      defaultsUsed.actor = 'TRELLIS_ACTOR';
-    }
+  const defaultsUsed = {};
+  args.defaultsUsed = defaultsUsed;
+  if (args.options.by === undefined && process.env.TRELLIS_ACTOR && process.env.TRELLIS_ACTOR.trim() !== '') {
+    args.options.by = process.env.TRELLIS_ACTOR.trim();
+    defaultsUsed.actor = 'TRELLIS_ACTOR';
+  }
 
-    try {
-      const result = await dispatch(args);
-      if (Object.keys(defaultsUsed).length > 0) {
-        result.meta = { ...(result.meta ?? {}), defaults: { ...defaultsUsed } };
-      }
-      if (!args.options.json && result.meta?.expert) console.error(`note: ${result.meta.expert}`);
-      if (args.options.json) {
-        const envelope = { ok: result.exitCode === 0, command: args.command, data: result.data };
-        if (result.meta) envelope.meta = result.meta;
-        console.log(JSON.stringify(envelope, null, 2));
-      } else if (args.command && !args.options.help) {
-        result.print();
-      } else if (args.options.help || !args.command) {
-        result.print();
-      }
-      return result.exitCode;
-    } catch (error) {
-      const protocolError = error instanceof ProtocolError
-        ? error
-        : new ProtocolError('INTERNAL', error.message, {}, 1);
-      if (args.options.json) {
-        console.log(JSON.stringify({
-          ok: false,
-          command: args.command,
-          error: {
-            code: protocolError.code,
-            message: protocolError.message,
-            details: protocolError.details ?? null
-          }
-        }, null, 2));
-      } else {
-        console.error(`error ${protocolError.code}: ${protocolError.message}`);
-        if (protocolError.details?.checks) {
-          printChecks({ checks: protocolError.details.checks, summary: summarize(protocolError.details.checks) });
-        }
-      }
-      return protocolError.exitCode;
+  try {
+    const result = await withSession(args.options.session, () => dispatch(args));
+    if (Object.keys(defaultsUsed).length > 0) {
+      result.meta = { ...(result.meta ?? {}), defaults: { ...defaultsUsed } };
     }
-  } finally {
-    if (previousSession === undefined) delete process.env.TRELLIS_SESSION;
-    else process.env.TRELLIS_SESSION = previousSession;
+    if (!args.options.json && result.meta?.expert) console.error(`note: ${result.meta.expert}`);
+    if (args.options.json) {
+      const envelope = { ok: result.exitCode === 0, command: args.command, data: result.data };
+      if (result.meta) envelope.meta = result.meta;
+      console.log(JSON.stringify(envelope, null, 2));
+    } else {
+      result.print();
+    }
+    return result.exitCode;
+  } catch (error) {
+    const protocolError = error instanceof ProtocolError
+      ? error
+      : new ProtocolError('INTERNAL', error.message, {}, 1);
+    if (args.options.json) {
+      console.log(JSON.stringify({
+        ok: false,
+        command: args.command,
+        error: {
+          code: protocolError.code,
+          message: protocolError.message,
+          details: protocolError.details ?? null
+        }
+      }, null, 2));
+    } else {
+      console.error(`error ${protocolError.code}: ${protocolError.message}`);
+      if (protocolError.details?.checks) {
+        printChecks({ checks: protocolError.details.checks, summary: summarize(protocolError.details.checks) });
+      }
+    }
+    return protocolError.exitCode;
   }
 }

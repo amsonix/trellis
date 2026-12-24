@@ -49,6 +49,8 @@ agent 会写代码；难的是知道**建什么、按什么顺序、拿什么证
 intake → discovery → architecture → plan → ready → executing → integrating → releasing → maintained
 ```
 
+G4 后，非空看板上全部任务已完成或取消时进入 integrating。G6 通过后若新增任务使集成审批失效，`next` 会先引导执行和 G5 评审，再提示重批 G6。未取消任务的 G5 豁免到期时，`check` 报 `GATE_WAIVER_EXPIRED`，G6 和 G7 都会拒绝批准。重新评审或续期后可沿用仍有效的 G6。
+
 ## 5. 门禁
 
 | Gate | 阶段 | 批准者 | 必需产物 |
@@ -59,7 +61,7 @@ intake → discovery → architecture → plan → ready → executing → integ
 | G3 Plan | plan | human | ROADMAP, TASKS, VERIFICATION |
 | G4 Ready | ready | coordinator, human | 任务图 |
 | G5 Task review | executing | reviewer | 该任务的证据 |
-| G6 Integration | integrating | verifier, human | 全部任务 done |
+| G6 Integration | integrating | verifier, human | 未取消任务全部完成、证据通过且满足启用的 G5 |
 | G7 Release | releasing | human, operator | OPERATIONS |
 
 规则：
@@ -72,9 +74,10 @@ intake → discovery → architecture → plan → ready → executing → integ
 5. 已通过的 gate 不能重复批准——除非它已 stale。
 6. 批准时记录依赖产物的摘要（G2 含 `docs/adr/*.md`）。
 7. 产物变化后 gate 变 **stale**：`check` 报 `GATE_STALE`，后续 gate 被拒，
-   必须重新批准；重批按 gate 顺序进行，更早的 stale gate 会阻塞更晚的，反之不成立。摘要对空白/换行不敏感。
-8. TASKS 摘要只含结构（id、里程碑、角色、写域、依赖、验收、验证），不含
-   status——claim/done 不会让规划 gate 失效。
+   默认按 gate 顺序重新批准。人类可写明理由并显式豁免该 gate。豁免可到期。
+   摘要对行尾空白和换行格式不敏感。
+8. G3 只检查任务表是否存在。G4 的任务图包含 id、里程碑、角色、写域、依赖、父任务和来源，排除 Change 任务。标题、验收、验证文字变化触发内容漂移警告。coordinator、human 新增计划内任务或合法 follow-up 时，仅刷新仍有效且未签名的 G4 摘要。已签名的任务图发生结构变化时须重批 G4。
+9. G5 预检失败时，`next`、`status`、`context` 和 `brief` 提示 `trellis verify <任务 ID>`。具名 `context --role executor:alice` 优先显示当前会话任务，再看本人持有的其他任务和可领取任务。
 
 ## 6. 产物
 
@@ -98,16 +101,14 @@ version、created），正文用二级标题组织。必需章节见英文版表
 6. Depends on 是任务 id 列表或 `-`。
 7. Acceptance 说明什么必须为真；Verification 说明怎么检查。
 8. 依赖图必须无环。
-9. 可并发运行的任务不能共享写域，除非有依赖。
+9. 可并发任务的写域重叠会触发警告，领取时由租约排除冲突。
 10. Priority 为 `high`/`medium`/`low`；缺少整列或单元格时按 `medium` 处理。
 11. `next` 先按 priority（高→中→低）排序，再按 id 排序。
 12. done 需要至少一条 pass 证据且没有 fail；inconclusive 不算通过。
 13. 新工作用 `task add` 加入：校验第 1–9 条后追加，记录 `task.added`。
 14. 跟进（`--follow-up-of`）：继承父里程碑、写域在父范围内、依赖父任务、
-    每父最多 3 个、最多 2 层；不使 G3/G4 失效，而是刷新摘要并记
-    `task.followUp`。
-15. 问题（`task ask`）：任务置 blocked 并记录原状态；只有 human 能
-    `task answer`；回答后恢复原状态；未答问题出现在 `next` 与 `report`。
+    每父最多 3 个、最多 2 层，记录 `task.followUp`，按第 5 节的规则更新 G4。
+15. `task ask` 登记 decision，任务保持原状态，只有 human 能回答。任务卡片和 `record list --related` 会关联有效 Source 中的 `RECORD#R-NNN`。未知记录产生 `TASK_RECORD_UNKNOWN` 警告。要求跟进的决定缺少关联任务时阻断 G6，只有已取消的关联任务时提示 `DECISION_FOLLOW_UP_CANCELED`。
 16. `scope suggest` 读取消息中出现该任务 id（完整 token，不是子串）的提交，
     在其当前写域内给出文件级建议；
     只有 `--apply --by <role>:<name>` 才会写回，且只允许收窄。
@@ -115,13 +116,12 @@ version、created），正文用二级标题组织。必需章节见英文版表
 状态转移：
 
 ```text
-todo → in_progress | blocked
-ready → in_progress | blocked
-in_progress → review | blocked | done
-review → done | blocked
-blocked → in_progress | review | done
-done → 终态
+todo → in_progress | ready
+ready → in_progress
+in_progress → done | todo
+done → in_progress | todo（重开时记录审计）
 canceled → 终态（由 task cancel 进入）
+```
 
 `task cancel <T-NNN> --by human|coordinator --reason ...` 关闭不再需要的任务：
 释放租约、记录 `task.canceled`，进入终态 `canceled`；它不满足依赖、不可再 claim，
@@ -131,7 +131,6 @@ G6 将其列为 warning 而不是要求证据。
 `task.taken_over`，不改状态；`task recover --by human|coordinator --reason ...`
 把它退回 `ready` 或 `todo`（记录 `task.recovered`）；`TRELLIS_NO_TAKEOVER=1`
 关闭接管。
-```
 
 ## 8. 证据
 
@@ -173,6 +172,187 @@ CLI 是参考集成面。JSON 信封：`{ok,command,data}` 或 `{ok:false,comman
 
 `next` 是循环契约：`kind=tasks` 且 `needsUser=false` 时可无人执行；
 gate/评审/失效批准/阻塞/检查失败时 `needsUser=true` 并给 `reason`。
+
+### 只读待办
+
+`context --inbox`（MCP `trellis_context` 传 `inbox: true`）返回 `project`、`stage`、`role` 和 `inbox`。
+待办模式与需求评估、审阅稿参数互斥。角色影响下一步选择和租约冲突，决议与 gap 覆盖整个项目。
+
+- 仅当 `next` 选中 Gate 时，`gate` 才有值，包含任务、状态、失效标记、审批角色和阻塞检查。
+  阻塞时 `command` 指向排查命令，预检通过时给出合适角色的审批模板。宿主执行前仍需独立裁决。
+- `decisions` 包含全局和任务级待裁决记录。`followUps` 包含要求跟进但缺少 Source 引用或关联任务全部取消的决议。
+  `gaps` 包含所有未关闭的 gap。各记录按 G6 规则标注 `blocksG6`，提供 `commands.show` 查看原文。
+  待裁决记录另有 `required` 和 `none` 两种人工裁决模板。
+  修订卡片展示需求摘要，`revision.bases`、`supersededBy` 和 `conflictsWith` 列出相关决议编号，
+  冲突时提供 `commands.reconcile`。跟进项优先展示 G6 阻塞项，同一优先级内先展示当前版本。
+  旧版尚未关联任务的跟进义务仍计入总数。
+- `checks` 列出其他失败或不可用的项目检查。`leaseConflicts` 列出因租约冲突暂时无法领取的任务。
+  每组列表含 `items`、`total`、`truncated`，包括 `gate.blockers`。`limit` 取非负整数，默认每组 5 条，
+  0 展开全部。执行候选仍取自 `next.tasks`。
+
+### 只读 Gate 审批请求
+
+`context --approval`（MCP `trellis_context` 传 `approval: true`）返回 `project`、`stage`、`role` 和 `approval`。
+与待办、需求评估和审阅稿参数互斥。沿用待办视图的角色和路由，当前步骤没有 Gate 时 `approval` 为 null。
+查看请求时，旧版租约和证据文件保留在原处。
+
+- 在待办 Gate 字段基础上，提供目标摘要 `summary`、指南命令 `guide`、摘要计算依赖 `artifacts`、
+  阅读路径 `read`、上次裁决 `previous` 和触发重审的材料 `changed`。G3、G4、G6、G7 包含任务统计，
+  G5 包含 `taskDetail`。
+- `checks` 汇总当前 Gate 的预检。每项阻塞都有排查命令。存在阻塞时 `actions` 为空，`command` 指向首项排查。
+  通过时 `actions` 按允许角色列出 CLI 模板，`command` 优先选用请求中符合条件的角色。
+- G5 统计目标任务的有效及过期证据，G6 汇总所有未取消任务。已撤回证据排除在外。
+  `evidence.total` 含其他提交上的 `stale` 条目。`passing`、`failing`、`inconclusive` 只计本次参与判定的证据，
+  当前失败项优先展示。G7 的 `integration` 展示 G6 当时的裁决和留存的统计。
+- `blockers`、`warnings`、`evidence` 沿用待办分页规则。预检和计数始终使用完整结果。
+  宿主应在审批前刷新，交由独立审批人核对范围并执行 CLI。角色为自报信息。MCP 只提供请求，正式审批时 CLI 重新检查。
+
+### 只读需求评估
+
+`trellis context --requirement <文本>` 或 MCP `trellis_context` 的 `requirement` 参数
+在结果中增加 `intake.assessment`。需求文本须非空，最多 2,000 字符。传入需求后可选填
+`scope`（逗号分隔的相对路径）、`milestone`（如 `M1`）、`limit`（非负整数）。CLI 参数加 `--` 前缀。
+
+`tasks`、`records`、`changes`、`milestones` 各自返回 `items`、`total`、`truncated`，
+默认每组 10 条，0 表示全部。每项的 `reasons` 标明文本、路径重叠、已有关系或指定里程碑等匹配依据。
+评估覆盖所有任务状态，展示有效来源、直接关系、里程碑验收项覆盖情况及指定范围的 `leaseConflicts`。
+`gates` 列出已失效的审批 `alreadyStale`，并分别预览修改 PROJECT、调整 ROADMAP 结构、
+追加变更任务对当前有效审批摘要的影响。
+
+评估只读，结果供 Agent 与开发者判断复用、里程碑归属和验收变更。执行候选仍取自 `next.tasks`，
+审批沿用现有角色与门禁规则。
+
+### 需求审阅稿
+
+传入需求后，`--proposal`（MCP `proposal: true`）增加 `intake.proposal`。CLI 默认输出其中的 `text`。
+JSON 保留评估结果，方案包含 `requirement`、`phase`、`reuse`、`record`、`milestone`、`tasks`、
+`questions`、`gates`、`leaseConflicts`、`diff` 和 `text`。复用候选从分页前的结果中选择，任务状态须为
+`todo`、`ready` 或 `in_progress`，且任务本身或有效 Source 引用的记录有文本命中。里程碑建议依次
+取显式指定的里程碑、候选任务的归属、ROADMAP 文本命中项。
+
+单任务可选填 `acceptance`、`verification` 和 `exit`。拆分时用 `--draft-tasks` 传入非空 JSON 数组
+（MCP 用数组 `draftTasks`）。每项必填 `title`，选填 `scope`（默认继承需求范围）、`dependsOn`
+及上述三个单任务字段。使用数组时这三个字段只在各项内填写。所有草稿共用一个里程碑。
+`exit` 要求显式指定开放的里程碑，并传入有效的正整数验收项序号。草稿返回对应的 `source` 和
+`exitText`。缺失信息列入待确认问题。依赖可以引用未取消的已有任务或排在前面的临时编号
+（`P1`、`P2` 等）。草稿不预留 ID。
+
+`diff` 按起草时的完整任务板计算，独立于 `--limit`。`scope` 取各草稿应用默认值后的路径并集，
+方案据此筛选租约。`outsideReuse` 列出复用候选范围外的路径。`dependencies` 列出直接依赖，
+标明前置任务状态或 `draft`。`overlaps` 统计本批新增的 `TASK_SCOPE_OVERLAP` 任务与路径组合，
+展示前 10 条，按直接或传递依赖排除已有先后顺序的写入。
+
+缺少开放的目标里程碑时，`coverage` 为 null。否则 `before`、`after` 表示 `total` 条验收项中
+登记前后有 Source 关联的项数，按验收项去重。`exits` 列出选中的来源、已有任务、草稿编号和勾选状态。
+只有未勾选项可增加覆盖，已勾选项须在登记前改选。审阅人判断验收条件是否满足、是否需调整 ROADMAP。
+导入时按保存的摘要核对原文，兼容历史上缺少 `diff` 的审阅稿。
+
+### 修订完整审阅稿
+
+`context --from-proposal <file|-> --edits <json>` 只读预览修订稿。MCP 的 `trellis_context`
+接受 `fromProposal` 和 `edits`。原稿按下节导入规则校验。用原编号指定局部字段，`null` 删除整项。
+依赖也用原编号。若仍有任务引用已删除项，需显式替换或清空依赖。至少保留一项，按原顺序连续重编号。
+默认沿用原里程碑，`--milestone` 可整批改选。系统重读当前验收项，正文变动后可用 `{}` 刷新。
+未知编号会被拒绝。普通修订要求任务或验收项发生变化。
+
+`proposal.revision.keys` 给出新旧编号映射，删除项映射为 null。`changes` 逐字段对比，依赖两侧都用原编号。
+`proposal.diff` 根据当前任务板重新计算修订方案的影响。`revision.bases` 从所选稿和它的历史版本开始列出原文的 SHA-256
+摘要。只有正文完全匹配的全局决议才会关联，命中多条时用 `--decision`（MCP `decision`）指定原决议。
+尚未提审的版本只保留摘要。修订稿保留首行 `Revision of `，其后以逗号和空格分隔
+`RECORD#R-NNN@sha256:<摘要>` 或 `draft@sha256:<摘要>`，下一行以 `Draft for review: ` 引出需求。
+
+修订稿需要新决议。预览或待审阶段仍可按原决议登记。human 将修订稿裁决为 `followUp: required` 后，
+批量登记其列明的旧版本会触发 `PROPOSAL_SUPERSEDED`。登记时逐一核对原决议摘要与 human 裁决，
+任务 Source 同时引用新决议和所有需要跟进的原决议，跳过裁决为 `none` 的版本。
+任一需引用决议已关联任务时拒绝重复登记。历史决议保留原文和裁决。
+
+若多个现行修订稿争用同一条尚未关联任务的 `required` 原决议，分别批量登记都会触发 `PROPOSAL_CONFLICT`。
+现行稿指 human 已裁决为 `required` 且尚未被后续确认稿替代的版本。系统按全局决议编号和正文摘要核对修订关系。
+待审稿、裁决为 `none` 的备选稿、仅共享 `none` 原决议的两个版本均不会触发该冲突。
+
+用 `context --from-proposal chosen.json --decision R-002 --reconcile --json`（MCP `reconcile: true`）选定冲突中的一稿。
+只读预览沿用所选稿的任务，允许省略 `--edits`。`revision.reconciles` 列出其他冲突决议，`revision.bases`
+追加这些决议和各自的历史版本，按决议编号和摘要组合去重。开发者需确认所列任务足以承接全部跟进义务，
+并对新稿重新裁决。登记时在项目锁内复查冲突，覆盖预览之后新确认的其他版本。
+
+### 批量登记审阅稿
+
+`record add --from-proposal <file|-> --by <actor>` 把审阅稿正文写入一条待裁决的全局 decision。
+同一条 `.trellis/records.jsonl` 的 `add` 事件用可选字段 `proposal` 保存方案快照，记录视图用
+`hasProposal: true` 标记。文件导入接受完整的 context JSON、`proposal show --json` 输出或
+proposal 对象，`-` 表示标准输入。每批新增和修改合计 1–200 项，新增项须补齐标题、范围、验收、验证方式及
+明确的里程碑验收项。按字段生成的正文须与保存的 `text` 一致，包括验收项全文。
+
+- `proposal show R-NNN` 恢复方案与裁决，按修订或增量稿首行和正文摘要列出相关决议 `history`。
+  读取时重新渲染快照，与正文不一致时返回 `PROPOSAL_STALE`。纯文本决议返回
+  `PROPOSAL_NOT_STORED`，可用原始 JSON 登记或另提新稿请开发者确认。
+- `proposal status <R-NNN|T-NNN|C-NNN|M0>` 和 MCP `trellis_status` 的 `proposal` 参数
+  返回 `target`、`proposals` 和项目级 G6/G7 状态 `projectGates`。按通过摘要校验的修订或增量稿首行
+  归并全局审阅稿。任务按有效 Source 中的 `RECORD#` 精确关联，Source 为空时沿 Parent 继承。
+  变更按这些任务的 `CHANGE#` 或变更 Spec 的完整 `RECORD#` 关联。里程碑匹配已保存版本或关联任务。
+  已知编号无匹配返回空列表，未知编号报错。历史纯文本审阅稿保留需求标题和任务关联。
+  已取消任务单列。`progress.done` 统计看板已完成任务，`verified` 统计证据验证通过的任务，
+  `covered` 和 `criteria` 分别统计有通过证据的编号验收项和全部编号验收项。撤回和提交版本
+  过滤沿用 `verify` 规则。`pendingReviews` 列出证据通过且待 G5 评审的可评审任务，
+  `issues` 收录关联的 G6 记录检查。`tasks_complete` 仅指关联任务完成。`next` 提供只读提示，
+  领取资格仍以 `trellis next` 为准。
+- `proposal impact <R-NNN|T-NNN|C-NNN|M0> --requirement "<变更>" [--scope <路径>]`
+  沿用上面的需求查询。MCP `trellis_status` 接受 `proposal`、变更描述 `impact` 和可选 `scope`。
+  每组从关联任务出发，指定范围时按路径重叠筛选起点。沿 Depends on 跨看板任务逐层查找下游，
+  再补充直接父子任务，全程排除已取消任务。`tasks[].reasons` 给出关联依据，`linked` 标明归属，
+  `otherTasks` 列出其余未取消的关联任务编号。`textMatch` 仅提示词面匹配。`exits` 限于有效
+  Source 明确指向的本里程碑退出项，含继承引用。`passesToReview` 按候选任务统计当前通过的
+  证据条数。`gateImpact` 及各任务的 `ifStructureChanges`、`ifTextChanges` 预测对当前有摘要的
+  有效批准的影响。`ifReopenedClearsG5` 列出重开时会清除已通过或有效豁免 G5 的已完成任务。
+  当候选中有已完成任务且启用了 G6 时，`gateImpact.ifTaskReopened` 说明集成检查或当前豁免
+  的影响。重开保留已有证据。单独变更状态时 G6 摘要保持有效性原状。
+  已完成任务的 `review.action` 优先建议复验阻塞的证据（`reverify`）。证据通过时，依次按
+  起点保留原验收（`keep`）、下游回归（`regression`）、仅父子关联核对范围（`check_context`）
+  给出建议。`review.uncovered` 列出缺证的编号验收项，`review.verifyCommand` 检查已登记证据，
+  实际复测方法见 `verification`。仅起点提供 `review.reopenPreview`，供确认原验收未达标后
+  预演重开。`reviewPlan` 按 `keep`、`reverify`、`regression`、`checkContext` 和
+  `reopenCandidates` 汇总任务编号，并重复增量起草命令和确认问题。新增范围单独提请
+  开发者确认。所有建议均为只读。
+- `proposal extend R-NNN --requirement "<变更>" [--edits <json>] [--draft-tasks <json>]`
+  只读起草增量。原决议须有方案快照、经 human 裁决为 `required` 且直接关联至少一项未取消任务。
+  MCP `trellis_context` 使用 `extend`、`requirement`、`edits` 和 `draftTasks`。新增任务默认沿用原稿里程碑。
+  `extension.keep` 列出其余直接关联且未取消的任务编号，`extension.updates` 列出待修改任务的原字段、
+  新值和关联退出项。首行 `Extension of RECORD#R-NNN@sha256:<digest>` 绑定原稿正文摘要。
+  新决议与原决议归入同一历史，原决议继续生效。增量稿有变动时从已登记的决议重新起草并提审。
+- 可编辑任务须在 Source 中直接关联原决议和变更，有同里程碑未关闭的退出项，状态为 `todo` 或
+  `ready` 且无租约。`edits` 用任务编号作键，可修改 `acceptance`、`verification` 或替换 `dependsOn`
+  列表，空数组清空依赖。依赖可引用未取消的任务和新增的 P 编号。纯修改省略新增任务字段，纯新增省略 `edits`。
+- `proposal diff R-001 R-002` 比较任务字段。直接增量稿对比现有任务修改前后的字段并列出新增草稿
+  （`comparedBy: extension`），直接修订稿按修订映射双向对齐
+  （`comparedBy: revision`），其他版本按各稿展示编号比较（`comparedBy: key`）。依赖使用各自版本的编号。
+- `proposal revise R-NNN` 沿用 `context --from-proposal` 的编辑或冲突处理选项，只读预览。
+  将 `--json` 输出通过管道交给 `record add --from-proposal -` 可发起新决议。
+- MCP 提审向 `trellis_record_add` 传 `proposal` 和 `by`。用 `trellis_record_show` 的
+  `proposal: true` 恢复，或用 `compareTo` 比较。修订向 `trellis_context` 传 `fromDecision`
+  及 `edits` 或 `reconcile: true`。
+
+`task add --from-decision R-NNN --change <new|C-NNN> --by <actor>` 在项目锁内恢复快照。
+文件方式将 `--from-decision R-NNN` 换成 `--from-proposal <file|-> --decision R-NNN`。两者均要求对应全局
+决策正文一致、由 human 裁决且 `followUp` 为 `required`。操作人须核对裁决是否接受原拆分。
+程序复核启用的 G0–G4 门禁、开放变更的路径覆盖、开放里程碑及未勾选且原文一致的验收项、
+依赖、积压上限和任务有效性。已有任务 Source 直接关联该决策时拒绝重复导入，含已取消任务。
+
+增量稿须经 human 对新决议确认 `required`。登记在锁内复核原稿摘要、关联编号、被修改任务的原字段、
+租约和退出项，再对合并后的看板校验依赖。被修改的任务保留原 Source，补上新决议和变更。新增任务引用
+新旧两条决议。`task show` 的 `changes` 列出所有直接关联的变更，`change` 保留 Source 中第一条变更。
+`updated` 返回使用实际编号的修改字段。`count`、`ids`、`tasks` 和积压上限仅计算新增任务。
+
+`--change C-NNN` 关联已有的开放变更。仅审阅稿模式支持 `--change new`，为整批任务新建一条变更。
+变更标题取需求原文，超过 200 字符、含换行或竖线时取首项任务标题。范围取任务路径并集。
+单项验收沿用原文，多项按草稿编号汇总。超过 2,000 字符时改为引用决策，各任务保留完整验收条件。
+变更的 `spec` 为 `RECORD#R-NNN`。
+
+登记在项目锁内先校验整批数据，将临时编号映射到实际 ID，一次替换 TASKS，再逐项记录审计事件。
+写入报错时在释放锁前尝试恢复任务表、变更和审计日志。进程突然终止可能中断这一过程。
+新增任务默认为 `todo`、`executor`、`medium`，Source 关联决策、验收项和变更。任务表需要 Source 列。
+返回 `ids`、`tasks`、`count`、`change`、`changeCreated` 和用于查询执行候选的 `nextCommand`。
+MCP 的 `trellis_task_add` 在该模式接收 `fromDecision`（或 `proposal` 与 `decision`）、
+`change`、`by` 和可选 `dir`。常规单任务、Parent 和 follow-up 沿用原有规则。
 
 ## 11. 检查与严重度
 
