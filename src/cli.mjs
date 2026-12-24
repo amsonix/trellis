@@ -2193,50 +2193,59 @@ export async function main(argv) {
     return usageError.exitCode;
   }
 
-  if (typeof args.options.session === 'string' && args.options.session.trim() !== '') {
-    process.env.TRELLIS_SESSION = args.options.session.trim();
-  }
-  if (args.options.by === undefined && process.env.TRELLIS_ACTOR && process.env.TRELLIS_ACTOR.trim() !== '') {
-    args.options.by = process.env.TRELLIS_ACTOR.trim();
-    defaultsUsed.actor = 'TRELLIS_ACTOR';
-  }
-
+  // --session applies to this call only. `main` is exported and a host may call
+  // it repeatedly in one process, so the previous value must be restored on
+  // every exit path (success, refusal, usage error and thrown error).
+  const previousSession = process.env.TRELLIS_SESSION;
   try {
-    const result = await dispatch(args);
-    if (Object.keys(defaultsUsed).length > 0) {
-      result.meta = { ...(result.meta ?? {}), defaults: { ...defaultsUsed } };
+    if (typeof args.options.session === 'string' && args.options.session.trim() !== '') {
+      process.env.TRELLIS_SESSION = args.options.session.trim();
     }
-    if (!args.options.json && result.meta?.expert) console.error(`note: ${result.meta.expert}`);
-    if (args.options.json) {
-      const envelope = { ok: result.exitCode === 0, command: args.command, data: result.data };
-      if (result.meta) envelope.meta = result.meta;
-      console.log(JSON.stringify(envelope, null, 2));
-    } else if (args.command && !args.options.help) {
-      result.print();
-    } else if (args.options.help || !args.command) {
-      result.print();
+    if (args.options.by === undefined && process.env.TRELLIS_ACTOR && process.env.TRELLIS_ACTOR.trim() !== '') {
+      args.options.by = process.env.TRELLIS_ACTOR.trim();
+      defaultsUsed.actor = 'TRELLIS_ACTOR';
     }
-    return result.exitCode;
-  } catch (error) {
-    const protocolError = error instanceof ProtocolError
-      ? error
-      : new ProtocolError('INTERNAL', error.message, {}, 1);
-    if (args.options.json) {
-      console.log(JSON.stringify({
-        ok: false,
-        command: args.command,
-        error: {
-          code: protocolError.code,
-          message: protocolError.message,
-          details: protocolError.details ?? null
-        }
-      }, null, 2));
-    } else {
-      console.error(`error ${protocolError.code}: ${protocolError.message}`);
-      if (protocolError.details?.checks) {
-        printChecks({ checks: protocolError.details.checks, summary: summarize(protocolError.details.checks) });
+
+    try {
+      const result = await dispatch(args);
+      if (Object.keys(defaultsUsed).length > 0) {
+        result.meta = { ...(result.meta ?? {}), defaults: { ...defaultsUsed } };
       }
+      if (!args.options.json && result.meta?.expert) console.error(`note: ${result.meta.expert}`);
+      if (args.options.json) {
+        const envelope = { ok: result.exitCode === 0, command: args.command, data: result.data };
+        if (result.meta) envelope.meta = result.meta;
+        console.log(JSON.stringify(envelope, null, 2));
+      } else if (args.command && !args.options.help) {
+        result.print();
+      } else if (args.options.help || !args.command) {
+        result.print();
+      }
+      return result.exitCode;
+    } catch (error) {
+      const protocolError = error instanceof ProtocolError
+        ? error
+        : new ProtocolError('INTERNAL', error.message, {}, 1);
+      if (args.options.json) {
+        console.log(JSON.stringify({
+          ok: false,
+          command: args.command,
+          error: {
+            code: protocolError.code,
+            message: protocolError.message,
+            details: protocolError.details ?? null
+          }
+        }, null, 2));
+      } else {
+        console.error(`error ${protocolError.code}: ${protocolError.message}`);
+        if (protocolError.details?.checks) {
+          printChecks({ checks: protocolError.details.checks, summary: summarize(protocolError.details.checks) });
+        }
+      }
+      return protocolError.exitCode;
     }
-    return protocolError.exitCode;
+  } finally {
+    if (previousSession === undefined) delete process.env.TRELLIS_SESSION;
+    else process.env.TRELLIS_SESSION = previousSession;
   }
 }

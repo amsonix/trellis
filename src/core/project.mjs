@@ -1701,7 +1701,7 @@ export async function claimTask(root, taskId, { by, paths, dryRun = false } = {}
     scope: task.scope,
     records: await recordRefsForTask(root, taskId),
     reports: await taskReportSummary(root, taskId),
-    finish: `trellis task finish ${taskId} --run "<verification>" --disposition clear --report "<what you did>" --by ${actor.raw}`
+    finish: `trellis task finish ${taskId} --run "<verification>" --clear --report "<what you did>" --by ${actor.raw}`
   };
   return { task: { ...task, status: 'in_progress' }, lease, takenOver, work };
 }

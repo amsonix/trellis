@@ -38,7 +38,7 @@ export const HINTS = {
   TASK_LEASE_HELD: 'release it with `trellis lease release <T-NNN> --by <actor>`',
   TASK_FINISH_STATE: 'claim the task first: `trellis task claim <T-NNN> --by <actor>`',
   TASK_FINISH_FAILED: 'retract the failed evidence first: `trellis evidence list --task <T-NNN>`, `trellis evidence retract <EV-id> --by reviewer:<name> --reason <text>`, then `trellis task finish <T-NNN> --run <cmd> --disposition clear --by <role>:<name>`',
-  TASK_DISPOSITION_REQUIRED: 'finish with a disposition: `trellis task finish <T-NNN> --run <cmd> --disposition clear --by <role>:<name>`',
+  TASK_DISPOSITION_REQUIRED: 'finish with a disposition: `trellis task finish <T-NNN> --run <cmd> --clear --by <role>:<name>` (or `--gap` / `--decision`)',
   TASK_OPEN_CHILDREN: 'finish or cancel the children first: `trellis task list --children-of <T-NNN>`',
   TASK_BLOCKED_BY_DEPENDENCY: 'finish the task it depends on, or clear the link: `trellis task edit <T-NNN> --depends-on - --by <role>:<name>`',
   TASK_PARENT_UNKNOWN: 'run `trellis task list` to pick an existing parent',
@@ -70,7 +70,16 @@ export const HINTS = {
   GATE_STALE: 're-approve the gate: `trellis gate <Gx> --approve --by <role>:<name>`',
   GATE_OUT_OF_ORDER: 'approve the earlier gate first; `trellis next` names it',
   GATE_APPROVER: 'approve with a role that did not produce the work; `trellis brief` lists the approver',
-  GATE_BLOCKED: 'run `trellis check` to see the failing checks, then fix them',
+  GATE_BLOCKED: (details) => {
+    const codes = new Set((details?.checks ?? []).map((check) => check.code));
+    if (codes.has('RESEARCH_REQUIRED_OR_WAIVE')) {
+      return 'scaffold the missing research: `trellis doc scaffold RESEARCH --by <role>:<name>`, or waive it: `trellis gate G1 --waive --by human:<name> --reason <why>`';
+    }
+    if (Array.isArray(details?.checks)) {
+      return 'fix the failing checks above, then approve again: `trellis gate <Gx> --approve --by <role>:<name>`';
+    }
+    return 'run `trellis check` to see the failing checks, then fix them';
+  },
   GATE_NOT_IN_PROFILE: 'that gate is skipped by this profile; inspect `trellis profile list` for its active gates',
 
   // Board and artifacts

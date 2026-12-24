@@ -318,7 +318,7 @@ export async function gateChecks(root, gateId, { profile, state, tasks, taskId =
         makeCheck(
           'RESEARCH_REQUIRED_OR_WAIVE',
           'fail',
-          'RESEARCH.md is missing; write it or waive G1 with --reason "why no research is needed"',
+          'RESEARCH.md is missing; write it with `trellis doc scaffold RESEARCH --by <role>:<name>` or waive G1 with `trellis gate G1 --waive --by human:<name> --reason <why>`',
           { gate: 'G1', artifact: 'RESEARCH' }
         )
       );
