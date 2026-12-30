@@ -4,6 +4,26 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.35.0] - 2026-12-29
+
+### Added
+
+- Read-only Trellis Console on IPv4 loopback with live project snapshots,
+  task filters, Inbox links, evidence details and expiring process observations.
+- Preview-first local task dispatch with explicit confirmation, bounded attempts,
+  Codex app-server and DSH headless adapters. Offline fixtures cover handoff and
+  failure cases. Actual two-model execution still requires independent receipts.
+
+### Changed
+
+- New approvals and waivers no longer collect OS usernames. Initialization
+  audits use project-relative directories without changing the CLI result.
+  Git evidence stores the relative path to the checkout root. The library's
+  `compact` can explicitly clear selected unsigned absolute worktree paths;
+  historical signatures are verified unchanged.
+
 ## [0.34.0] - 2026-12-24
 
 ### Added

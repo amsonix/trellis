@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Trellis Console</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><div class="bar">
+  <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 3h18M3 10h18M6 3l6 18 6-18M12 3v18"/></svg>
+  <strong>Trellis Console</strong><small>Read only</small>
+  <span id="connection" class="status">Connecting…</span>
+</div></header>
+<main>
+  <section class="overview">
+    <div><h1 id="project">Loading project…</h1><p id="stage"></p></div>
+    <div class="progress"><b id="tasks"></b><progress id="progress" aria-label="Tasks completed"></progress></div>
+  </section>
+  <div id="gates"></div>
+  <section class="inbox panel"><h2>Inbox</h2><div id="inbox">Loading…</div></section>
+  <div class="workspace">
+    <section class="panel board">
+      <div class="tools">
+        <h2>Tasks <small id="count"></small></h2>
+        <input type="search" id="search" autocomplete="off" placeholder="Search tasks…" aria-label="Search tasks">
+        <select id="filter" aria-label="Filter status">
+          <option value="">All statuses</option><option value="todo">Todo</option><option value="ready">Ready</option>
+          <option value="in_progress">In progress</option><option value="done">Done</option><option value="canceled">Canceled</option>
+        </select>
+      </div>
+      <div id="list"></div>
+    </section>
+    <aside class="panel" id="detail" aria-label="Task detail" tabindex="-1"></aside>
+  </div>
+</main>
+<script type="module" src="/app.js"></script>
+</body></html>

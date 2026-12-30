@@ -314,8 +314,8 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
   state.taskIdMode = taskIdMode;
   if (emptyTasks) state.taskBoard = 'gated';
   appendAudit(state, 'project.init', null, {
-    dir: root,
-    managementDir: meta,
+    dir: '.',
+    managementDir: META_DIR,
     profile: profile.id,
     taskBoard: emptyTasks ? 'gated' : 'open'
   });
@@ -396,14 +396,14 @@ export async function initProject({ dir, name = null, profile: profileId = 'gene
   };
 }
 
-export async function runChecks(root, stage = null, { changes = null, preview = null } = {}) {
-  const state = await loadState(root);
+export async function runChecks(root, stage = null, { changes = null, preview = null, sample = null } = {}) {
+  const state = sample?.state ?? await loadState(root);
   const profile = getProfile(state.project.profile);
   const checks = [];
 
   checks.push(...(await checkAllArtifacts(root, profile)));
 
-  const parsed = await parseTasks(root);
+  const parsed = sample?.parsed ?? await parseTasks(root);
   if (parsed.error) {
     checks.push(
       makeCheck('TASKS_PARSE', 'unavailable', parsed.error.message, {
@@ -923,6 +923,45 @@ export async function proposalImpact(root, target, { requirement, scope } = {}) 
   return readProposalStatus(root, await loadState(root), target, request);
 }
 
+function statusGates(state, tasks, stale) {
+  const gates = gateSummary(state);
+  for (const item of stale) {
+    if (gates[item.gate]) gates[item.gate].stale = true;
+  }
+  if (tasks.length > 0 && gateActive(state, 'G5')) {
+    const reviewable = tasks.filter((task) => task.status !== 'canceled');
+    const expired = reviewable.some((task) => gateStatus(state.taskGates?.[task.id]) === 'expired');
+    const passed = reviewable.every((task) => taskGateSatisfied(state, task.id));
+    gates.G5 = {
+      ...gates.G5,
+      status: expired ? 'expired' : passed ? 'passed' : 'pending',
+      approvedBy: passed ? reviewable.map((task) => state.taskGates?.[task.id]?.approvedBy).filter(Boolean).join(', ') || null : null
+    };
+  }
+  return gates;
+}
+
+// Internal input for the Console. Never serialize these protocol objects directly.
+export async function consoleInputs(root, head) {
+  const state = await loadState(root);
+  const parsed = await parseTasks(root);
+  if (parsed.error) throw new UnavailableError(parsed.error.message);
+  const { tasks } = parsed;
+  const records = await listRecords(root);
+  const leases = await leaseStatus(root, { migrate: false });
+  const preview = evidencePreview(root);
+  preview.head = head;
+  const { next, checksResult, changes } = await readNext(root, state, tasks, null, {
+    preview, parsed, leases, records, preflightStale: true
+  });
+  const brief = await briefFrom(root, state, tasks, checksResult, { role: null, next, sources: sourceMap(tasks) });
+  const { excluded } = await leaseBlockedReady(root, tasks, null, leases);
+  const inbox = buildInbox({ next, brief, checks: checksResult.checks, tasks, records, excluded, limit: 0 });
+  const reviews = tasks.filter(t => t.status === 'done' && !taskGateSatisfied(state, t.id)).map(t => t.id);
+  return { brief, next, inbox, reviews, tasks, leases, counts: taskCounts(tasks),
+    gates: statusGates(state, tasks, changes.stale), evidence: await preview.list() };
+}
+
 export async function projectStatus(root) {
   const state = await loadState(root);
   const parsed = await parseTasks(root);
@@ -956,22 +995,8 @@ export async function projectStatus(root) {
   };
   const leases = await leaseStatus(root);
   const changeList = await listChanges(root);
-  const gates = gateSummary(state);
-  const stale = changes.stale;
-  const drift = changes.drift;
-  for (const item of stale) {
-    if (gates[item.gate]) gates[item.gate].stale = true;
-  }
-  if (tasks.length > 0 && gateActive(state, 'G5')) {
-    const reviewable = tasks.filter((task) => task.status !== 'canceled');
-    const expired = reviewable.some((task) => gateStatus(state.taskGates?.[task.id]) === 'expired');
-    const passed = reviewable.every((task) => taskGateSatisfied(state, task.id));
-    gates.G5 = {
-      ...gates.G5,
-      status: expired ? 'expired' : passed ? 'passed' : 'pending',
-      approvedBy: passed ? reviewable.map((task) => state.taskGates?.[task.id]?.approvedBy).filter(Boolean).join(', ') || null : null
-    };
-  }
+  const { stale, drift } = changes;
+  const gates = statusGates(state, tasks, stale);
   const health = await projectHealth(root, parsed.board);
   if (attention && health.board.warnings.length > 0) {
     for (const warning of health.board.warnings) {
@@ -1011,7 +1036,7 @@ export async function projectStatus(root) {
 // alone needs the gate but can skip materializing candidate cards (limit: 0).
 async function readNext(root, state, tasks, role, options = {}) {
   const changes = await gateChanges(root, state);
-  const checksResult = await runChecks(root, null, { changes, preview: options.preview });
+  const checksResult = await runChecks(root, null, { changes, preview: options.preview, sample: options.parsed && { state, parsed: options.parsed } });
   const next = await nextFrom(root, state, tasks, checksResult.checks, role, { ...options, changes });
   if (next.gate?.blocked) {
     const failures = next.checks.filter((item) => hasBlocking([item]));

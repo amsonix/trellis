@@ -37,16 +37,11 @@ export function currentSession() {
 }
 
 /** What the ledger can say about an actor today: the name is self-declared. */
-function currentOsUser() {
-  const value = process.env.USER ?? process.env.USERNAME ?? null;
-  return value ? String(value).slice(0, 120) : null;
-}
-
 export function identityMetadata(actor) {
   return {
     mode: 'asserted',
     principal: actor.raw,
-    osUser: currentOsUser(),
+    osUser: null, // Keep the record shape without collecting the local account.
     agent: currentAgent(),
     session: currentSession()
   };

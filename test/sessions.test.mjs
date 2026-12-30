@@ -54,6 +54,40 @@ test('liveSession rejects expired, other-root and missing entries', async () => 
   }
 });
 
+test('reading legacy root pointers preserves the original file and root binding', async t => {
+  const dir = await blank();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, '.trellis/sessions.json');
+  const pointer = { taskId: 'T-001', actor: 'executor:a', root: dir, updatedAt: new Date().toISOString() };
+  const raw = JSON.stringify({ schemaVersion: 1, sessions: { legacy: pointer } });
+  await writeFile(file, raw);
+  const ledger = await readSessions(dir);
+  assert.deepEqual(liveSession(ledger, { session: 'legacy', root: dir }), pointer);
+  assert.equal(liveSession(ledger, { session: 'legacy', root: path.join(dir, 'other') }), null);
+  assert.equal(await readFile(file, 'utf8'), raw);
+});
+
+test('new pointers reject a different root and expiry without storing the root path', async t => {
+  const dir = await blank();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const session = 's1';
+  const entry = await setActiveTask(dir, { session, taskId: 'T-001', actor: 'executor:a' });
+  const ledger = await readSessions(dir);
+  assert.deepEqual(liveSession(ledger, { session, root: dir }), entry);
+  assert.match(entry.root, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(liveSession(ledger, { session, root: path.join(dir, 'other') }), null);
+  assert.equal(liveSession(ledger, { session, root: dir, now: Date.parse(entry.updatedAt) + 120000, ttlMinutes: 1 }), null);
+  assert.equal(JSON.stringify(ledger).includes(path.basename(dir)), false, 'session pointer exposes the workspace root');
+});
+
+test('a missing or invalid root binding disables the shortcut', () => {
+  const pointer = { taskId: 'T-001', updatedAt: new Date().toISOString() };
+  for (const root of [undefined, 42, '.', 'sha256:invalid']) {
+    const ledger = { sessions: { s: { ...pointer, root } } };
+    assert.equal(liveSession(ledger, { session: 's', root: '.' }), null);
+  }
+});
+
 test('setActiveTask writes a pointer, prunes expired entries, and clear removes it', async () => {
   const dir = await blank();
   try {

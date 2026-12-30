@@ -16,7 +16,8 @@ test('approvals record an asserted identity and independent flag', async () => {
     const identity = state.gates.G0.identity;
     assert.equal(identity.mode, 'asserted');
     assert.equal(identity.principal, 'human:alice');
-    assert.ok('osUser' in identity && 'agent' in identity && 'session' in identity);
+    assert.equal(identity.osUser, null);
+    assert.ok('agent' in identity && 'session' in identity);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -43,6 +44,8 @@ test('a waiver is an object with a digest, check and expiry', async () => {
     assert.equal(waiver.grantedBy, 'human:alice');
     assert.match(waiver.digest.hash, /^[0-9a-f]{64}$/);
     assert.equal(waiver.identity.mode, 'asserted');
+    assert.equal(waiver.identity.principal, 'human:alice');
+    assert.equal(waiver.identity.osUser, null);
     assert.equal(gateSatisfied(state, 'G1'), true);
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -184,34 +184,22 @@ or verifier retract with a reason, then add passing evidence. Retractions stay l
 
 ## Running a batch
 
-Call `trellis next --batch <n> --role <your-role> --context --json`; the
-`read` array names the files to inspect before working. The returned
-`tasks` array is the **only** candidate set: priority/age ordered,
-scope-disjoint, each with a `why`.
+Run `trellis next --batch <n> --role <your-role> --context --json`.
+Only `next.tasks` are candidates, ordered by priority/age with disjoint scopes
+and a `why`. Batches reserve nothing. Never select from `task list`, even on
+`batchShortfall` or claim failure.
 
-The selection contract:
-
-1. Claim only tasks from `next.tasks`; default to the first claimable one.
-2. One claim at a time unless you are running parallel lanes; `--batch` is a
-   candidate set, not a reservation.
-3. If a claim fails, do **not** open the board and pick another task:
-   - `LEASE_CONFLICT` / `TASK_LEASE_HELD_BY_OTHER` → try the next candidate in
-     the same batch; if all fail, stop and report.
-   - `TASK_BLOCKED_BY_DEPENDENCY` / `TASK_ROLE` / `LEASE_LIMIT` → re-run `next`
-     with the right role or after releasing; do not guess.
-   - `TASK_STATUS_INVALID` / `TASK_PRIORITY_INVALID` → stop; the board is broken.
-4. Before writing, read the task's `read` set (`task show <ID> --context` when
-   you need the full task, parent/children, evidence and leases). The task row
-   is a pointer, not the whole specification.
-5. After each `task finish`, call `next` again. Never
-   reuse an old candidate list.
-6. `kind: "gate"` or `kind: "waiting"` → stop and surface `reason`; do not
-   bypass with `task list`. `candidate` is a preview, not permission.
-7. `task list` is for diagnosis and backlog review only. It is never a
-   selection input.
-
-If `batchShortfall > 0`, work with what is available; do not fill the gap from
-the board.
+1. Claim the first available task, one per lane.
+   - `LEASE_CONFLICT` / `TASK_LEASE_HELD_BY_OTHER` → try the next in this batch.
+     If exhausted, stop and report.
+   - `TASK_BLOCKED_BY_DEPENDENCY` / `TASK_ROLE` / `LEASE_LIMIT` → refresh `next`
+     with the right role or after releasing.
+   - `TASK_STATUS_INVALID` / `TASK_PRIORITY_INVALID` → stop. The board is broken.
+2. Inspect each task's `read` files before writing. Use `task show <ID> --context`
+   for details, family, evidence and leases.
+3. Refresh `next` after each `task finish`. Discard old candidates.
+4. For `kind: "gate"` or `kind: "waiting"` stop and report `reason`.
+   Any `candidate` there is preview only.
 
 ### Delegating a batch
 
@@ -219,7 +207,13 @@ When `next --batch` returns more than one task and the host supports subagents,
 delegate one task per child (unique `--by executor:lane-<id>`, same project
 dir, its `read` list); the parent does not claim. Never report a child's task
 done or edit the board to retry; on failure leave state as-is and re-run `next`.
-The full template is in `examples/host-orchestrator.md`.
+See the packaged `examples/host-orchestrator.md` for the prompt and DSH mapping.
+
+`trellis run` defaults to preview even with `--assign`. Launch Codex or DSH only
+with explicit operator approval of tasks, hosts, models, data access, costs and
+limits. Repeat with the preview's `--authorize <confirmation>`. Changes require
+fresh preview and approval. Never auto-retry paid work. Check board reports and
+evidence. Runtime observations alone cannot prove model identity or completion.
 
 Run worktree commands with `--dir <main>` (or link `.trellis` to the main
 board): a worktree with its own copied `.trellis` is refused
@@ -232,9 +226,6 @@ git worktree prune
 
 Never remove a tree with uncommitted work, and delete the branch only after it
 is merged. `task finish` warns `WORKTREE_REMAINS` for the conventional path.
-
-See `examples/host-orchestrator.md` for the full prompt template and DSH
-mapping. Trellis itself has no execution engine and never spawns an agent.
 
 While doing a task you may discover work that is *part of* it: add it with
 `--parent <T-NNN>`. Containment means the parent cannot be marked done until

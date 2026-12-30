@@ -12,6 +12,7 @@ import {
   EVIDENCE_DIR,
   evidenceArchivePath,
   evidenceDirPath,
+  evidencePreview,
   foldEvidence,
   migrateLegacyEvidence,
   readEvidenceEvents
@@ -47,7 +48,9 @@ async function writeShardFile(file, records) {
   await renameWithRetry(tmp, file);
 }
 
-async function compactEvidence(root, { dryRun = false, archiveRetractedDays = 0 } = {}) {
+async function compactEvidence(root, { dryRun = false, archiveRetractedDays = 0, redactWorktrees } = {}) {
+  const selected = Array.isArray(redactWorktrees) ? new Set(redactWorktrees) : null;
+  const redactedWorktrees = [];
   if (!dryRun) await migrateLegacyEvidence(root);
 
   const files = await shardFiles(root);
@@ -58,14 +61,33 @@ async function compactEvidence(root, { dryRun = false, archiveRetractedDays = 0 
     const text = await readText(file);
     beforeLines += text.split('\n').filter(Boolean).length;
     beforeBytes += Buffer.byteLength(text);
-    const taskId = path.basename(file, '.jsonl');
-    groups.set(taskId, foldEvidence(await readEvidenceEvents(root, { taskId })));
+    if (!dryRun) {
+      const taskId = path.basename(file, '.jsonl');
+      groups.set(taskId, foldEvidence(await readEvidenceEvents(root, { taskId })));
+    }
+  }
+  // Preview must not migrate legacy logs as a side effect of reading a shard.
+  if (dryRun) {
+    for (const record of await evidencePreview(root).list()) {
+      if (!groups.has(record.taskId)) groups.set(record.taskId, []);
+      groups.get(record.taskId).push(record);
+    }
   }
 
   const cutoff = archiveRetractedDays > 0 ? Date.now() - archiveRetractedDays * 86_400_000 : null;
   const archived = [];
   const kept = [];
   for (const [taskId, records] of groups) {
+    // Only explicitly selected, unsigned entries. Never infer the old checkout
+    // from today's directory, which may be a different clone or worktree.
+    if (selected) {
+      for (const record of records) {
+        if (!selected.has(record.id) || record.proof || typeof record.worktree !== 'string') continue;
+        if (!path.win32.isAbsolute(record.worktree) && !path.posix.isAbsolute(record.worktree)) continue;
+        record.worktree = null;
+        redactedWorktrees.push(record.id);
+      }
+    }
     const old = cutoff ? records.filter((record) => record.retracted && Date.parse(record.producedAt) < cutoff) : [];
     const active = cutoff ? records.filter((record) => !old.includes(record)) : records;
     archived.push(...old.map((record) => ({ taskId, record })));
@@ -92,6 +114,7 @@ async function compactEvidence(root, { dryRun = false, archiveRetractedDays = 0 
     after,
     archived: archived.length,
     archive: archived.length > 0 ? EVIDENCE_ARCHIVE_DIR : null,
+    ...(selected ? { redactedWorktrees } : {}),
     dryRun
   };
 }

@@ -1,14 +1,14 @@
 /**
  * Session pointers: a projection that lets one session omit a repeated task id.
  *
- * This is deliberately not a second task ledger. A pointer stores only the task
- * id, the actor that started it and when it was last written; every read
- * re-validates it against the task board and the lease, and an entry that no
- * longer matches is ignored. A corrupt file costs the shortcut, never a command.
+ * A pointer stores the task id, actor, root digest and last update time.
+ * Every read re-validates it against the task board and the lease, and an
+ * entry that no longer matches is ignored. A corrupt file costs the shortcut,
+ * never a command.
  */
 import path from 'node:path';
 import { META_DIR } from './constants.mjs';
-import { exists, nowIso, readText, writeText } from './util.mjs';
+import { exists, nowIso, readText, sha256, writeText } from './util.mjs';
 
 const SESSIONS_FILE = `${META_DIR}/sessions.json`;
 const SCHEMA_VERSION = 1;
@@ -16,6 +16,10 @@ const DEFAULT_SESSION_TTL_MINUTES = 720;
 
 function sessionsPath(root) {
   return path.join(root, SESSIONS_FILE);
+}
+
+function rootDigest(root) {
+  return `sha256:${sha256(path.resolve(root))}`;
 }
 
 function emptyLedger() {
@@ -48,7 +52,10 @@ export function liveSession(ledger, { session, root, now = Date.now(), ttlMinute
   if (!entry || !entry.taskId) return null;
   const at = Date.parse(entry.updatedAt ?? '');
   if (!Number.isFinite(at) || now - at > ttlMinutes * 60 * 1000) return null;
-  if (entry.root && path.resolve(entry.root) !== path.resolve(root)) return null;
+  // Older pointers stored an absolute path. Compare it in memory only.
+  if (typeof entry.root !== 'string') return null;
+  const binding = path.isAbsolute(entry.root) ? rootDigest(entry.root) : entry.root;
+  if (binding !== rootDigest(root)) return null;
   return entry;
 }
 
@@ -60,7 +67,7 @@ export async function setActiveTask(root, { session, taskId, actor = null }) {
     const at = Date.parse(entry?.updatedAt ?? '');
     if (!Number.isFinite(at) || at < cutoff) delete ledger.sessions[key];
   }
-  const entry = { taskId, actor: actor ?? null, root: path.resolve(root), updatedAt: nowIso() };
+  const entry = { taskId, actor: actor ?? null, root: rootDigest(root), updatedAt: nowIso() };
   ledger.sessions[session] = entry;
   ledger.schemaVersion = SCHEMA_VERSION;
   await writeText(sessionsPath(root), `${JSON.stringify(ledger, null, 2)}\n`);

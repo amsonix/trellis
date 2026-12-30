@@ -20,12 +20,13 @@ export async function headCommit(root) {
 
 export async function gitInfo(root) {
   try {
-    const [commit, status, top] = await Promise.all([
+    const [commit, status, up] = await Promise.all([
       git(root, ['rev-parse', 'HEAD']),
       git(root, ['status', '--porcelain']),
-      git(root, ['rev-parse', '--show-toplevel'])
+      git(root, ['rev-parse', '--show-cdup'])
     ]);
-    return { commit, dirty: status.length > 0, worktree: top };
+    // Only store the ascent to the checkout root, never its machine-local name.
+    return { commit, dirty: status.length > 0, worktree: up.replace(/\/$/, '') || '.' };
   } catch {
     return { commit: null, dirty: null, worktree: null };
   }

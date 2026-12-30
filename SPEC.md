@@ -38,6 +38,33 @@ It answers five questions at every moment:
 - Being a security boundary. A local file can be edited by hand; the guards make
   the default path safe, not impossible to bypass.
 
+### Local clients
+
+- `trellis ui [dir] [--port <n>]` serves one initialized project on `127.0.0.1`.
+  Port zero requests an available port. Only GET and HEAD on fixed resources
+  are supported. `/api/v1/snapshot` requires `X-Trellis-Console: 1` and the
+  matching Host. Any Origin must match the service. Cross-site requests fail.
+  The server must leave evidence, leases, audit and locks untouched. It compares
+  input manifests around the read and retries once within a two-second budget.
+  A detected unstable read returns 503. This check cannot guarantee isolation
+  from edits that are reversed between reads.
+- The foreground page polls every two seconds without overlapping requests.
+  A failed request signals loss of freshness. A sample expires after eight
+  seconds. Retained rows remain historical until a newer sample arrives.
+- `trellis run` previews local executor work. With explicit `--authorize` for a
+  previewed assignment, the foreground coordinator must recheck `next` in
+  batches of two. Only fresh ready candidates may launch. Each child must claim
+  its task and produce its own evidence and report. The coordinator checks those
+  records before handing off dependency references. A human decision stops new
+  dispatch. An interrupted attempt must never release a lease or retry on its own.
+- Protocol status, process observations and model identity are independent.
+  Version 1 observations under `.trellis/tmp/runtime/` expire after eight seconds.
+  Missing or expired observations mean unknown. A `requested` route may become
+  `resolved` when the host selects it. Only a verifiable execution receipt can
+  establish `verified`. DSH accepts `configured` only. Current adapters cannot
+  certify two distinct actual models. Neither process success nor a model's
+  own report may substitute for protocol evidence or approval.
+
 ## 3. Source of truth
 
 1. **The fixed management directory `<project>/.trellis/` holds the
@@ -452,7 +479,9 @@ Rules:
   `proves` field names the acceptance clause the evidence is meant to prove.
   A `uri` that names a local file must stay inside the project; use a URL or a
   commit for external evidence. An evidence record also carries `commit`,
-  `dirty` and `worktree` when the project is a git repository. Evidence whose
+  `dirty` and `worktree` when the project is a git repository. New `worktree`
+  values describe the ascent from the project to the checkout root (`.` at
+  the root, `..` one level below it), not an absolute path. Evidence whose
   recorded commit is not HEAD describes another tree: it is kept and reported
   (`EVIDENCE_STALE_TREE`) but neither proves nor blocks the current tree;
   `EVIDENCE_STALE` is raised when no current evidence remains. `verify` warns
@@ -497,6 +526,25 @@ The reference implementation enforces:
 It does **not** yet enforce file-level writes on disk. The guard is a
 commit-time check; a writer can still edit a file by hand. That is a known
 boundary, not a claim of sandboxing.
+
+### Identity and audit defaults
+
+New approvals and waivers (including G5 and nested waiver identities) record
+the declared `identity.principal` and set `identity.osUser` to `null` before
+signing. Explicit agent and session labels are retained. Verification uses the
+original signed fields, including any legacy OS username; changing it invalidates
+the proof. These defaults do not rewrite historical records.
+
+The `project.init` event stores `detail.dir` as `.` and `detail.managementDir`
+as `.trellis` in both `state.json` and `audit.jsonl`. The `init` result still
+returns absolute `dir` and `managementDir` paths to the caller.
+
+The library's `compact(root, { redactWorktrees: [evidenceId], dryRun: true })`
+previews selected unsigned absolute worktree paths as `evidence.redactedWorktrees`
+(IDs only). Omitting `dryRun` sets those fields to `null` during compaction.
+Signed records, unselected IDs, relative paths and existing archives are not
+redacted. Ordinary compaction does not opt in. This is not a general scrub of
+free text, migrated backups or version history.
 
 ### Signed approvals, waivers and evidence
 

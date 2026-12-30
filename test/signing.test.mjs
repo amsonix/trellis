@@ -44,6 +44,7 @@ test('a signed approval verifies after a human trusts the key and fails after ta
 
     let state = await loadState(dir);
     assert.equal(state.gates.G0.identity.mode, 'signed');
+    assert.equal(state.gates.G0.identity.osUser, null);
     assert.equal(state.gates.G0.proof.alg, 'ed25519');
     assert.match(state.gates.G0.proof.keyId, /^[0-9a-f]{16}$/);
 
@@ -78,6 +79,32 @@ test('a signed approval verifies after a human trusts the key and fails after ta
   }
 });
 
+test('legacy signed identities verify unchanged, but clearing their OS user invalidates the proof', async (t) => {
+  const dir = await makeProject('generic');
+  t.after(() => cleanup(dir));
+  const { privatePath, publicPath } = await keys(dir);
+  const { keyId } = await addTrustedKey(dir, { role: 'human', keyPath: publicPath, by: 'human:alice' });
+  // Historical payload, keys in canonical order. Do not use the current identity builder or signer.
+  const legacy = {
+    approvedBy: 'human:alice', at: '2025-01-01T00:00:00.000Z', id: 'G0',
+    identity: { agent: null, mode: 'signed', osUser: 'legacy-user-sentinel', principal: 'human:alice', session: null },
+    note: null, reason: null, status: 'passed'
+  };
+  const value = crypto.sign(null, Buffer.from(JSON.stringify(legacy)), await readFile(privatePath)).toString('base64');
+  const state = await loadState(dir);
+  state.gates.G0 = { ...legacy, proof: { alg: 'ed25519', keyId, value } };
+  await saveState(dir, state);
+  const checks = await runChecks(dir);
+  assert.ok(checks.checks.some(check => check.code === 'SIGNATURE_OK' && check.severity === 'pass'));
+  const loaded = await loadState(dir);
+  assert.deepEqual(loaded.gates.G0, state.gates.G0);
+  loaded.gates.G0.identity.osUser = null;
+  await saveState(dir, loaded);
+  const tampered = await runChecks(dir);
+  assert.equal(tampered.exitCode, 3);
+  assert.ok(tampered.checks.some(check => check.code === 'SIGNATURE_INVALID' && check.severity === 'fail'));
+});
+
 test('adding to a signed ready graph preserves the proof and requires G4 reapproval', async (t) => {
   const dir = await makeProject('generic');
   t.after(() => cleanup(dir));
@@ -109,6 +136,8 @@ test('a signed waiver carries the proof too', async () => {
     }));
     const state = await loadState(dir);
     assert.equal(state.gates.G1.identity.mode, 'signed');
+    assert.equal(state.gates.G1.identity.osUser, null);
+    assert.equal(state.gates.G1.waiver.identity.osUser, null);
     assert.equal(state.gates.G1.proof.alg, 'ed25519');
     await addTrustedKey(dir, { role: 'human', keyPath: publicPath, by: 'human:alice' });
     const checks = await runChecks(dir);

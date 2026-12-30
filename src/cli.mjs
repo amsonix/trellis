@@ -148,7 +148,7 @@ const VALUE_OPTIONS = new Set([
   'decision',
   'id',
   'limit',
-  'port',
+  'port', 'assign', 'authorize', 'max-rounds', 'timeout-ms',
   'out',
   'from',
   'from-proposal',
@@ -186,7 +186,7 @@ const VALUE_OPTIONS = new Set([
   'commit'
 ]);
 
-const FLAG_OPTIONS = new Set(['json', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'board-only', 'global', 'agents-md', 'permanent', 'clear', 'minimal', 'proposal', 'inbox', 'approval', 'reconcile']);
+const FLAG_OPTIONS = new Set(['json', 'interactive', 'observe', 'approve', 'waive', 'staged', 'help', 'version', 'force', 'dry-run', 'a2a', 'apply', 'no-cancel', 'ready', 'cascade', 'context', 'strict', 'panel', 'empty-tasks', 'open', 'all', 'full', 'board', 'board-only', 'global', 'agents-md', 'permanent', 'clear', 'minimal', 'proposal', 'inbox', 'approval', 'reconcile']);
 
 // A flag is only accepted where it means something. Every other flag is a
 // usage error, so `task add --dry-run` cannot silently write a task.
@@ -201,6 +201,8 @@ const FLAG_SCOPES = {
   scope: ['apply', 'force'],
   export: ['a2a'],
   'a2a:serve': ['no-cancel'],
+  ui: ['port','dir'],
+  run: ['assign','authorize','max-rounds','timeout-ms','interactive','dir'],
   'task:add': ['force', 'from-proposal', 'from-decision'],
   proposal: ['dir'],
   'proposal:extend': ['dir', 'requirement', 'scope', 'milestone', 'edits', 'draft-tasks', 'exit', 'acceptance', 'verification', 'limit'],
@@ -257,7 +259,7 @@ function validateFlags(command, subcommand, options) {
   const key = subcommand ? `${command}:${subcommand}` : command;
   const allowed = new Set([...GLOBAL_FLAGS, ...(FLAG_SCOPES[key] ?? FLAG_SCOPES[command] ?? [])]);
   for (const name of Object.keys(options)) {
-    if (command !== 'proposal' && !FLAG_OPTIONS.has(name) && !['requirement', 'draft-tasks', 'exit', 'from-proposal', 'from-decision', 'edits'].includes(name)) continue;
+    if (!['proposal','run','ui'].includes(command) && !['assign','authorize','max-rounds','timeout-ms'].includes(name) && !FLAG_OPTIONS.has(name) && !['requirement', 'draft-tasks', 'exit', 'from-proposal', 'from-decision', 'edits'].includes(name)) continue;
     if (!allowed.has(name)) {
       throw new UsageError(`trellis ${command}${subcommand ? ` ${subcommand}` : ''} does not take --${name}`);
     }
@@ -448,6 +450,8 @@ Approve and release:
   trellis trust add --role <role> --key <public-key.pem> --by human:<name>
   trellis trust list [dir] [--json]
   trellis export --a2a [dir] [--json]
+  trellis run [dir] [--assign T-ID:codex:model,T-ID:dsh:configured] [--max-rounds <n>] [--timeout-ms <n>] [--interactive] [--authorize <confirmation>] [--json]
+  trellis ui [dir] [--port <n>] [--json]
   trellis a2a serve [dir] [--port <n>] [--no-cancel]
   trellis backup [dir] --out <directory>
   trellis restore [dir] --from <directory> [--force]
@@ -602,6 +606,8 @@ const HELP = {
   'scope:suggest': ['Suggest a file-level scope from commits for the task.', 'trellis scope suggest --task <T-NNN> [dir] [--apply --by <role>:<name>] [--json]'],
   export: ['Read-only projections.', 'trellis export --a2a [dir] [--json]'],
   a2a: ['A2A HTTP endpoint (read tasks, cancel work).', 'trellis a2a serve [dir] [--port <n>] [--no-cancel]'],
+  run: ['Preview task assignments. Repeat with --authorize and the preview confirmation to launch hosts. Charges may apply.', 'trellis run [dir] [--assign T-ID:codex:model,T-ID:dsh:configured] [--max-rounds <n>] [--timeout-ms <n>] [--interactive] [--authorize <confirmation>] [--json]'],
+  ui: ['Local read-only Trellis Console.', 'trellis ui [dir] [--port <n>] [--json]'],
   'a2a:serve': ['Serve the A2A endpoint.', 'trellis a2a serve [dir] [--port <n>] [--no-cancel]'],
   backup: ['Copy .trellis/ into a new directory with a manifest.', 'trellis backup [dir] --out <directory>'],
   restore: ['Restore .trellis/ from a backup directory.', 'trellis restore [dir] --from <directory> [--force]'],
@@ -2285,6 +2291,36 @@ async function dispatch(args) {
   if (command === 'restore') {
     const data = await restore(dirOf(args), { from: options.from, force: Boolean(options.force) });
     return { data, exitCode: 0, print: () => console.log(`restored ${data.project} from ${data.restoredFrom}`) };
+  }
+
+  if (command === 'run') {
+    if (['interactive','json'].some(key => options[key] !== undefined && options[key] !== true) ||
+        (options.dir !== undefined && !options.dir.trim())) throw new UsageError('Invalid run options');
+    if (args.positionals.length > (options.dir ? 0 : 1)) throw new UsageError('run accepts only one project directory');
+    const { runCommand } = await import('./runtime/run.mjs');
+    const data = await runCommand(dirOf(args), options);
+    return { data, exitCode: ['completed','preview'].includes(data.phase) ? 0 : 3, print: () => {
+      console.log('Run ' + data.phase + (data.needsUser ? ' · human input required' : ''));
+      if (data.phase === 'preview') {
+        console.log('Board . · next ' + (data.candidates.join(', ') || 'none'));
+        console.log(data.maxRounds + ' rounds · ' + data.timeoutMs + ' ms per attempt');
+        for (const a of data.assignments) console.log(a.taskId, a.host, a.version, a.requested, a.ready ? 'ready' : 'deferred', a.scope.join(', '));
+        console.log(data.notice);
+        if (data.confirmation) console.log('To authorize this plan, repeat with --authorize ' + data.confirmation);
+        else if (data.candidates.length) console.log('Choose --assign T-ID:codex:model,T-ID:dsh:configured');
+      }
+      for (const a of data.attempts ?? []) {
+        console.log(a.taskId, a.host, a.phase, a.code ?? '', a.reportId ?? '', (a.evidenceIds ?? []).join(', '), 'model unverified');
+      }
+    } };
+  }
+
+  if (command === 'ui') {
+    const { startConsole } = await import('./console/server.mjs');
+    const port = options.port ?? '0';
+    if (!/^[0-9]+$/.test(port) || Number(port) > 65535) throw new UsageError('--port must be an integer from 0 to 65535');
+    const started = await startConsole({ root: dirOf(args), port: Number(port) });
+    return { data: { url: started.url, host: started.host, port: started.port }, exitCode: 0, print: () => { console.log('Trellis Console: ' + started.url); console.log('press Ctrl-C to stop'); } };
   }
 
   if (command === 'a2a') {

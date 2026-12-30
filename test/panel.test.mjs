@@ -8,13 +8,55 @@ import {
   padDisplay,
   preferPanel,
   renderContextPanel,
+  renderInbox,
+  renderProposalStatus,
   renderStatusPanel,
+  renderStoredProposal,
   stripMarkdown
 } from '../src/core/text.mjs';
 import { cleanup, makeProject } from './helpers.mjs';
 
 const execFileAsync = promisify(execFile);
 const bin = fileURLToPath(new URL('../bin/trellis.mjs', import.meta.url));
+
+test('inbox identifies both holders of a conflicting scope, not a free task', () => {
+  const empty = { total: 0, items: [] };
+  const inbox = {
+    decisions: empty, gaps: empty, checks: empty, followUps: empty,
+    leaseConflicts: { total: 1, items: [{ id: 'T-003', heldBy: ['T-001', 'T-002'] }] }
+  };
+  const view = { project: { name: 'fixture' }, stage: 'executing', inbox };
+  const text = renderInbox(view);
+  assert.match(text, /T-003 held up by T-001, T-002/);
+  assert.doesNotMatch(text, /No pending items/);
+  assert.match(renderInbox({ ...view, inbox: { ...inbox, leaseConflicts: empty } }), /No pending items/);
+});
+
+test('proposal status separates missing work from failed verification and pending decisions', () => {
+  const tasks = ['todo', 'done'].map((status, i) => ({
+    id: 'T-00' + (i + 1), title: 'check', status, checks: [{ code: 'EVIDENCE_MISSING' }]
+  }));
+  const proposal = {
+    requirement: 'Export', status: 'registered', milestones: ['M0'], tasks,
+    history: [], changes: [], pendingReviews: [], next: { reason: 'review', command: 'trellis next' },
+    progress: { done: 1, total: 2, verified: 0, canceled: 0 },
+    issues: [{ record: 'R-001', code: 'DECISION_OPEN', severity: 'fail' }]
+  };
+  const text = renderProposalStatus({ proposals: [proposal], projectGates: [] });
+  assert.doesNotMatch(text, /T-001.*EVIDENCE_MISSING/);
+  assert.match(text, /T-002.*EVIDENCE_MISSING/);
+  assert.ok(text.includes('Integration issues (1): R-001 DECISION_OPEN [fail]'));
+});
+
+test('stored proposal history marks a text-only decision separately from a saved draft', () => {
+  const rendered = renderStoredProposal({
+    decision: 'R-002', status: 'open', proposal: { text: 'Export plan' },
+    history: [{ id: 'R-001', status: 'resolved', followUp: 'required', hasProposal: false },
+      { id: 'R-002', status: 'open', hasProposal: true }]
+  });
+  assert.ok(rendered.includes('History: R-001 [required, text only], R-002 [open]'));
+  assert.ok(rendered.endsWith('Export plan'));
+});
 
 test('display width counts CJK as two columns and ignores combining marks', () => {
   assert.equal(displayWidth('ab'), 2);

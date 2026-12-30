@@ -81,6 +81,34 @@ npm install -g https://github.com/amsonix/trellis/releases/download/vX.Y.Z/amson
 
 ---
 
+## Trellis Console 与本地交接
+
+在包含这些改动的源码目录，用 POSIX shell 创建一个独立空项目。已有项目可跳过初始化，将两个命令的目录指向主工作区。
+
+```sh
+node bin/trellis.mjs ui --help
+node bin/trellis.mjs run --help
+demo=$(mktemp -d)
+node bin/trellis.mjs init "$demo" --empty-tasks --name console-demo
+node bin/trellis.mjs run --dir "$demo" --json
+node bin/trellis.mjs ui --dir "$demo" --port 0
+```
+
+打开终端输出的 `http://127.0.0.1` 地址，保留分配的端口。`trellis ui` 只读，前台每两秒刷新。
+可从 Inbox 跳到任务，按编号搜索或按状态筛选，再查看租约、验收条款、证据与报告。空板没有可分发任务。
+用 Ctrl-C 停服，使用原端口重启后，已打开的页面会自动重连。
+
+`trellis run` 默认预览可新领的执行任务。单独传入 `--assign` 仍是预览。
+先审阅计划、数据访问范围和潜在费用，明确同意后才可加 `--authorize` 重复执行。
+Codex 接受请求的模型名，DSH 只接受 `configured`。两种适配器对模型身份均报告 `verified: false`。
+
+**第三次授权实测（2026-12-29）** 的独立复核（RP-026）确认交接成功。Codex 的五个响应均对应
+`gpt-6.3-astra`，DSH 两个回合各自的末步均对应 `hy4-flash`，其余 27 步的路由未知。
+上游宿主回合重叠 27.634 秒，无法据此推断两个模型同时推理。下游结果为 `(19 + 4) × 6 = 138`，
+更改任一输入后，独立验算均拒绝旧答案。正式 Gate 审批另行处理。
+
+参阅[离线复现](examples/agent-handoff.md)、[宿主配置与限制](examples/host-orchestrator.md)和[安全说明](docs/security-model.md)。
+
 ## 它会创建什么
 
 ```text
@@ -117,6 +145,8 @@ agent 运行时如何操作本项目的 skill（见 [Agent skill](#agent-skill)�
 | `solo` | 单人 agent 项目（活跃 gate：G0、G3、G6、G7） | `PROJECT`、`ROADMAP`、`TASKS`、`VERIFICATION`；架构/调研可选 |
 
 `--name` 也是可选的，默认取项目目录名。`--task-id-mode hash` 让新任务使用 `T-<8位小写十六进制>`（默认 `seq` 仍用 `T-001`）。审批/waiver 可用 `TRELLIS_SIGNING_KEY` 的 Ed25519 私钥签名，人类用 `trellis trust add --role <role> --key <公钥.pem> --by human:<name>` 登记受信公钥，`check`/`doctor` 报告 `SIGNATURE_OK`、`SIGNATURE_UNTRUSTED`、`SIGNATURE_INVALID` 或 `TRUST_CORRUPT`。
+
+新审批和豁免保留声明的 `principal`，`osUser` 默认为 `null`。`init` 仍向调用方返回绝对路径，审计只记 `.` 和 `.trellis`。新 Git 证据的 `worktree` 相对于项目目录。历史记录不会自动脱敏或重签。分享任务板前，请检查历史内容、显式指定的 Agent 和会话标识、验证日志中是否有敏感信息。
 
 `--minimal` 只写入 profile 要求的产物，加上 `README.md`、主技能和 `AGENTS.md` 指针；可选产物、起始 ADR、阶段 guide 和 companion skills 延后。`check` 会把延后的可选产物报为警告，需要该产物的 gate（例如 G1 需要 `RESEARCH`）仍会拒绝，直到补齐或豁免。之后用 `trellis skill sync --force` 安装延后的技能文件，用 `trellis doc scaffold <ID> --by <role>:<name>` 补齐文档。
 
@@ -555,8 +585,7 @@ PROJECT 验收、无效或重复引用、以及 **active** 里程碑的未覆盖
 4. **不允许自批。** gate 的批准角色不能是产出这项工作的角色。
 5. **写域是显式的。** `task claim` 获取任务写域上的租约；`guard commit --staged`
    拒绝写域之外或被其他任务租用的路径；`--observe` 只记录它本会拦截什么，不拦截。
-6. **概念要少。** Ticket、mandate、assignment、report、evidence、gate。没有看板、
-   没有调度器、没有数据库服务器。
+6. **本地运行。** 可选的 Console 读取项目，前台 Runtime 分发已授权的任务。两者共用现有文件账本。
 7. **gate 必须能够失败。** 每个检查在 `test/` 里都有负向对照；不能失败的检查不算检查。
 
 ---
@@ -564,7 +593,7 @@ PROJECT 验收、无效或重复引用、以及 **active** 里程碑的未覆盖
 ## 这不是什么
 
 - 不是项目管理器，也不是甘特图。
-- 不是任务调度器，也不是 DAG 执行器。
+- 不提供后台调度或分布式 DAG 执行。
 - 不是模型，也不是提示词库。
 - 不是多用户服务器（账本是本地的；只有单写者设计经过验证后才考虑共享存储）。
 - 不替代代码评审、CI 或人的产品决策。

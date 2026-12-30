@@ -32,6 +32,19 @@ agent 会写代码；难的是知道**建什么、按什么顺序、拿什么证
 - 生成架构内容或文字；
 - 充当安全边界（guard 是提交时检查，人可以手改文件）。
 
+### 本地客户端
+
+- `trellis ui [dir] [--port <n>]` 在 `127.0.0.1` 展示单个已初始化项目。端口 0 由系统分配。
+  固定资源只接受 GET 与 HEAD。`/api/v1/snapshot` 要求 `X-Trellis-Console: 1`，校验 Host 和存在时的 Origin，拒绝跨站请求。
+  读取不得修改证据、租约、审计或锁。服务在两秒预算内比对读取前后的输入清单，最多重试一次。
+  持续不稳定返回 503。期间修改又还原的内容可能无法识别，不保证事务隔离。
+- 前台页面每两秒尝试一次刷新，最多一项请求在途。请求失败标记异常，八秒后快照过期，旧内容保留为历史参考。
+- `trellis run` 默认只预览。使用 `--authorize` 确认分配后，前台协调者按每批两个重新读取 `next`，仅分发新就绪的执行任务。
+  子执行者独立领取，提交证据和报告。协调者复核后传递上游引用。遇人工决策暂停新分发，中断后不得擅自释放租约或重试。
+- 工程状态、进程观测和模型身份分别判定。`.trellis/tmp/runtime/` 下的 v1 摘要八秒后过期，缺失或过期均显示未知。
+  `requested` 表示请求路由，`resolved` 表示宿主选择，`verified` 需要可核实的执行回执。
+  DSH 只接受 `configured`。现有适配器无法证明实际执行的两个模型不同。进程成功和模型自述均不能取代证据或审批。
+
 ## 3. 事实来源
 
 1. 固定的 `<project>/.trellis/` 保存产物；其中的 Markdown 是事实来源。
@@ -161,6 +174,12 @@ G6 将其列为 warning 而不是要求证据。
 | Operator | 运维、部署 | G7 | 写产品代码 |
 
 `--by role:name` 是自称；`TRELLIS_AGENT` 只做进程归因，不是凭据。
+
+新审批和豁免（包括 G5 和豁免内嵌的身份）保留声明的 `identity.principal` 以及显式指定的 Agent 和会话标识，在签名前将 `identity.osUser` 设为 `null`。不改写历史记录；旧签名按原字段验证，改动其中的系统用户名会导致验签失败。
+
+`state.json` 和 `audit.jsonl` 中的新 `project.init` 事件都将 `detail.dir` 记为 `.`、`detail.managementDir` 记为 `.trellis`。`init` 仍向调用方返回绝对路径 `dir` 和 `managementDir`。
+
+新 Git 证据的 `worktree` 记录从项目目录到工作树根的相对位置（根目录为 `.`，下一级为 `..`）。库调用 `compact(root, { redactWorktrees: [evidenceId], dryRun: true })` 可预览选中且未签名的绝对路径记录，`evidence.redactedWorktrees` 只返回编号；省略 `dryRun` 时压缩并将这些字段置空。默认不脱敏，不更改签名字段、未选中的路径或已有归档，也不清理自由文本、迁移备份和版本历史。
 
 ## 10. 命令与退出码
 

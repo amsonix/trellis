@@ -88,6 +88,41 @@ npm install -g https://github.com/amsonix/trellis/releases/download/vX.Y.Z/amson
 
 ---
 
+## Trellis Console and local handoff
+
+From a checkout containing these changes, try an empty project in a POSIX shell.
+For an existing board, skip initialization and point both commands at its main directory.
+
+```sh
+node bin/trellis.mjs ui --help
+node bin/trellis.mjs run --help
+demo=$(mktemp -d)
+node bin/trellis.mjs init "$demo" --empty-tasks --name console-demo
+node bin/trellis.mjs run --dir "$demo" --json
+node bin/trellis.mjs ui --dir "$demo" --port 0
+```
+
+Open the printed `http://127.0.0.1` URL with its assigned port. `trellis ui` is read-only.
+The foreground tab polls every two seconds. Check the stage and next action,
+follow an Inbox task, then search by ID or filter by status to inspect its lease,
+criteria, evidence and reports. An empty board has no tasks to dispatch.
+Stop with Ctrl-C. Restart on the same port to reconnect the open page.
+
+`trellis run` previews fresh executor candidates. Supplying `--assign` alone still
+launches nothing. Only repeat with `--authorize` after reviewing the plan, data
+access and possible charges. Codex takes a requested model. DSH takes only
+`configured`. The adapters report `verified: false` for model identity.
+
+**Third authorized trial (2026-12-29).** An independent review (RP-026) confirmed
+the handoff and matched five Codex responses to `gpt-6.3-astra` and the final step
+of each of two DSH turns to `hy4-flash`. Routes for the other 27 steps remain unknown.
+The upstream host turns overlapped by 27.634 seconds. This does not establish
+simultaneous model inference. The downstream result was `(19 + 4) × 6 = 138`.
+Changing either input invalidated that answer. Gate approvals are separate.
+
+See the [offline walkthrough](examples/agent-handoff.md),
+[host setup and limits](examples/host-orchestrator.md) and [security model](docs/security-model.md).
+
 ## What it creates
 
 ```text
@@ -549,6 +584,13 @@ gets a `proof` and `identity.mode = "signed"`, and an evidence record gets a
 `SIGNATURE_INVALID` or `TRUST_CORRUPT` instead of silently trusting them.
 Unsigned approvals and evidence keep the asserted model.
 
+New approvals and waivers keep the declared `principal` but set `osUser` to
+`null`. `init` still returns absolute paths to the caller; its audit entry uses
+`.` and `.trellis`. New Git evidence uses a project-relative `worktree`.
+Existing records are not automatically scrubbed or re-signed. Before
+sharing a board, review its history, explicit agent/session labels and
+verification logs for sensitive data.
+
 Run `trellis context --inbox` to see the current gate, human decisions, required
 follow-ups, open gaps, failing checks and lease conflicts. Each group shows up to
 five entries. Use `--limit 0` for all entries or `--json` for `data.inbox`.
@@ -837,8 +879,8 @@ Two related paths share one ledger; use the first unless you need the second:
 5. **Write domains are explicit.** `task claim` acquires a lease over the task's
    scope; `guard commit --staged` refuses paths outside the scope or leased by
    another task. `--observe` records what it would block without blocking.
-6. **Few concepts.** Ticket, mandate, assignment, report, evidence, gate. No
-   dashboard, no scheduler, no database server.
+6. **Local operation.** The optional Console reads the project. The foreground
+   Runtime dispatches approved assignments. Both use the existing file ledger.
 7. **A gate must be able to fail.** Every check has a negative control in
    `test/`; a check that cannot fail is not a check.
 8. **One board, one owner.** A linked worktree shares refs but not files; only
@@ -850,7 +892,7 @@ Two related paths share one ledger; use the first unless you need the second:
 ## What this is not
 
 - Not a project manager or a Gantt chart.
-- Not a task scheduler or a DAG executor.
+- No background scheduler or distributed DAG execution.
 - Not a model or a prompt library.
 - Not a multi-user server (the ledger is local; use a shared store only after
   the single-writer design is tested).
