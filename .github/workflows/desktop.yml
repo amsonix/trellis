@@ -43,13 +43,22 @@ jobs:
           node scripts/desktop/audit.mjs dist/desktop/mac-arm64/Trellis.app
           node scripts/desktop/worker-smoke.mjs dist/desktop/mac-arm64/Trellis.app/Contents/MacOS/Trellis
           node scripts/desktop/app-smoke.mjs dist/desktop/mac-arm64/Trellis.app/Contents/MacOS/Trellis
+          node scripts/desktop/installer-smoke.mjs dist/desktop/*.dmg
       - name: Audit Windows packaged files
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           node scripts/desktop/audit.mjs dist/desktop/win-unpacked/resources/app.asar
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/desktop/worker-smoke.mjs dist/desktop/win-unpacked/Trellis.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/desktop/app-smoke.mjs dist/desktop/win-unpacked/Trellis.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = Get-ChildItem dist/desktop -Filter '*Setup*.exe' | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $installer) { throw 'Windows installer was not generated' }
+          node scripts/desktop/installer-smoke.mjs $installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload unsigned package
         uses: actions/upload-artifact@v4
         with:

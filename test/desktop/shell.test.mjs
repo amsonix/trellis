@@ -5,6 +5,7 @@ import { mkdtemp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDesktopController, desktopSmokeProject, desktopWindowOptions, installProjectMenu, isAllowedCenterUrl } from '../../desktop/main.mjs';
+import { assertPackagedEntries, normalizeAsarFiles } from '../../scripts/desktop/package-audit.mjs';
 import { createSampleBoard } from '../../src/remote/cluster/fixture.mjs';
 
 class FakeWindow extends EventEmitter {
@@ -62,6 +63,12 @@ test('packaged desktop smoke mode requires explicit CI markers and project argum
   assert.equal(desktopSmokeProject([], { CI:'true', GITHUB_ACTIONS:'true' }), null);
   assert.equal(desktopSmokeProject([], { CI:'true', GITHUB_ACTIONS:'false', TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }), null);
   assert.equal(desktopSmokeProject([], { CI:'false', GITHUB_ACTIONS:'true', TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }), null);
+});
+
+test('package audit normalizes Windows asar paths and keeps a negative control', () => {
+  const files = normalizeAsarFiles('\\desktop\\main.mjs\r\n/desktop/preload.cjs\r\n/src/runtime/project-worker-child.mjs');
+  assert.ok(files.includes('/desktop/main.mjs'));
+  assert.throws(() => assertPackagedEntries(files), /missing/);
 });
 
 test('loopback URL guard accepts only the active center origin', () => {
