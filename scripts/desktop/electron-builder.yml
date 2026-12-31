@@ -51,6 +51,7 @@ nsis:
 linux:
   category: Development
   executableName: trellis
+  maintainer: Trellis maintainers
   target:
     - target: AppImage
       arch: [x64]

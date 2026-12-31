@@ -72,6 +72,11 @@ test('Linux x64 build selects AppImage and deb on Linux and refuses another host
   assert.throws(() => desktopBuildArguments('unknown','linux'),/Usage:/u);
 });
 
+test('Linux packages define a maintainer so deb metadata can be built', async () => {
+  const config = await readFile(new URL('../../scripts/desktop/electron-builder.yml', import.meta.url), 'utf8');
+  assert.match(config, /^linux:\n(?:.*\n)*?  maintainer: Trellis maintainers$/mu);
+});
+
 test('package audit normalizes Windows asar paths and keeps a negative control', () => {
   const files = normalizeAsarFiles('\\desktop\\main.mjs\r\n/desktop/preload.cjs\r\n/src/runtime/project-worker-child.mjs');
   assert.ok(files.includes('/desktop/main.mjs'));
