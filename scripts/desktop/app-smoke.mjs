@@ -4,6 +4,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { desktopSmokeArguments } from './smoke-arguments.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const executable = resolve(process.argv[2] ?? '');
@@ -17,7 +18,7 @@ assert.equal(init.status,0,init.stderr || init.stdout);
 
 async function launch(projectRoot, expectedCode) {
   return await new Promise((resolveResult,reject) => {
-    const child = spawn(executable,[],{
+    const child = spawn(executable,desktopSmokeArguments(process.platform, { ...process.env, TRELLIS_DESKTOP_SMOKE_PROJECT:projectRoot }),{
       cwd:root,
       env:{ ...process.env, CI:'true', GITHUB_ACTIONS:'true', TRELLIS_DESKTOP_SMOKE_PROJECT:projectRoot },
       stdio:['ignore','pipe','pipe'],

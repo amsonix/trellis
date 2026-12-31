@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createDesktopController, desktopSmokeProject, desktopWindowOptions, installProjectMenu, isAllowedCenterUrl } from '../../desktop/main.mjs';
 import { assertPackagedEntries, normalizeAsarFiles, removeInstallerSmokeDirectory } from '../../scripts/desktop/package-audit.mjs';
 import { desktopBuildArguments } from '../../scripts/desktop/build.mjs';
+import { desktopSmokeArguments } from '../../scripts/desktop/smoke-arguments.mjs';
 import { createSampleBoard } from '../../src/remote/cluster/fixture.mjs';
 
 class FakeWindow extends EventEmitter {
@@ -76,6 +77,13 @@ test('Linux packages define a maintainer so deb metadata can be built', async ()
   const config = await readFile(new URL('../../scripts/desktop/electron-builder.yml', import.meta.url), 'utf8');
   assert.match(config, /^linux:\n(?:.*\n)*?  maintainer: Trellis maintainers$/mu);
   assert.match(config, /^linux:\n(?:.*\n)*?  artifactName: Trellis-\$\{version\}-\$\{arch\}\.\$\{ext\}$/mu);
+});
+
+test('Linux GUI smoke disables Chromium sandbox only for the marked CI launch', () => {
+  assert.deepEqual(desktopSmokeArguments('linux',{ CI:'true',GITHUB_ACTIONS:'true',TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }),['--no-sandbox']);
+  assert.deepEqual(desktopSmokeArguments('linux',{ CI:'true',GITHUB_ACTIONS:'false',TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }),[]);
+  assert.deepEqual(desktopSmokeArguments('linux',{ CI:'true',GITHUB_ACTIONS:'true' }),[]);
+  assert.deepEqual(desktopSmokeArguments('darwin',{ CI:'true',GITHUB_ACTIONS:'true',TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }),[]);
 });
 
 test('package audit normalizes Windows asar paths and keeps a negative control', () => {
