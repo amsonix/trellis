@@ -49,6 +49,7 @@
     "desktop:build": "node scripts/desktop/build.mjs dir",
     "desktop:package:mac": "node scripts/desktop/build.mjs mac",
     "desktop:package:win": "node scripts/desktop/build.mjs win",
+    "desktop:package:linux": "node scripts/desktop/build.mjs linux",
     "desktop:audit": "node scripts/desktop/audit.mjs"
   },
   "engines": {

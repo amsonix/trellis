@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest, windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,6 +37,9 @@ jobs:
       - name: Build Windows x64 installer
         if: runner.os == 'Windows'
         run: npm run desktop:package:win
+      - name: Build Linux x64 packages
+        if: runner.os == 'Linux'
+        run: npm run desktop:package:linux
       - name: Audit macOS app bundle
         if: runner.os == 'macOS'
         run: |
@@ -59,6 +62,14 @@ jobs:
           if (-not $installer) { throw 'Windows installer was not generated' }
           node scripts/desktop/installer-smoke.mjs $installer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Audit Linux packaged files
+        if: runner.os == 'Linux'
+        run: |
+          node scripts/desktop/audit.mjs dist/desktop/linux-unpacked/resources/app.asar
+          node scripts/desktop/worker-smoke.mjs dist/desktop/linux-unpacked/trellis
+          xvfb-run -a node scripts/desktop/app-smoke.mjs dist/desktop/linux-unpacked/trellis
+          xvfb-run -a node scripts/desktop/installer-smoke.mjs dist/desktop/*.AppImage
+          xvfb-run -a node scripts/desktop/installer-smoke.mjs dist/desktop/*.deb
       - name: Upload unsigned package
         uses: actions/upload-artifact@v4
         with:

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDesktopController, desktopSmokeProject, desktopWindowOptions, installProjectMenu, isAllowedCenterUrl } from '../../desktop/main.mjs';
 import { assertPackagedEntries, normalizeAsarFiles, removeInstallerSmokeDirectory } from '../../scripts/desktop/package-audit.mjs';
+import { desktopBuildArguments } from '../../scripts/desktop/build.mjs';
 import { createSampleBoard } from '../../src/remote/cluster/fixture.mjs';
 
 class FakeWindow extends EventEmitter {
@@ -63,6 +64,12 @@ test('packaged desktop smoke mode requires explicit CI markers and project argum
   assert.equal(desktopSmokeProject([], { CI:'true', GITHUB_ACTIONS:'true' }), null);
   assert.equal(desktopSmokeProject([], { CI:'true', GITHUB_ACTIONS:'false', TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }), null);
   assert.equal(desktopSmokeProject([], { CI:'false', GITHUB_ACTIONS:'true', TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }), null);
+});
+
+test('Linux x64 build selects AppImage and deb on Linux and refuses another host', () => {
+  assert.deepEqual(desktopBuildArguments('linux','linux'),['--linux','AppImage','deb']);
+  assert.throws(() => desktopBuildArguments('linux','darwin'),/must be built on Linux/u);
+  assert.throws(() => desktopBuildArguments('unknown','linux'),/Usage:/u);
 });
 
 test('package audit normalizes Windows asar paths and keeps a negative control', () => {
