@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url';
 const cwd = fileURLToPath(new URL('../',import.meta.url));
 const options = { cwd, encoding:'utf8', timeout:30000 };
 const docs = ['README.md','README.zh.md','SPEC.md','SPEC.zh.md','docs/security-model.md',
-  'examples/host-orchestrator.md','examples/agent-handoff.md'];
+  'examples/host-orchestrator.md','examples/agent-handoff.md','examples/local-runtime-control.md'];
 const assets = ['bin/trellis.mjs','src/core/console-view.mjs','skills/trellis/SKILL.md','examples/verify-handoff.mjs',
   ...['index.html','style.css','app.mjs','view.mjs','server.mjs','snapshot.mjs'].map(f => 'src/console/' + f),
-  ...['run','coordinator','process','messages','observations','codex','dsh'].map(f => 'src/runtime/' + f + '.mjs')];
+  ...['control','plan','run','coordinator','process','messages','observations','codex','dsh'].map(f => 'src/runtime/' + f + '.mjs')];
 
 function checkFiles(files) {
   for (const file of [...docs,...assets]) assert.ok(files.has(file), 'missing ' + file);
@@ -60,14 +60,28 @@ for (const file of ['README.md','README.zh.md','examples/host-orchestrator.md'])
   });
 }
 
-test('help and both language editions describe read-only UI and explicit authorization', async () => {
+test('help and both language editions describe local Console controls and explicit authorization', async () => {
   const help = cmd => execFileSync(process.execPath,['bin/trellis.mjs',cmd,'--help'],options);
-  assert.match(help('ui'),/read-only[\s\S]*--port/);
+  const ui = help('ui');
+  assert.doesNotMatch(ui,/read-only Trellis Console/i);
+  assert.match(ui,/Local.*Console.*preview.*authoriz.*start.*pause.*cancel[\s\S]*--port/i);
   assert.match(help('run'),/Preview[\s\S]*--assign[\s\S]*--authorize/);
   for (const file of docs.slice(0,4)) {
     const body = await readFile(path.join(cwd,file),'utf8');
-    for (const term of ['trellis ui','trellis run','127.0.0.1','--authorize','configured','verified']) {
+    assert.match(body,/(?:trellis ui|bin\/trellis\.mjs ui)/,file + ' missing UI command');
+    assert.match(body,/(?:trellis run|bin\/trellis\.mjs run)/,file + ' missing run command');
+    for (const term of ['127.0.0.1','--authorize','configured','verified']) {
       assert.ok(body.includes(term),file + ' missing ' + term);
+    }
+    if (file.startsWith('SPEC')) {
+      for (const term of ['/api/v1/control/', 'POST', 'X-Trellis-Console-CSRF', 'preview', 'start', 'pause', 'cancel']) {
+        assert.ok(body.includes(term),file + ' missing ' + term);
+      }
+    } else {
+      assert.match(body, /Runtime control|Runtime 控制/);
+      assert.match(body, /one-use|一次性/);
+      assert.match(body, /pause|暂停/);
+      assert.match(body, /cancel|取消/);
     }
     assert.doesNotMatch(body,/no scheduler|没有调度器|没有看板/);
   }

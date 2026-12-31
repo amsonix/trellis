@@ -5,10 +5,15 @@ import { createInterface } from 'node:readline/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { UsageError, RefusedError, UnavailableError } from '../core/errors.mjs';
 import { isTaskId, parseTasks } from '../core/tasks.mjs';
+import { leaseConflicts, leaseStatus } from '../core/lease.mjs';
+import { appendAudit, loadState, saveState } from '../core/store.mjs';
+import { withLock } from '../core/lock.mjs';
 import { isSafeDomain } from '../core/util.mjs';
 import { coordinate, runtimeNext } from './coordinator.mjs';
 import { codexAdapter } from './codex.mjs';
 import { dshAdapter } from './dsh.mjs';
+import { projectPlan, prepareWorktrees } from './worktrees.mjs';
+import { createRunPlan, runPlanDigest, verifyRunAuthorization, consumeRunAuthorization, issueRunAuthorization } from './plan.mjs';
 
 const adapters = { codex: codexAdapter, dsh: dshAdapter };
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -37,8 +42,8 @@ function assignmentsFor(value, tasks) {
       throw new UsageError('Use unique T-ID:codex:model or T-ID:dsh:configured assignments');
     }
     const task = tasks.find(t => t.id === taskId);
-    if (!task || task.role !== 'executor' || !['todo','ready'].includes(task.status) ||
-        !task.scope.length || !task.scope.every(domain => isSafeDomain(domain) &&
+    // Only expose safe fields to the audit. createRunPlan checks current eligibility.
+    if (!task || !task.scope.length || !task.scope.every(domain => isSafeDomain(domain) &&
           !/\p{Cc}|^[A-Za-z]:|^~/u.test(domain))) throw new UsageError('Invalid assignment target');
     seen.add(taskId);
     return { taskId, host, model };
@@ -76,7 +81,12 @@ function material({ id, title, role, scope, acceptance, dependsOn, verification,
 function promptFor(ctx) {
   return JSON.stringify({
     actor:ctx.actor, taskId:ctx.taskId, upstream:ctx.upstream,
+    ...(ctx.workspace && { board:'../../..', workspace:ctx.workspace }),
     instructions:[
+      ...(ctx.workspace ? [
+        'Work only in this isolated Git checkout. Append --dir ../../.. to every Trellis command to use the canonical main board. Never initialize a board here.',
+        'task finish executes from the main board. Begin its --run command exactly with "cd ' + ctx.workspace + ' && " before verification. Include the relative workspace in your report. Leave your changes here for review.'
+      ] : []),
       'Use the current Trellis main board and CLI. Read status, next and your task context.',
       'Run trellis task start ' + ctx.taskId + ' --by ' + ctx.actor + ' before writing. Stop on refusal.',
       'Read the listed upstream reports and consume their artifacts. Work only in the claimed scope.',
@@ -119,7 +129,7 @@ async function checkLedger(root) {
   }
 }
 
-export async function runCommand(root, options) {
+export async function runCommand(root, options, runtime = {}) {
   const maxRounds = limit(options['max-rounds'],4,100);
   const timeoutMs = limit(options['timeout-ms'],120000,2147483647);
   const interactive = options.interactive === true;
@@ -129,34 +139,91 @@ export async function runCommand(root, options) {
   let next, tasks;
   try {
     await checkLedger(root);
-    next = await runtimeNext(root);
+    next = await runtimeNext(root,runtime.project?.maxConcurrency);
     tasks = (await parseTasks(root)).tasks;
   } catch (error) {
     if (error.code === 'BOARD_NOT_CANONICAL') throw new RefusedError(error.code,'Use the main checkout');
     throw new UnavailableError('Cannot read the Trellis board, check --dir and resolve legacy ledgers before running');
   }
-  const assignments = assignmentsFor(options.assign,tasks);
   const candidates = next.kind === 'tasks' && !next.needsUser && next.source === 'ready'
     ? next.tasks.map(t => t.id).filter(isTaskId) : [];
   const hosts = {};
-  for (const { host } of assignments) hosts[host] ??= await locate(host);
-  const inputs = new Map(assignments.map(a => [a.taskId, material(tasks.find(t => t.id === a.taskId))]));
-  const plan = {
+  let assignments = [];
+  const auditCli = runtime.onControl === undefined;
+  const auditAttempt = async (outcome, plan, result = {}) => {
+    if (!auditCli || options.authorize === undefined) return;
+    const safeAssignments = assignments.map(({taskId,host,model}) => {
+      const task = tasks.find(item => item.id === taskId);
+      return { taskId, host, requested:model, version:hosts[host]?.version ?? 'unavailable', writeDomains:[...(task?.scope ?? [])] };
+    });
+    const attempted = plan ?? { version:1, candidates, assignments:safeAssignments, maxRounds, timeoutMs, interactive };
+    await withLock(root, async () => {
+      const ledger = await loadState(root);
+      appendAudit(ledger,'runtime.cli.start','operator:local',{
+        outcome, planDigest:runPlanDigest(attempted), candidates:[...candidates], maxRounds, timeoutMs, interactive,
+        assignments:safeAssignments, runId:result.runId ?? null, phase:result.phase ?? null
+      });
+      await saveState(root,ledger);
+    });
+  };
+  let plan;
+  try {
+    assignments = assignmentsFor(options.assign,tasks);
+    for (const { host } of assignments) hosts[host] ??= await locate(host);
+    const project = runtime.project && await projectPlan(root,runtime.project.maxConcurrency,assignments.map(({taskId}) =>
+      ({ taskId,writeDomains:tasks.find(task => task.id === taskId).scope })));
+    plan = createRunPlan({ candidates, assignments, tasks, maxRounds, timeoutMs, interactive, hosts, project });
+  } catch (error) {
+    await auditAttempt('refused',null);
+    if (error instanceof UsageError) throw error;
+    throw new UsageError(error.message);
+  }
+  const display = {
     board:'.', candidates, needsUser:next.needsUser, maxRounds, timeoutMs, interactive,
-    assignments: assignments.map(({ taskId, host, model }) => ({ taskId, host, requested:model,
-      version:hosts[host].version, scope:inputs.get(taskId).scope, ready:candidates.includes(taskId) })),
+    assignments:plan.assignments,
     notice:'Hosts can read this workspace, use upstream reports and send project data to providers. Charges may apply. Model identity unverified.'
   };
-  // This is a confirmation of the displayed operation, not an authentication credential.
-  const confirmation = plan.assignments.some(a => a.ready)
-    ? digest([root,plan,hosts,[...inputs.values()]]).slice(0,24) : null;
-  if (options.authorize === undefined) return { phase:'preview', ...plan, confirmation };
-  if (!confirmation || options.authorize !== confirmation) {
-    throw new UsageError('Invalid --authorize value. Run `trellis run --assign <assignments>` with the same board and limits to preview again');
+  if (plan.project) {
+    display.project = plan.project;
+    display.notice += ' Each task gets a retained .trellis/worktrees/<taskId> checkout of the displayed Git commit. Uncommitted files are excluded. Review and land changes manually.';
   }
-  if (Object.values(hosts).some(h => !h.file)) throw new UnavailableError('Assigned host unavailable on PATH');
+  if (options.authorize === undefined) {
+    const authorization = plan.assignments.length ? await issueRunAuthorization(root, plan) :
+      { confirmation:null, confirmationExpiresAt:null };
+    return { phase:'preview', ...display, ...authorization, planDigest:runPlanDigest(plan) };
+  }
+  if (!plan.assignments.length) {
+    await auditAttempt('refused',plan);
+    throw new UsageError('No current next candidate is assigned');
+  }
+  try { await verifyRunAuthorization(root, options.authorize, plan); }
+  catch (error) {
+    await auditAttempt('refused',plan);
+    throw new UsageError(error.message);
+  }
+  if (Object.values(hosts).some(h => !h.file)) {
+    await auditAttempt('refused',plan);
+    throw new UnavailableError('Assigned host unavailable on PATH');
+  }
+  const held = plan.project ? await leaseStatus(root,{ migrate:false }) : [];
+  for (const assignment of plan.assignments) {
+    const conflicts = await leaseConflicts(root,{ taskId:assignment.taskId, domains:assignment.writeDomains });
+    if (conflicts.length || held.some(item => item.taskId === assignment.taskId)) {
+      await auditAttempt('refused',plan);
+      throw new RefusedError('LEASE_CONFLICT','Task write domains are currently leased',{ taskId:assignment.taskId });
+    }
+  }
+  try { await consumeRunAuthorization(root, options.authorize, plan); }
+  catch (error) {
+    await auditAttempt('refused',plan);
+    throw new UsageError(error.message);
+  }
+  const inputs = new Map(assignments.map(a => [a.taskId, material(tasks.find(t => t.id === a.taskId))]));
   const controller = new AbortController();
   const cancel = () => controller.abort();
+  const cancelExternal = () => controller.abort(runtime.signal?.reason);
+  if (runtime.signal?.aborted) cancelExternal();
+  else runtime.signal?.addEventListener('abort',cancelExternal,{ once:true });
   process.on('SIGINT',cancel);
   process.on('SIGTERM',cancel);
   async function launch(ctx) {
@@ -165,11 +232,17 @@ export async function runCommand(root, options) {
     return adapters[ctx.host]({ ...ctx, prompt:promptFor(ctx), process:spec => ctx.process({ ...spec, command:file }) });
   }
   try {
-    return await coordinate(root, { assignments, adapters:{codex:launch,dsh:launch}, authorized:true,
-      maxRounds, timeoutMs, signal:controller.signal, answer:interactive ? operatorReply() : undefined });
+    const workspaces = plan.project && await prepareWorktrees(root,plan,controller.signal);
+    const result = await coordinate(root, { assignments, adapters:{codex:launch,dsh:launch}, authorized:true,
+      project:plan.project, workspaces,
+      maxRounds, timeoutMs, signal:controller.signal, onControl:runtime.onControl,
+      answer:interactive ? operatorReply() : undefined });
+    await auditAttempt(result.phase,plan,result);
+    return result;
   } catch { throw new UnavailableError('Run interrupted, inspect task evidence and leases before continuing'); }
   finally {
     process.off('SIGINT',cancel);
     process.off('SIGTERM',cancel);
+    runtime.signal?.removeEventListener('abort',cancelExternal);
   }
 }

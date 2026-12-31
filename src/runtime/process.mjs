@@ -10,12 +10,12 @@ export function runProcess({ command, args = [], env, onStart, onLine, onStop },
     if (process.env[key]) inherited[key] = process.env[key];
   }
   const child = spawn(command, args, {
-    cwd: root, shell: false, stdio: 'pipe', windowsHide: true,
+    cwd: root, shell: false, stdio: 'pipe', windowsHide: true, detached: process.platform !== 'win32',
     env: { ...inherited, ...env, TRELLIS_SESSION: attemptId, TRELLIS_AGENT: attemptId }
   });
   return new Promise((resolve, reject) => {
     const decoder = new StringDecoder();
-    let pending = '', bytes = 0, closed = false, settled = false, failure;
+    let pending = '', bytes = 0, closed = false, settled = false, failure, treeKillPending = 0, treeKillConfirmed = false;
     let work = Promise.resolve();
     const timers = [];
     const io = {
@@ -36,14 +36,41 @@ export function runProcess({ command, args = [], env, onStart, onLine, onStop },
       else resolve();
     }
     function abort() { stop(signal.reason.code); }
+    function groupAlive() {
+      if (process.platform === 'win32' || !child.pid) return false;
+      try { process.kill(-child.pid,0); return true; }
+      catch (error) { return error.code !== 'ESRCH'; }
+    }
+    function confirmStopped() {
+      if (!failure || !closed || settled) return;
+      if (process.platform === 'win32') {
+        if (treeKillPending === 0 && treeKillConfirmed) finish(failure);
+      } else if (!groupAlive()) finish(failure);
+    }
     function stop(code) {
       if (failure || settled) return;
       failure = code;
-      if (closed) return finish(code);
       // A requested interrupt or a delivered signal is not a confirmed exit.
       if (onStop) Promise.resolve().then(() => onStop(io)).catch(() => {});
-      timers.push(setTimeout(() => child.kill('SIGTERM'), onStop ? 250 : 0));
-      timers.push(setTimeout(() => child.kill('SIGKILL'), 750));
+      const signalTree = signal => {
+        if (process.platform === 'win32') {
+          treeKillPending += 1;
+          const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio:'ignore', windowsHide:true });
+          killer.once('error',() => { treeKillPending -= 1; child.kill(signal); confirmStopped(); });
+          killer.once('close',code => {
+            treeKillPending -= 1;
+            if (code === 0) treeKillConfirmed = true;
+            else child.kill('SIGKILL');
+            confirmStopped();
+          });
+          return;
+        }
+        try { process.kill(-child.pid, signal); }
+        catch (error) { if (error.code !== 'ESRCH') child.kill(signal); }
+      };
+      timers.push(setTimeout(() => signalTree(process.platform === 'win32' ? 'SIGKILL' : 'SIGTERM'), onStop ? 250 : 0));
+      timers.push(setTimeout(() => signalTree('SIGKILL'), 750));
+      timers.push(setInterval(confirmStopped,50));
       timers.push(setTimeout(() => {
         child.stdin.destroy();
         child.stdout.destroy();
@@ -51,6 +78,7 @@ export function runProcess({ command, args = [], env, onStart, onLine, onStop },
         child.unref();
         finish('STOP_UNCONFIRMED');
       }, 2000));
+      confirmStopped();
     }
     function enqueue(handler) {
       work = work.then(() => { if (!failure) return handler(); }).catch(() => stop('HOST_PROTOCOL'));
@@ -76,7 +104,8 @@ export function runProcess({ command, args = [], env, onStart, onLine, onStop },
     });
     child.once('close', code => {
       closed = true;
-      if (failure || code !== 0) return finish(failure ?? 'HOST_EXIT');
+      if (failure) return confirmStopped();
+      if (code !== 0) return finish('HOST_EXIT');
       if ((pending + decoder.end()).trim()) return finish('HOST_PROTOCOL');
       work.then(() => finish(failure));
     });

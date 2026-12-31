@@ -195,6 +195,11 @@ for (const [mode, expected] of [['empty','HANDOFF_INCOMPLETE'], ['crash','HOST_E
     });
     assert.equal(result.attempts[0].code, expected, JSON.stringify(result));
     assert.notEqual(result.phase, 'completed');
+    if (expected === 'CANCELED' || expected === 'TIMEOUT') {
+      assert.equal(result.attempts[0].phase, 'stopped');
+      assert.equal(result.phase, 'stopped');
+      assert.equal(result.needsUser, false);
+    }
     assert.deepEqual(starts, ['T-001']);
     if (mode === 'decision') {
       assert.equal(result.needsUser, true);
@@ -206,6 +211,41 @@ for (const [mode, expected] of [['empty','HANDOFF_INCOMPLETE'], ['crash','HOST_E
     }
   });
 }
+
+test('STOP_UNCONFIRMED leaves the run unknown and the lease held without retry', {
+  skip: process.platform === 'win32', timeout: 15000
+}, async t => {
+  const root = await board(t);
+  const starts = [];
+  const controller = new AbortController();
+  // Deliver real signals to the fixture, but keep reporting its process group as live.
+  const kill = process.kill.bind(process);
+  t.mock.method(process, 'kill', (pid, signal) => pid < 0 && signal === 0 || kill(pid, signal));
+  const result = await coordinate(root, {
+    assignments, authorized: true, adapters: { mock: adapter('ask', starts) }, signal: controller.signal,
+    answer() { controller.abort(); return 'proceed'; }
+  });
+  assert.equal(result.attempts[0].code, 'STOP_UNCONFIRMED');
+  assert.equal(result.attempts[0].phase, 'failed');
+  assert.equal(result.phase, 'unknown');
+  assert.equal(result.needsUser, true);
+  assert.deepEqual(starts, ['T-001']);
+  assert.equal((await leaseStatus(root))[0].actor, result.attempts[0].actor);
+});
+
+test('STOP_UNCONFIRMED takes precedence over a concurrent pause', async t => {
+  const root = await board(t);
+  let controls;
+  const result = await coordinate(root, {
+    assignments, authorized: true, onControl(value) { controls = value; },
+    adapters: { mock: async () => {
+      controls.pause();
+      throw Object.assign(Error('unconfirmed'), { code: 'STOP_UNCONFIRMED' });
+    } }
+  });
+  assert.equal(result.phase, 'unknown');
+  assert.equal(result.needsUser, true);
+});
 
 test('qualified host selection remains resolved and cannot certify a model or expose arbitrary paths', async t => {
   const root = await board(t, 1);

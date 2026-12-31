@@ -66,17 +66,35 @@ test('Console entry renders evidence, follows inbox links and expires process da
   };
   const timers = new Set();
   t.mock.method(Date, 'now', () => now);
-  t.mock.method(globalThis, 'setInterval', fn => { refresh = fn; });
+  t.mock.method(globalThis, 'setInterval', fn => { if (fn.name === 'refresh') refresh = fn; });
   t.mock.method(globalThis, 'setTimeout', (fn, ms) => {
     const timer = { fn, at: now + ms };
     timers.add(timer);
     return timer;
   });
   t.mock.method(globalThis, 'clearTimeout', timer => timers.delete(timer));
-  t.mock.method(globalThis, 'fetch', async () => busy ? { ok: false, status: 503 } : {
-    ok: true, json: () => structuredClone({ ...data, sampledAt: new Date(now).toISOString() })
+  const controlRequests = [];
+  let csrf = 'n'.repeat(64);
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (url === '/api/v1/control/session') return { ok:true, json:() => ({version:1,csrfNonce:csrf}) };
+    if (url === '/api/v1/control/status') return { ok:true, json:() => ({phase:'idle',runId:null,tasks:[]}) };
+    if (String(url).startsWith('/api/v1/control/')) {
+      const action = String(url).split('/').at(-1);
+      controlRequests.push({action,options});
+      csrf = String(controlRequests.length).padStart(64,'n');
+      const result = action === 'preview' ? {phase:'preview',confirmation:'one-use',maxRounds:4,timeoutMs:120000,
+        notice:'Charges may apply.',assignments:[{taskId:'T-002',host:'dsh',requested:'configured',writeDomains:['src/ui']}]}
+        : action === 'start' ? {phase:'running',runId:'run-ui',tasks:['T-002']}
+        : action === 'pause' ? {phase:'pausing',runId:'run-ui'} : {phase:'canceling',runId:'run-ui'};
+      return {ok:true,json:() => result,headers:{get:name => name === 'x-trellis-console-csrf' ? csrf : null}};
+    }
+    return busy ? { ok:false,status:503 } : {
+      ok:true,json:() => structuredClone({ ...data,sampledAt:new Date(now).toISOString() })
+    };
   });
   await import('../src/console/app.mjs');
+  await Promise.resolve();
+  await Promise.resolve();
   const detail = control('detail');
   assert.match(control('connection').textContent, /Online/);
   assert.match(detail.textContent, /Upstream.*Free text/);
@@ -97,6 +115,27 @@ test('Console entry renders evidence, follows inbox links and expires process da
   assert.match(detail.textContent, /<img> 中文.*mock.*running.*requested · Unverified/);
   assert.match(detail.textContent, /A1 · Covered.*EV-pass.*A2 · Uncovered.*Missing evidence/);
   assert.match(detail.textContent, /T-001.*executor:test.*RP-002/);
+
+  control('assignments').value = 'T-002:dsh:configured';
+  await control('preview-run').listeners.click();
+  assert.equal(control('start-run').disabled,false);
+  const plan = control('control-plan').textContent;
+  for (const item of ['T-002','dsh','configured','src/ui','4','120000','Charges may apply.']) assert.ok(plan.includes(item),item);
+  assert.ok(!plan.includes('one-use'));
+  control('assignments').value = 'T-001:dsh:configured';
+  control('assignments').listeners.input();
+  assert.equal(control('start-run').disabled,true);
+  assert.equal(control('control-plan').textContent,'');
+  control('assignments').value = 'T-002:dsh:configured';
+  await control('preview-run').listeners.click();
+  await control('start-run').listeners.click();
+  await control('pause-run').listeners.click();
+  await control('cancel-run').listeners.click();
+  assert.deepEqual(controlRequests.map(item => item.action),['preview','preview','start','pause','cancel']);
+  assert.equal(JSON.parse(controlRequests[0].options.body).assign,'T-002:dsh:configured');
+  assert.equal(JSON.parse(controlRequests[2].options.body).confirmation,'one-use');
+  assert.equal(JSON.parse(controlRequests[3].options.body).runId,'run-ui');
+  assert.match(controlRequests[0].options.headers['x-trellis-console-csrf'],/^n{64}$/);
 
   now += 2000;
   second.title = 'Updated';

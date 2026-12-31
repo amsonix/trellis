@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/amsonix/trellis/main/schema/remote-worker-package.schema.json",
+  "title": "Trellis remote Worker task package",
+  "type": "object",
+  "required": ["protocolVersion", "projectId", "taskId", "attemptId", "lease", "baseRef", "task", "packageHash"],
+  "properties": {
+    "protocolVersion": { "const": 1 },
+    "projectId": { "type": "string", "minLength": 1 },
+    "taskId": { "type": "string", "pattern": "^T-[0-9]+$" },
+    "attemptId": { "type": "string", "minLength": 1 },
+    "lease": {
+      "type": "object",
+      "required": ["leaseId", "workerId", "fencingToken", "expiresAt"],
+      "properties": {
+        "leaseId": { "type": "string", "minLength": 1 },
+        "workerId": { "type": "string", "minLength": 1 },
+        "fencingToken": { "type": "integer", "minimum": 1 },
+        "expiresAt": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "baseRef": { "type": "string", "pattern": "^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$" },
+    "task": {
+      "type": "object",
+      "required": ["title", "acceptance", "verification", "scope"],
+      "properties": {
+        "title": { "type": "string" },
+        "acceptance": { "type": "string" },
+        "verification": { "type": "string" },
+        "scope": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+      },
+      "additionalProperties": false
+    },
+    "packageHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  },
+  "additionalProperties": false
+}

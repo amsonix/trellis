@@ -1,9 +1,11 @@
 import http from 'node:http';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { snapshot } from './snapshot.mjs';
 import { loadState } from '../core/store.mjs';
 import { UnavailableError } from '../core/errors.mjs';
+import { createRuntimeControl } from '../runtime/control.mjs';
 
 const HOST = '127.0.0.1';
 const files = new Map([
@@ -28,6 +30,8 @@ function trusted(req, expected) {
 }
 
 function createConsoleServer(root) {
+  const control = createRuntimeControl(root);
+  let nonce = randomBytes(32).toString('hex');
   // Share even a timed-out read until it settles, never queue further scans.
   let reading;
   async function sample() {
@@ -41,7 +45,56 @@ function createConsoleServer(root) {
   }
   const server = http.createServer(async (req, res) => {
     try {
-      if (!trusted(req, HOST + ':' + server.address().port)) return send(res, 403, { error: 'UNTRUSTED_ORIGIN' });
+      const expectedHost = HOST + ':' + server.address().port;
+      if (!trusted(req, expectedHost)) {
+        if (req.url?.startsWith('/api/v1/control/')) await control.note('request','refused',{ reason:'UNTRUSTED_ORIGIN' });
+        return send(res, 403, { error: 'UNTRUSTED_ORIGIN' });
+      }
+      if (req.url === '/api/v1/control/session' && ['GET','HEAD'].includes(req.method)) {
+        if (req.headers['x-trellis-console'] !== '1') return send(res,403,{error:'CONSOLE_HEADER_REQUIRED'});
+        return send(res,200,{version:1,csrfNonce:nonce});
+      }
+      if (req.url === '/api/v1/control/status' && ['GET','HEAD'].includes(req.method)) {
+        if (req.headers['x-trellis-console'] !== '1') return send(res,403,{error:'CONSOLE_HEADER_REQUIRED'});
+        return send(res,200,await control.status());
+      }
+      const controlMatch = /^\/api\/v1\/control\/(preview|start|pause|cancel)$/.exec(req.url ?? '');
+      if (controlMatch) {
+        const csrf = req.headers['x-trellis-console-csrf'];
+        const origin = req.headers.origin;
+        const expectedOrigin = 'http://' + expectedHost;
+        if (req.method !== 'POST' || origin !== expectedOrigin || req.headers['x-trellis-console'] !== '1' ||
+            typeof csrf !== 'string' || Buffer.byteLength(csrf) !== Buffer.byteLength(nonce) ||
+            !timingSafeEqual(Buffer.from(csrf),Buffer.from(nonce))) {
+          await control.note(controlMatch[1],'refused',{reason:'CONTROL_REQUEST_REJECTED'});
+          return send(res,403,{error:'CONTROL_REQUEST_REJECTED'});
+        }
+        nonce = randomBytes(32).toString('hex');
+        let body = '';
+        for await (const chunk of req) {
+          body += chunk;
+          if (Buffer.byteLength(body) > 16384) {
+            res.setHeader('x-trellis-console-csrf',nonce);
+            await control.note(controlMatch[1],'refused',{reason:'BODY_TOO_LARGE'});
+            return send(res,413,{error:'BODY_TOO_LARGE'});
+          }
+        }
+        let payload;
+        try { payload = body ? JSON.parse(body) : {}; }
+        catch {
+          res.setHeader('x-trellis-console-csrf',nonce);
+          await control.note(controlMatch[1],'refused',{reason:'INVALID_JSON'});
+          return send(res,400,{error:'INVALID_JSON'});
+        }
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+          res.setHeader('x-trellis-console-csrf',nonce);
+          await control.note(controlMatch[1],'refused',{reason:'INVALID_PAYLOAD'});
+          return send(res,400,{error:'INVALID_PAYLOAD'});
+        }
+        res.setHeader('x-trellis-console-csrf',nonce);
+        try { return send(res,200,await control.request(controlMatch[1],payload)); }
+        catch (error) { return send(res,403,{error:error.code ?? 'CONTROL_REFUSED'}); }
+      }
       if (!['GET', 'HEAD'].includes(req.method)) return send(res, 405, { error: 'READ_ONLY' });
       if (req.url === '/api/v1/snapshot') {
         if (req.headers['x-trellis-console'] !== '1') return send(res, 403, { error: 'CONSOLE_HEADER_REQUIRED' });

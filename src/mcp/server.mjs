@@ -473,7 +473,7 @@ const writeTools = [
       ['task', 'by']
     ),
     run: (args) =>
-      claimTask(dirOf(args), args.task, { by: args.by, paths: args.paths ?? null, dryRun: Boolean(args.dryRun) })
+      claimTask(dirOf(args), args.task, { by: args.by, paths: args.paths ?? null, dryRun: Boolean(args.dryRun), now: Date.now() })
   },
   {
     name: 'trellis_task_start',
@@ -487,7 +487,7 @@ const writeTools = [
       },
       ['task', 'by']
     ),
-    run: (args) => startTask(dirOf(args), args.task, { by: args.by, paths: args.paths ?? null })
+    run: (args) => startTask(dirOf(args), args.task, { by: args.by, paths: args.paths ?? null, now: Date.now() })
   },
   {
     name: 'trellis_task_report',

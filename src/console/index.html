@@ -9,7 +9,7 @@
 <body>
 <header><div class="bar">
   <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 3h18M3 10h18M6 3l6 18 6-18M12 3v18"/></svg>
-  <strong>Trellis Console</strong><small>Read only</small>
+  <strong>Trellis Console</strong><small>Local runtime controls</small>
   <span id="connection" class="status">Connecting…</span>
 </div></header>
 <main>
@@ -19,6 +19,19 @@
   </section>
   <div id="gates"></div>
   <section class="inbox panel"><h2>Inbox</h2><div id="inbox">Loading…</div></section>
+  <section class="panel controls" aria-label="Runtime controls">
+    <h2>Runtime control</h2>
+    <p class="muted">Preview binds task, host, model and limits. Start requires the one-use confirmation returned by that preview.</p>
+    <label>Assignments <input id="assignments" autocomplete="off" placeholder="T-001:codex:gpt-6.3-astra"></label>
+    <div id="control-plan" aria-live="polite"></div>
+    <div class="control-actions">
+      <button id="preview-run" type="button">Preview</button>
+      <button id="start-run" type="button" disabled>Authorize and start</button>
+      <button id="pause-run" type="button" disabled>Pause dispatch</button>
+      <button id="cancel-run" type="button" disabled>Cancel run</button>
+    </div>
+    <p id="control-status" class="muted" role="status">Control session loading…</p>
+  </section>
   <div class="workspace">
     <section class="panel board">
       <div class="tools">

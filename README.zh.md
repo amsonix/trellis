@@ -94,9 +94,14 @@ node bin/trellis.mjs run --dir "$demo" --json
 node bin/trellis.mjs ui --dir "$demo" --port 0
 ```
 
-打开终端输出的 `http://127.0.0.1` 地址，保留分配的端口。`trellis ui` 只读，前台每两秒刷新。
+打开终端输出的 `http://127.0.0.1` 地址并保留分配的端口。前台每两秒刷新项目状态。
 可从 Inbox 跳到任务，按编号搜索或按状态筛选，再查看租约、验收条款、证据与报告。空板没有可分发任务。
-用 Ctrl-C 停服，使用原端口重启后，已打开的页面会自动重连。
+Runtime 控制区可预览并启动本机分配，然后暂停后续分发或取消当前运行。分配格式为
+`T-001:codex:model-id` 或 `T-001:dsh:configured`。预览生成短时一次性授权，绑定当前 `next` 候选、任务写域、
+宿主和模型选择及运行限制。启动复用 `trellis run --assign ... --authorize ...` 的授权校验。每个接受或拒绝的控制动作，
+都会用固定逻辑身份 `operator:local` 将任务编号、写域、脱敏计划摘要和结果写入项目审计账本，不记录系统账号或任意请求输入。暂停阻止后续分发，不会冒称在途宿主已退出。
+取消会向活动进程树发送停止信号，只有观察到进程退出后才报告结束；无法确认停止时应检查租约与证据。Console 仍仅绑定 IPv4 回环，
+不提供远程 Worker 或多用户访问。用 Ctrl-C 停服，使用原端口重启后，已打开的页面会自动重连。
 
 `trellis run` 默认预览可新领的执行任务。单独传入 `--assign` 仍是预览。
 先审阅计划、数据访问范围和潜在费用，明确同意后才可加 `--authorize` 重复执行。
@@ -107,7 +112,7 @@ Codex 接受请求的模型名，DSH 只接受 `configured`。两种适配器对
 上游宿主回合重叠 27.634 秒，无法据此推断两个模型同时推理。下游结果为 `(19 + 4) × 6 = 138`，
 更改任一输入后，独立验算均拒绝旧答案。正式 Gate 审批另行处理。
 
-参阅[离线复现](examples/agent-handoff.md)、[宿主配置与限制](examples/host-orchestrator.md)和[安全说明](docs/security-model.md)。
+参阅[本机 Runtime 控制复现](examples/local-runtime-control.md)、[离线交接复现](examples/agent-handoff.md)、[宿主配置与限制](examples/host-orchestrator.md)和[安全说明](docs/security-model.md)。
 
 ## 它会创建什么
 
@@ -585,7 +590,7 @@ PROJECT 验收、无效或重复引用、以及 **active** 里程碑的未覆盖
 4. **不允许自批。** gate 的批准角色不能是产出这项工作的角色。
 5. **写域是显式的。** `task claim` 获取任务写域上的租约；`guard commit --staged`
    拒绝写域之外或被其他任务租用的路径；`--observe` 只记录它本会拦截什么，不拦截。
-6. **本地运行。** 可选的 Console 读取项目，前台 Runtime 分发已授权的任务。两者共用现有文件账本。
+6. **本地运行。** 可选的 Console 读取项目状态并提交受保护的本机 Runtime 控制；前台 Runtime 分发已授权的任务。两者共用现有文件账本。
 7. **gate 必须能够失败。** 每个检查在 `test/` 里都有负向对照；不能失败的检查不算检查。
 
 ---
@@ -640,3 +645,7 @@ Trellis 的阶段与 gate 模型参考了 DeepSeek 的 Super Agent。本项目�
 ## 许可证
 
 MIT，见 [`LICENSE`](LICENSE)。
+
+## 桌面客户端
+
+Trellis 提供一个未签名的 Electron 桌面客户端，用于打开已有的本机项目中心。开发与 Windows/macOS 构建命令见[桌面客户端指南](docs/desktop-client.md)。首期不包含代码签名、公开发行或自动更新。
