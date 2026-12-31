@@ -4,6 +4,7 @@ import { appendDurable, covers, exists, nowIso, overlaps, parseActor, readJson, 
 import { STATE_DIR } from './constants.mjs';
 import { currentAgent } from './identity.mjs';
 import { parseTasks, taskById } from './tasks.mjs';
+import { withLock } from './lock.mjs';
 
 const LEASES_FILE = `${STATE_DIR}/leases.json`;
 const LEASE_ARCHIVE = `${STATE_DIR}/leases.archive.jsonl`;
@@ -50,7 +51,7 @@ export async function leaseStatus(root, options) {
   return ledger.items.filter((lease) => lease.state === 'held');
 }
 
-export async function leaseConflicts(root, { taskId, domains }) {
+export async function leaseConflicts(root, { taskId, domains, now = null, includeRemote = true }) {
   const ledger = await loadLeases(root);
   const wanted = (domains ?? []).map((domain) => String(domain).trim()).filter(Boolean);
   const conflicts = [];
@@ -62,15 +63,26 @@ export async function leaseConflicts(root, { taskId, domains }) {
       }
     }
   }
+  if (!includeRemote) return conflicts;
+  let remote;
+  try { remote = await readJson(path.join(root, STATE_DIR, 'remote', 'scheduler.json')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  for (const lease of Object.values(remote?.leases ?? {})) {
+    // Expiry fences writes but cannot prove that an attempt has exited.
+    const live = lease?.state === 'active' || lease?.state === 'frozen' || (lease?.state === 'submitted' && !lease.board);
+    if (!live || (lease.taskId !== taskId && !wanted.some((a) => (lease.domains ?? []).some((b) => overlaps(a, b))))) continue;
+    conflicts.push({ domain: wanted.find((a) => (lease.domains ?? []).some((b) => overlaps(a, b))) ?? null, taskId: lease.taskId, actor: `remote:${lease.workerId}`, other: lease.leaseId });
+  }
   return conflicts;
 }
 
-export async function acquireLease(root, { taskId, actor, domains }) {
+export async function acquireLease(root, { taskId, actor, domains, now = null }) {
   if (!taskId) throw new UsageError('a task id is required to acquire a lease');
   const parsedActor = parseActor(actor);
   const wanted = [...new Set((domains ?? []).map((domain) => String(domain).trim()).filter(Boolean))];
   if (wanted.length === 0) throw new UsageError('a lease needs at least one domain');
 
+  return withLock(root, async () => {
   const ledger = await loadLeases(root);
   const held = ledger.items.filter((lease) => lease.state === 'held');
   const existing = held.find((lease) => lease.taskId === taskId);
@@ -88,7 +100,7 @@ export async function acquireLease(root, { taskId, actor, domains }) {
     }
   }
 
-  const conflicts = await leaseConflicts(root, { taskId, domains: wanted });
+  const conflicts = await leaseConflicts(root, { taskId, domains: wanted, now });
   if (conflicts.length > 0) {
     throw new RefusedError(
       'LEASE_CONFLICT',
@@ -114,6 +126,7 @@ export async function acquireLease(root, { taskId, actor, domains }) {
   ledger.items.push(lease);
   await saveLeases(root, ledger);
   return lease;
+  });
 }
 
 /** The last time the holder showed life; older leases fall back to createdAt. */

@@ -1,7 +1,7 @@
 import { acceptanceRows, inboxRows, runtimeRows, taskView } from './view.mjs';
 
 const $ = id => document.getElementById(id);
-const state = { selected: null, ids: new Set() };
+const state = { selected: null, ids: new Set(), control: { nonce:null, confirmation:null, runId:null, phase:'loading' } };
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
   node.className = cls;
@@ -167,8 +167,109 @@ export function pollConsole(renderSample, disconnect, runtime = {
   return { refresh, first };
 }
 
+function clearPlan() {
+  state.control.confirmation = null;
+  $('control-plan').replaceChildren();
+}
+function showPlan(plan) {
+  $('control-plan').replaceChildren(
+    ...plan.assignments.map(item => field(item.taskId, item.host + ' / ' + item.requested,
+      'Write scope · ' + item.writeDomains.join(', '))),
+    field('Limits', plan.maxRounds + ' rounds', plan.timeoutMs + ' ms per attempt'),
+    el('p','muted',plan.notice)
+  );
+}
+function renderControl() {
+  const c = state.control;
+  $('control-status').textContent = c.message ?? ('Runtime · ' + c.phase + (c.runId ? ' · ' + c.runId : '') +
+    (c.tasks?.length ? ' · ' + c.tasks.join(', ') : ''));
+  $('preview-run').disabled = c.busy || ['starting','running','pausing','canceling','unknown'].includes(c.phase) || !c.nonce;
+  $('assignments').disabled = Boolean(c.busy);
+  $('start-run').disabled = c.busy || !c.confirmation || c.phase !== 'preview';
+  $('pause-run').disabled = c.busy || c.phase !== 'running';
+  $('cancel-run').disabled = c.busy || !['running','pausing'].includes(c.phase);
+}
+async function setupControl() {
+  try {
+    const response = await fetch('/api/v1/control/session', { cache:'no-store', headers:{'x-trellis-console':'1'} });
+    if (!response.ok) throw Error('Control session refused');
+    const session = await response.json();
+    if (session.version !== 1 || typeof session.csrfNonce !== 'string' || session.csrfNonce.length < 32) throw Error('Invalid control session');
+    state.control.nonce = session.csrfNonce;
+    state.control.phase = 'idle';
+    renderControl();
+    await syncControl();
+    setInterval(syncControl,2000);
+  } catch {
+    state.control.phase = 'unavailable';
+    state.control.message = 'Local runtime control unavailable';
+    renderControl();
+  }
+}
+async function syncControl() {
+  const c = state.control;
+  if (c.busy) return;
+  const revision = c.revision;
+  try {
+    const response = await fetch('/api/v1/control/status',{cache:'no-store',headers:{'x-trellis-console':'1'}});
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (c.busy || revision !== c.revision) return;
+    if (data.phase !== 'preview') clearPlan();
+    state.control.phase = data.phase;
+    state.control.runId = data.runId;
+    state.control.tasks = data.tasks ?? [];
+    if (data.phase === 'unknown') c.message = 'Stop unconfirmed · Check processes and leases before retrying.';
+    else if (data.result?.error) state.control.message = 'Runtime · ' + data.phase + ' · ' + data.result.error;
+    else if (!c.confirmation && !c.refused) c.message = null;
+  } catch { state.control.message = 'Control status unavailable'; }
+  renderControl();
+}
+async function controlRequest(action,payload = {}) {
+  const c = state.control;
+  if (c.busy) return;
+  c.busy = true;
+  c.revision = (c.revision ?? 0) + 1;
+  c.refused = false;
+  clearPlan();
+  renderControl();
+  try {
+    const response = await fetch('/api/v1/control/' + action,{
+      method:'POST',cache:'no-store',headers:{'content-type':'application/json','x-trellis-console':'1','x-trellis-console-csrf':c.nonce},
+      body:JSON.stringify(payload)
+    });
+    c.nonce = response.headers.get('x-trellis-console-csrf') || c.nonce;
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error ?? 'Control request refused');
+    c.phase = data.phase ?? action;
+    c.runId = data.runId ?? c.runId;
+    c.tasks = data.tasks ?? c.tasks;
+    c.message = action === 'preview' ? 'Preview ready · ' + (data.assignments ?? []).map(item => item.taskId).join(', ') : null;
+    if (action === 'preview') {
+      showPlan(data);
+      c.confirmation = data.confirmation;
+    }
+  } catch (error) { c.refused = true; c.message = error.message; }
+  finally { c.busy = false; }
+  renderControl();
+}
+function bindControl() {
+  $('assignments').addEventListener('input',() => {
+    clearPlan();
+    state.control.message = 'Preview the edited assignments before starting.';
+    renderControl();
+  });
+  $('preview-run').addEventListener('click',() => controlRequest('preview',{assign:$('assignments').value}));
+  $('start-run').addEventListener('click',() => controlRequest('start',{confirmation:state.control.confirmation}));
+  $('pause-run').addEventListener('click',() => controlRequest('pause',{runId:state.control.runId}));
+  $('cancel-run').addEventListener('click',() => controlRequest('cancel',{runId:state.control.runId}));
+  renderControl();
+  void setupControl();
+}
+
 if (typeof document !== 'undefined') {
   document.addEventListener('click', navigate);
+  bindControl();
   $('filter').addEventListener('change', renderTasks);
   $('search').addEventListener('input', renderTasks);
   const { refresh } = pollConsole(render, (expired, reason, last) => {

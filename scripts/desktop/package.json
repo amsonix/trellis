@@ -1,0 +1,10 @@
+{
+  "name": "trellis-desktop-tools",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  }
+}

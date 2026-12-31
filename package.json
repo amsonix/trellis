@@ -11,7 +11,7 @@
   "bugs": {
     "url": "https://github.com/amsonix/trellis/issues"
   },
-  "main": "./src/index.mjs",
+  "main": "desktop/main.mjs",
   "exports": {
     ".": "./src/index.mjs",
     "./cli": "./src/cli.mjs"
@@ -43,7 +43,13 @@
     "demo": "node bin/trellis.mjs init /tmp/trellis-demo",
     "check:release": "node scripts/release-check.mjs --tag-from-git",
     "check:negatives": "node scripts/negative-controls.mjs",
-    "health": "node scripts/health.mjs"
+    "health": "node scripts/health.mjs",
+    "desktop:install": "npm install --prefix scripts/desktop --no-audit --no-fund",
+    "desktop:dev": "./scripts/desktop/node_modules/.bin/electron .",
+    "desktop:build": "node scripts/desktop/build.mjs dir",
+    "desktop:package:mac": "node scripts/desktop/build.mjs mac",
+    "desktop:package:win": "node scripts/desktop/build.mjs win",
+    "desktop:audit": "node scripts/desktop/audit.mjs"
   },
   "engines": {
     "node": ">=20"

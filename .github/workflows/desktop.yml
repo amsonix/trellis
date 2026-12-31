@@ -1,0 +1,56 @@
+name: Desktop packages
+
+on:
+  push:
+    branches: [main, codex/desktop-t064-verify]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: ${{ matrix.os }} desktop build and smoke
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned desktop tools
+        run: npm run desktop:install
+      - name: Run application tests
+        run: node --test test/desktop/*.test.mjs
+      - name: Build macOS packages
+        if: runner.os == 'macOS'
+        run: npm run desktop:package:mac
+      - name: Build Windows x64 installer
+        if: runner.os == 'Windows'
+        run: npm run desktop:package:win
+      - name: Audit macOS app bundle
+        if: runner.os == 'macOS'
+        run: |
+          node scripts/desktop/audit.mjs dist/desktop/mac-arm64/Trellis.app
+          node scripts/desktop/worker-smoke.mjs dist/desktop/mac-arm64/Trellis.app/Contents/MacOS/Trellis
+      - name: Audit Windows packaged files
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          node scripts/desktop/audit.mjs dist/desktop/win-unpacked/resources/app.asar
+          node scripts/desktop/worker-smoke.mjs dist/desktop/win-unpacked/Trellis.exe
+      - name: Upload unsigned package
+        uses: actions/upload-artifact@v4
+        with:
+          name: trellis-${{ runner.os }}-unsigned
+          path: dist/desktop
+          if-no-files-found: error

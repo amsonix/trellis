@@ -607,7 +607,7 @@ const HELP = {
   export: ['Read-only projections.', 'trellis export --a2a [dir] [--json]'],
   a2a: ['A2A HTTP endpoint (read tasks, cancel work).', 'trellis a2a serve [dir] [--port <n>] [--no-cancel]'],
   run: ['Preview task assignments. Repeat with --authorize and the preview confirmation to launch hosts. Charges may apply.', 'trellis run [dir] [--assign T-ID:codex:model,T-ID:dsh:configured] [--max-rounds <n>] [--timeout-ms <n>] [--interactive] [--authorize <confirmation>] [--json]'],
-  ui: ['Local read-only Trellis Console.', 'trellis ui [dir] [--port <n>] [--json]'],
+  ui: ['Local Trellis Console (127.0.0.1). Preview, authorize and start, pause dispatch or cancel a run. Charges may apply.', 'trellis ui [dir] [--port <n>] [--json]'],
   'a2a:serve': ['Serve the A2A endpoint.', 'trellis a2a serve [dir] [--port <n>] [--no-cancel]'],
   backup: ['Copy .trellis/ into a new directory with a manifest.', 'trellis backup [dir] --out <directory>'],
   restore: ['Restore .trellis/ from a backup directory.', 'trellis restore [dir] --from <directory> [--force]'],
@@ -1799,14 +1799,14 @@ async function dispatch(args) {
       const taskId = args.positionals[0];
       if (!taskId) throw new UsageError('task claim needs a task id');
       if (!options.by) throw new UsageError('task claim needs --by <role>:<name>');
-      const data = await claimTask(dir, taskId, { by: options.by, paths: options.paths, dryRun: Boolean(options['dry-run']) });
+      const data = await claimTask(dir, taskId, { by: options.by, paths: options.paths, dryRun: Boolean(options['dry-run']), now: Date.now() });
       return { data, exitCode: 0, print: () => printClaim(data) };
     }
     if (subcommand === 'start') {
       const taskId = args.positionals[0];
       if (!taskId) throw new UsageError('task start needs a task id');
       if (!options.by) throw new UsageError('task start needs --by <role>:<name>');
-      const data = await startTask(dir, taskId, { by: options.by, paths: options.paths });
+      const data = await startTask(dir, taskId, { by: options.by, paths: options.paths, now: Date.now() });
       return {
         data,
         exitCode: 0,

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { access } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const appRoot = resolve(process.argv[2] ?? join(root, 'dist/desktop/mac-arm64/Trellis.app'));
+const bundle = appRoot.endsWith('.app') ? join(appRoot, 'Contents/Resources/app.asar') : appRoot;
+const asar = resolve(root, 'scripts/desktop/node_modules/@electron/asar/bin/asar.js');
+const files = execFileSync(process.execPath, [asar, 'list', bundle], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
+for (const expected of ['/desktop/main.mjs', '/desktop/preload.cjs', '/src/remote/deployment/project.mjs', '/src/runtime/project-worker-child.mjs', '/src/remote/panel-assets/index.html', '/src/remote/panel-assets/panel.mjs', '/src/remote/panel-assets/panel.css']) assert(files.includes(expected), 'packaged application is missing ' + expected);
+for (const forbidden of ['/.trellis/', '/.scratch/', '/node_modules/', '/test/']) assert(!files.some(file => file.startsWith(forbidden)), 'unexpected packaged development content ' + forbidden);
+await access(bundle);
+console.log(JSON.stringify({ ok: true, bundle, files: files.length, electron: '45.8.3', node: process.version, packageTargets: process.platform + '/' + process.arch }));

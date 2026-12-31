@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/amsonix/trellis/main/schema/remote-scheduler.schema.json",
+  "title": "Trellis remote scheduler state",
+  "type": "object",
+  "required": ["schemaVersion", "projectId", "fencingCounter", "lastObservedAt", "anchorRevision", "workers", "leases", "receipts", "audit"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "projectId": { "type": "string", "minLength": 1 },
+    "fencingCounter": { "type": "integer", "minimum": 0 },
+    "lastObservedAt": { "type": "integer", "minimum": 0 },
+    "anchorRevision": { "type": "integer", "minimum": 0 },
+    "workers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["workerId", "projects", "actions", "revokedAt"],
+        "properties": {
+          "workerId": { "type": "string", "minLength": 1 },
+          "projects": { "type": "array", "items": { "type": "string" } },
+          "actions": { "type": "array", "items": { "enum": ["pull", "claim", "renew", "upload", "submit", "receipt"] } },
+          "revokedAt": { "type": ["integer", "null"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "leases": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["leaseId", "projectId", "taskId", "workerId", "attemptId", "domains", "fencingToken", "state", "issuedAt", "expiresAt", "ttlMs"],
+        "properties": {
+          "leaseId": { "type": "string", "minLength": 1 },
+          "projectId": { "type": "string", "minLength": 1 },
+          "taskId": { "type": "string", "minLength": 1 },
+          "workerId": { "type": "string", "minLength": 1 },
+          "attemptId": { "type": "string", "minLength": 1 },
+          "domains": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "fencingToken": { "type": "integer", "minimum": 1 },
+          "state": { "enum": ["active", "frozen", "stopped", "submitted"] },
+          "issuedAt": { "type": "integer", "minimum": 1 },
+          "expiresAt": { "type": "integer", "minimum": 1 },
+          "ttlMs": { "type": "integer", "minimum": 1 },
+          "deadlineAt": { "type": "integer", "minimum": 1 },
+          "stoppedAt": { "type": ["integer", "null"] },
+          "submittedAt": { "type": ["integer", "null"] },
+          "board": {
+            "type": "object",
+            "required": ["reportId", "evidenceIds"],
+            "properties": {
+              "reportId": { "type": "string", "pattern": "^RP-[0-9]+$" },
+              "evidenceIds": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^EV-" } }
+            },
+            "additionalProperties": false
+          },
+          "taskHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "baseRef": { "type": "string", "pattern": "^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "receipts": { "type": "object", "additionalProperties": { "type": "object", "required": ["digest", "value"] } },
+    "audit": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sequence", "action", "workerId", "outcome", "code", "taskId", "attemptId", "leaseId", "fencingToken", "at"],
+        "properties": {
+          "sequence": { "type": "integer", "minimum": 1 },
+          "action": { "type": "string", "minLength": 1 },
+          "workerId": { "type": "string", "minLength": 1 },
+          "outcome": { "enum": ["accepted", "refused"] },
+          "code": { "type": ["string", "null"] },
+          "taskId": { "type": ["string", "null"] },
+          "attemptId": { "type": ["string", "null"] },
+          "leaseId": { "type": ["string", "null"] },
+          "fencingToken": { "type": ["integer", "null"] },
+          "at": { "type": "integer", "minimum": 1 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -13,19 +13,23 @@ const errors = new Set(['HOST_START', 'HOST_EXIT', 'HOST_IO', 'HOST_PROTOCOL', '
   'TIMEOUT', 'CANCELED', 'STOP_UNCONFIRMED', 'NEEDS_USER', 'HANDOFF_INCOMPLETE', 'ROUND_LIMIT']);
 const failure = code => Object.assign(Error(code), { code });
 
-export async function runtimeNext(root) {
+export async function runtimeNext(root, batch = 2) {
   await assertCanonicalBoard(root);
-  return nextAction(root, 'executor', { batch: 2, context: true });
+  return nextAction(root, 'executor', { batch, context: true });
 }
 
 // A host terminal message and zero exit are insufficient. Recheck the board,
 // current evidence, and readability of the report before passing references on.
-async function handoff(root, taskId, actor) {
+async function handoff(root, taskId, actor, workspace) {
   const task = (await parseTasks(root)).tasks.find(t => t.id === taskId);
   if (task?.status !== 'done') throw failure('HANDOFF_INCOMPLETE');
   const { checks, items } = await inspectTaskEvidence(root, taskId, { task, preview: evidencePreview(root) });
   const evidenceIds = items.filter(e => e.verdict === 'pass' && (!actor || e.producedBy === actor)).map(e => e.id);
   const report = (await listTaskReports(root, { taskId })).at(-1);
+  if (workspace && !items.some(e => e.producedBy === actor && e.verdict === 'pass' && !e.retracted &&
+      e.verificationLevel === 'machine' && e.command?.startsWith('cd ' + workspace + ' && '))) {
+    throw failure('HANDOFF_INCOMPLETE');
+  }
   if (hasBlocking(checks) || !evidenceIds.length || !report || (actor && report.by !== actor) ||
       !(await readTaskReport(root, report.id)).text.trim()) throw failure('HANDOFF_INCOMPLETE');
   return { taskId, reportId: report.id, evidenceIds };
@@ -77,7 +81,7 @@ async function execute(root, attempt, task, adapter, options, observation) {
     signal.throwIfAborted();
     dispatch.signal.throwIfAborted();
     if (active || ++rounds > maxRounds || channel.terminal) throw failure('ROUND_LIMIT');
-    active = runProcess(spec, { root, attemptId, signal });
+    active = runProcess(spec, { root:options.cwd ?? root, attemptId, signal });
     try { await active; } finally { active = null; }
   }
   try {
@@ -87,12 +91,12 @@ async function execute(root, attempt, task, adapter, options, observation) {
     dispatch.signal.throwIfAborted();
     const aborted = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
     const emit = (kind, payload = {}, id) => receive(channel.make(kind, payload, id));
-    const operation = adapter({ root, runId, attemptId, taskId, actor, host, model, task,
+    const operation = adapter({ root:options.cwd ?? root, workspace:attempt.workspace, runId, attemptId, taskId, actor, host, model, task,
       upstream, signal, maxRounds, receive, emit, process: launch });
     await Promise.race([operation, aborted]);
     if (active) await active;
     if (channel.terminal !== 'result') throw failure('HOST_PROTOCOL');
-    Object.assign(attempt, await handoff(root, taskId, actor));
+    Object.assign(attempt, await handoff(root, taskId, actor, attempt.workspace));
     signal.throwIfAborted();
     attempt.phase = 'completed';
   } catch (error) {
@@ -114,12 +118,18 @@ async function execute(root, attempt, task, adapter, options, observation) {
 // The caller supplies trusted, fixed adapters. Authorization is scoped to this
 // invocation and a frozen set of task/host/model tuples. No ledger writes here.
 export async function coordinate(root, {
-  assignments = [], adapters = {}, authorized = false, answer, signal, timeoutMs = 120000, maxRounds = 4
+  assignments = [], adapters = {}, authorized = false, answer, signal, onControl, timeoutMs = 120000, maxRounds = 4,
+  project, workspaces
 } = {}) {
   const runId = runToken('run');
   // A human pause closes both launch points immediately. It does not cancel
   // sibling processes already running under their own attempt signals.
   const dispatch = new AbortController();
+  const controls = Object.freeze({
+    runId,
+    pause() { if (!dispatch.signal.aborted) dispatch.abort(failure('NEEDS_USER')); }
+  });
+  onControl?.(controls);
   const attempts = [];
   const result = (phase, needsUser = false) => ({ runId, phase, needsUser, attempts });
   const remaining = new Map();
@@ -137,11 +147,13 @@ export async function coordinate(root, {
   let observation;
   try {
     while (true) {
-      const next = await runtimeNext(root);
+      if (dispatch.signal.aborted) return result('waiting', true);
+      const next = await runtimeNext(root,project?.maxConcurrency);
       if (signal?.aborted) return result('stopped');
       if (next.needsUser || next.kind !== 'tasks') return result('waiting', true);
       const selected = next.source === 'ready' ? next.tasks.filter(t => remaining.has(t.id)) : [];
       if (authorized !== true) return { ...result('preview'), candidates: selected.map(t => t.id) };
+      if (project && selected.length !== remaining.size) return result('waiting',true);
       if (!selected.length) return result('waiting');
       observation ??= await observeRun(root, runId, attempts);
       const tasks = (await parseTasks(root)).tasks;
@@ -155,13 +167,22 @@ export async function coordinate(root, {
         const attempt = { runId, attemptId, taskId: task.id, actor: 'executor:runtime-' + attemptId.slice(8),
           host, requested: model, resolved: null, verified: false, phase: 'starting', code: null,
           startedAt, deadline: startedAt + timeoutMs };
+        const checkout = workspaces?.get(task.id);
+        if (project) {
+          if (!checkout) throw failure('HANDOFF_INCOMPLETE');
+          attempt.workspace = checkout.relative;
+          attempt.baseRef = project.baseRef;
+        }
         attempts.push(attempt);
-        return { task, adapter, attempt };
+        return { task, adapter, attempt, cwd:checkout?.cwd };
       });
       await observation.publish();
       const options = { answer, signal, dispatch, timeoutMs, maxRounds };
-      await Promise.all(batch.map(({ task, adapter, attempt }) => execute(root, attempt, task, adapter, options, observation)));
-      if (attempts.some(a => a.code)) return result('stopped', dispatch.signal.aborted);
+      await Promise.all(batch.map(({ task, adapter, attempt, cwd }) => execute(root, attempt, task, adapter, { ...options, cwd }, observation)));
+      // Even a concurrent pause must surface a host that may still be running.
+      if (attempts.some(a => a.code === 'STOP_UNCONFIRMED')) return result('unknown', true);
+      if (dispatch.signal.aborted) return result('waiting', true);
+      if (attempts.some(a => a.code)) return result('stopped');
       if (!remaining.size) return result('completed');
     }
   } finally {

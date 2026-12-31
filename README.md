@@ -102,10 +102,25 @@ node bin/trellis.mjs run --dir "$demo" --json
 node bin/trellis.mjs ui --dir "$demo" --port 0
 ```
 
-Open the printed `http://127.0.0.1` URL with its assigned port. `trellis ui` is read-only.
-The foreground tab polls every two seconds. Check the stage and next action,
-follow an Inbox task, then search by ID or filter by status to inspect its lease,
-criteria, evidence and reports. An empty board has no tasks to dispatch.
+Open the printed `http://127.0.0.1` URL with its assigned port. The foreground
+tab polls the board every two seconds. Check the stage and next action, follow an
+Inbox task, then search by ID or filter by status to inspect its lease, criteria,
+evidence and reports. An empty board has no tasks to dispatch.
+
+The Runtime control section can preview and start a local assignment, then pause
+dispatch or cancel the active run. Enter assignments in the CLI form
+`T-001:codex:model-id` or `T-001:dsh:configured`. Preview creates a short-lived
+one-use authorization bound to the current `next` candidates, task scopes,
+host/model choices and run limits. Start uses that same authorization path as
+`trellis run --assign ... --authorize ...`. Each accepted or refused control
+action is recorded in the project audit ledger as `operator:local`, with task
+IDs, write domains, a redacted plan digest and outcome. It does not record the
+OS account or arbitrary request input. Pause blocks later dispatch and
+leaves already running hosts in flight. Cancel signals the active process tree
+and reports completion only after process exit is observed. Inspect leases and
+evidence after an unconfirmed stop. The Console remains bound to IPv4 loopback,
+and does not provide remote workers or multi-user access.
+
 Stop with Ctrl-C. Restart on the same port to reconnect the open page.
 
 `trellis run` previews fresh executor candidates. Supplying `--assign` alone still
@@ -120,8 +135,8 @@ The upstream host turns overlapped by 27.634 seconds. This does not establish
 simultaneous model inference. The downstream result was `(19 + 4) × 6 = 138`.
 Changing either input invalidated that answer. Gate approvals are separate.
 
-See the [offline walkthrough](examples/agent-handoff.md),
-[host setup and limits](examples/host-orchestrator.md) and [security model](docs/security-model.md).
+See the [local Runtime control walkthrough](examples/local-runtime-control.md),
+the [offline handoff walkthrough](examples/agent-handoff.md), [host setup and limits](examples/host-orchestrator.md) and [security model](docs/security-model.md).
 
 ## What it creates
 
@@ -879,8 +894,9 @@ Two related paths share one ledger; use the first unless you need the second:
 5. **Write domains are explicit.** `task claim` acquires a lease over the task's
    scope; `guard commit --staged` refuses paths outside the scope or leased by
    another task. `--observe` records what it would block without blocking.
-6. **Local operation.** The optional Console reads the project. The foreground
-   Runtime dispatches approved assignments. Both use the existing file ledger.
+6. **Local operation.** The optional Console reads project state and sends
+   protected local Runtime controls. The foreground Runtime dispatches approved
+   assignments. Both use the existing file ledger.
 7. **A gate must be able to fail.** Every check has a negative control in
    `test/`; a check that cannot fail is not a check.
 8. **One board, one owner.** A linked worktree shares refs but not files; only
@@ -943,3 +959,7 @@ project, and nothing here depends on it at runtime.
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
+
+## Desktop client
+
+Trellis includes an unsigned Electron desktop client for opening an existing local project center. See [the desktop client guide](docs/desktop-client.md) for development and Windows/macOS build commands. The initial desktop delivery does not include code signing, public distribution or automatic updates.

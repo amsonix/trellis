@@ -1716,7 +1716,7 @@ export async function reapLeases(root, { by, olderThanHours = 24, reason = null,
   };
 }
 
-export async function claimTask(root, taskId, { by, paths, dryRun = false } = {}) {
+export async function claimTask(root, taskId, { by, paths, dryRun = false, now = null } = {}) {
   const actor = parseActor(by);
   const state = await loadState(root);
   if (process.env.TRELLIS_STRICT === '1' && !gateSatisfied(state, 'G4')) {
@@ -1779,7 +1779,7 @@ export async function claimTask(root, taskId, { by, paths, dryRun = false } = {}
   }
   const leaseDomains = requested.length > 0 ? requested : task.scope;
   if (dryRun) {
-    const conflicts = await leaseConflicts(root, { taskId, domains: leaseDomains });
+    const conflicts = await leaseConflicts(root, { taskId, domains: leaseDomains, now });
     if (conflicts.length > 0) {
       throw new RefusedError(
         'LEASE_CONFLICT',
@@ -1809,7 +1809,7 @@ export async function claimTask(root, taskId, { by, paths, dryRun = false } = {}
     });
   }
 
-  const lease = await acquireLease(root, { taskId, actor: actor.raw, domains: leaseDomains });
+  const lease = await acquireLease(root, { taskId, actor: actor.raw, domains: leaseDomains, now });
   const takenOver = task.status === 'in_progress';
   if (takenOver) {
     appendAudit(state, 'task.taken_over', actor, {
@@ -1865,7 +1865,7 @@ export async function resolveActiveTask(root, { session = null, actor = null } =
 // unchanged. The lease remains the lock and the claim audit remains the record;
 // the session pointer below is only a projection that lets this session omit a
 // repeated task id.
-export async function startTask(root, taskId, { by, paths = null } = {}) {
+export async function startTask(root, taskId, { by, paths = null, now = null } = {}) {
   if (!taskId) throw new UsageError('task start needs a task id');
   const actor = parseActor(by);
   const { tasks } = await parseTasks(root);
@@ -1913,7 +1913,7 @@ export async function startTask(root, taskId, { by, paths = null } = {}) {
   }
   let claimed;
   try {
-    claimed = await claimTask(root, taskId, { by, paths });
+    claimed = await claimTask(root, taskId, { by, paths, now });
   } catch (error) {
     if (session) {
       if (previous) {

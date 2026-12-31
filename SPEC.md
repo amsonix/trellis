@@ -41,13 +41,22 @@ It answers five questions at every moment:
 ### Local clients
 
 - `trellis ui [dir] [--port <n>]` serves one initialized project on `127.0.0.1`.
-  Port zero requests an available port. Only GET and HEAD on fixed resources
-  are supported. `/api/v1/snapshot` requires `X-Trellis-Console: 1` and the
+  Port zero requests an available port. Static resources and the snapshot accept
+  only GET and HEAD. `/api/v1/snapshot` requires `X-Trellis-Console: 1` and the
   matching Host. Any Origin must match the service. Cross-site requests fail.
-  The server must leave evidence, leases, audit and locks untouched. It compares
+  Snapshot reads leave evidence, leases, audit and locks untouched. It compares
   input manifests around the read and retries once within a two-second budget.
   A detected unstable read returns 503. This check cannot guarantee isolation
   from edits that are reversed between reads.
+- Local controls under `/api/v1/control/` use the same Host and Console header.
+  GET session supplies a rotating nonce and GET status reads the current run.
+  POST preview, start, pause and cancel require an exact same-origin Origin and
+  a single-use `X-Trellis-Console-CSRF` header. Control decisions are audited.
+  A preview can store a pending confirmation without launching a host. Start
+  rechecks the plan and consumes a five-minute, single-use confirmation as in
+  the CLI. Pause blocks new dispatch. Cancel targets the current run. If exit
+  cannot be confirmed, the run remains unknown and requires operator inspection.
+  These controls assume a trusted local machine. Never forward the port.
 - The foreground page polls every two seconds without overlapping requests.
   A failed request signals loss of freshness. A sample expires after eight
   seconds. Retained rows remain historical until a newer sample arrives.

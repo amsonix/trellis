@@ -1,0 +1,50 @@
+appId: org.amsonix.trellis
+productName: Trellis
+publish: null
+asar: true
+compression: maximum
+electronVersion: 45.8.3
+electronFuses:
+  resetAdHocDarwinSignature: true
+  runAsNode: true
+  enableNodeCliInspectArguments: false
+  enableNodeOptionsEnvironmentVariable: false
+  grantFileProtocolExtraPrivileges: false
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: false
+directories:
+  output: dist/desktop
+files:
+  - desktop/**/*
+  - scripts/desktop/worker-smoke-child.mjs
+  - src/**/*
+  - bin/**/*
+  - templates/**/*
+  - skills/**/*
+  - package.json
+  - README.md
+  - README.zh.md
+  - SPEC.md
+  - SPEC.zh.md
+  - LICENSE
+  - '!**/*.test.mjs'
+  - '!**/test/**'
+  - '!**/.trellis/**'
+  - '!**/.scratch/**'
+  - '!**/node_modules/**'
+mac:
+  identity: null
+  target:
+    - target: dmg
+  category: public.app-category.developer-tools
+win:
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch: [x64]
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

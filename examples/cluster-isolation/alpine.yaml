@@ -1,0 +1,33 @@
+vmType: vz
+arch: aarch64
+memory: 2GiB
+cpus: 2
+disk: 6GiB
+images:
+- location: "https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/cloud/alpine-3.23.8-aarch64-uefi-cloudinit-r0.qcow2"
+  arch: aarch64
+  digest: sha512:bd1347e5d9647c581a8671e654c0f0702b5adf27c133907d9622ade39b6dd51688cecf0745f5bf408088372932d981346e3eaa86a30e6396ab088b3e5dc62452
+user:
+  name: trellis
+  home: /home/trellis
+  shell: /bin/sh
+mounts: []
+containerd:
+  system: false
+  user: false
+ssh:
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+propagateProxyEnv: false
+portForwards:
+- guestIP: 0.0.0.0
+  guestIPMustBeZero: false
+  proto: any
+  guestPortRange: [1,65535]
+  ignore: true
+provision:
+- mode: system
+  script: |
+    #!/bin/sh
+    set -eu
+    apk add --no-cache nodejs git openssl

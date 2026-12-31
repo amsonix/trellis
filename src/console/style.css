@@ -93,3 +93,10 @@ input { min-width:90px; width:34% }
 }
 .attempt + .attempt { border-top:1px solid var(--line); margin-top:12px; padding-top:8px }
 .attempt code { color:var(--dim); font-size:11px }
+.controls { margin:16px 0; }
+.controls label { display:grid; gap:6px; max-width:520px; font-size:13px; }
+.controls input { width:100%; box-sizing:border-box; }
+.control-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.control-actions button { border:1px solid var(--line); border-radius:6px; background:#22242d; color:var(--ink); padding:8px 12px; cursor:pointer; }
+.control-actions button:disabled { opacity:.45; cursor:not-allowed; }
+#control-status { overflow-wrap:anywhere; }

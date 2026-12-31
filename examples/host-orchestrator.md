@@ -14,14 +14,15 @@ model name and the project directory. Run from a checkout with these changes.
 ```sh
 node bin/trellis.mjs next --dir "$demo" --role executor --batch 2 --context --json
 node bin/trellis.mjs run --dir "$demo" --json
-node bin/trellis.mjs run --dir "$demo" --assign T-001:codex:MODEL,T-002:dsh:configured,T-003:dsh:configured --max-rounds 4 --timeout-ms 120000 --json
+node bin/trellis.mjs run --dir "$demo" --assign T-001:codex:MODEL,T-002:dsh:configured --max-rounds 4 --timeout-ms 120000 --json
 ```
 
-The empty README fixture is only for viewing. On a prepared board, review the
-selected and deferred assignments, scopes, host versions and limits. Deferred
-work may start later in the same run after a new readiness check. A missing
-host cannot launch. For an old evidence or lease ledger, back it up and review
-normal CLI migration before retrying. Preview deliberately refuses old formats.
+The empty README fixture is only for viewing. Assign each task at most once
+and only from the current ready `next.tasks` batch. Stop on `needsUser`. In this
+example T-003 depends on T-001 and T-002. Including it now would invalidate
+the entire plan before either host starts. A missing host cannot launch. For
+an old evidence or lease ledger, back it up and review normal CLI migration
+before retrying. Preview deliberately refuses old formats.
 
 ## Authorization and stop conditions
 
@@ -31,11 +32,15 @@ normal CLI migration before retrying. Preview deliberately refuses old formats.
   package metadata. Independently check unknown versions. No real invocation
   is needed for the [offline tests](agent-handoff.md).
 - Only with permission, repeat the assigned preview with `--authorize <confirmation>`
-  using its returned value. No confirmation is issued without a ready assignment.
-  Re-preview any changed inputs. The digest confirms the plan and can repeat.
-  It does not enforce a monetary cap. Defaults are four rounds and 120000 ms
-  per attempt. Use `--interactive` on a terminal without `--json` in both commands
-  for ordinary replies. An empty reply pauses work. Never enter a secret.
+  using the returned `data.confirmation`. This one-use token expires after five
+  minutes (`data.confirmationExpiresAt`) and is consumed before dispatch. A
+  preview without assignments returns no token. The exact ordered candidate
+  snapshot, assigned task content and scopes, host versions, model requests,
+  interactive mode and limits must still match. Preview and review again after
+  any change or expiry. The token enforces no monetary cap.
+  Defaults are four rounds and 120000 ms per attempt. For ordinary replies,
+  use `--interactive` on a terminal without `--json` in both commands. An empty
+  reply pauses work. Never enter a secret.
 - Codex uses `app-server --listen stdio://` with an ephemeral thread. A route
   mismatch pauses dispatch. DSH uses `headless --json -` with stdin and resumes
   the session for replies. Only `configured` is supported for DSH. Operator
@@ -45,11 +50,33 @@ normal CLI migration before retrying. Preview deliberately refuses old formats.
   before passing references downstream. Decisions and permission requests stop
   new dispatch. On Ctrl-C, timeout or failure inspect the child processes,
   `trellis lease status` and task evidence before any manual recovery. There is
-  no automatic paid retry or coordinator lease release.
+  no automatic paid retry or coordinator lease release. If an attempt reports
+  `STOP_UNCONFIRMED`, the run returns `unknown` with `needsUser: true`, even
+  during a pause. Confirm that the process tree exited before reassigning work.
+
+## Hand off to the dependent task
+
+After both upstream tasks finish, check their evidence and reports and refresh
+the candidate set. Run the final preview below only if T-003 is now ready.
+
+```sh
+node bin/trellis.mjs verify T-001 --dir "$demo"
+node bin/trellis.mjs verify T-002 --dir "$demo"
+node bin/trellis.mjs task reports T-001 --dir "$demo"
+node bin/trellis.mjs task reports T-002 --dir "$demo"
+node bin/trellis.mjs next --dir "$demo" --role executor --batch 2 --context --json
+node bin/trellis.mjs run --dir "$demo" --assign T-003:dsh:configured --max-rounds 4 --timeout-ms 120000 --json
+```
+
+Review and authorize this second run separately with its own confirmation.
+The coordinator requires both dependencies to be `done` with passing evidence
+and readable reports before launching the downstream host. T-003 reads those
+reports and consumes both artifacts. A missing handoff stops dispatch for T-003.
 
 ## Third authorized trial (2026-12-29)
 
-An independent review (RP-026) confirmed the handoff in this single run.
+An independent review (RP-026) confirmed the handoff in this historical single
+run. The current CLI uses the two separately authorized runs described above.
 Each task took one host turn. The adapters recorded `verified: false` for all
 three. The review used separate receipts and left those observations unchanged.
 Gate approvals follow the usual process. A new run needs fresh authorization.
@@ -74,8 +101,8 @@ negative controls. These checks alone cannot verify which models ran.
 
 ## Verifying a new trial
 
-For acceptance, an independent verifier must correlate
-one run, overlapping upstream execution intervals, anonymous attempt and session
+To check the two-run workflow, an independent verifier should correlate
+both run IDs, overlapping upstream execution intervals, anonymous attempt and session
 references, two host versions, two distinct effective model IDs from trusted
 execution receipts, and task, report and evidence IDs. Verify that the downstream
 artifact consumes both inputs and fails when either input changes. Preserve only
@@ -91,13 +118,13 @@ Trellis selects ready work. The external host chooses who executes it.
 
 Delegate only when all of these hold:
 
-1. `trellis next --batch N --role <role> --context --json` returns `kind: "tasks"`
-   with `N > 1`.
+1. `trellis next --batch N --role <role> --context --json` returns `kind: "tasks"`,
+   `source: "ready"`, `needsUser: false` and more than one candidate.
 2. The host exposes a subagent primitive.
 3. You can give each subagent the same project directory (`--dir`).
 
-If the host has no subagent primitive, run the batch sequentially. Do not fake
-parallelism by claiming several tasks in one agent.
+If the host has no subagent primitive, run one task at a time and refresh
+`next` after each finish.
 
 ## Parent responsibilities
 
@@ -162,7 +189,7 @@ Do not use the A2A endpoint for dispatch: `message/send` is refused by design an
 | `LEASE_CONFLICT` at claim | Do not retry from the board; re-run `next` (the batch may be stale) |
 | `PARENT_HAS_OPEN_CHILDREN` | The child is derived from a parent that is itself active; finish the child first or pick another candidate |
 | work failed, fail evidence added | Leave it; the task stays open. A human/reviewer retracts or reopens |
-| child crashed, lease still held | `trellis lease reap --older-than <h>` (human/coordinator) or `task recover` |
+| child crashed, lease still held | Verify process tree exit before recovery. Inspect `trellis lease status` and ask a human or coordinator to review `task recover`. |
 | child reports done without evidence | Check `trellis verify <T-NNN>` and leave the task open |
 | all children finished | Parent runs `next` again; it does not summarise into a fake done |
 

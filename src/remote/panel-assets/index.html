@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Trellis · Agent 工作区</title>
+  <link rel="stylesheet" href="/panel.css">
+</head>
+<body>
+<header class="line">
+  <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3h18M3 10h18M6 3l6 18 6-18M12 3v18"/></svg>
+  <strong>Trellis</strong><span id="mode">本机集群</span>
+  <span id="connection" class="push" role="status">正在连接</span>
+  <time id="clock"></time>
+  <button id="refresh" class="icon" type="button" title="刷新项目状态" aria-label="刷新项目状态">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>
+  </button>
+</header>
+<main class="workspace">
+  <section class="agent-workspace" aria-label="Agent 会话中心">
+    <aside id="session-sidebar" class="session-sidebar" aria-label="会话列表">
+      <div class="line"><strong>会话</strong><button id="close-sessions" type="button" class="drawer-close push" aria-label="关闭会话列表">关闭</button></div>
+      <button id="new-session" class="primary new-session" type="button">＋ 新建会话</button>
+      <div class="sidebar-label">最近会话</div>
+      <nav id="session-list" aria-label="最近会话"></nav>
+      <div class="sidebar-footer">会话保存在当前窗口</div>
+    </aside>
+    <section class="session-main" aria-labelledby="workspace-title">
+      <div class="session-toolbar line">
+        <button id="toggle-sessions" type="button" class="icon" aria-controls="session-sidebar" aria-label="会话列表" title="会话列表">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+        </button>
+        <h1 id="workspace-title">新会话</h1>
+        <nav class="view-tabs" aria-label="工作区视图">
+          <button type="button" data-view="chat" aria-current="page">会话</button>
+          <button type="button" data-view="activity">活动</button>
+          <button type="button" data-view="review">审阅</button>
+        </nav>
+        <button id="agent-clear" class="push" type="button">清空消息</button>
+        <button id="toggle-inspector" type="button" class="line" aria-controls="inspector" title="运行检查器">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>检查器
+        </button>
+      </div>
+      <div id="agent-messages" class="agent-messages" role="log" aria-label="会话消息" tabindex="0"></div>
+      <section id="activity-view" class="workspace-view" aria-label="运行活动" hidden>
+        <h2>运行活动</h2><p class="empty">选择活动视图后刷新运行状态。</p>
+        <div id="activity-list"></div>
+      </section>
+      <section id="review-view" class="workspace-view" aria-label="变更审阅" hidden>
+        <h2>任务变更与验收</h2>
+        <p id="review-baseline" class="muted">差异只读查看，范围和基线会明确显示。</p>
+        <pre id="review-diff" class="review-diff">从活动中选择一项任务以查看审阅信息。</pre>
+        <div id="review-evidence"></div>
+        <form id="review-feedback" class="review-feedback">
+          <label for="feedback-path">文件路径（可选）</label><input id="feedback-path" maxlength="240" autocomplete="off">
+          <label for="feedback-line">行号（可选）</label><input id="feedback-line" type="number" min="1" max="1000000">
+          <label for="feedback-comment">反馈</label><textarea id="feedback-comment" maxlength="1000" rows="3" required placeholder="描述需要调整的地方"></textarea>
+          <button class="primary" type="submit">提交反馈并重新规划</button>
+          <small id="feedback-status" role="status"></small>
+        </form>
+      </section>
+      <template id="welcome">
+        <div class="welcome">
+          <svg class="welcome-mark" width="44" height="44" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 3h18M3 10h18M6 3l6 18 6-18M12 3v18"/></svg>
+          <h2>今天想完成什么？</h2>
+          <p>告诉我你的目标。我会先列出候选任务或拟定计划，等你授权后再启动。</p>
+          <div class="suggestions">
+            <button type="button">有哪些任务？</button>
+            <button type="button">安排高优先级任务</button>
+            <button type="button">并行处理两项任务</button>
+          </div>
+        </div>
+      </template>
+      <form id="agent-form" class="agent-form">
+        <div class="composer">
+          <textarea id="agent-input" rows="2" maxlength="2000" aria-label="给 Trellis Agent 发送消息" aria-describedby="agent-status" placeholder="描述目标，或输入任务编号…"></textarea>
+          <div class="composer-tools line">
+            <span>本机规划 · 默认离线</span><span class="push" id="shortcut">Ctrl + Enter</span>
+            <button id="agent-send" class="primary" type="submit">发送 ↑</button>
+          </div>
+        </div>
+        <small id="agent-status" class="agent-status" role="status">就绪</small>
+      </form>
+    </section>
+    <aside id="inspector" class="inspector" aria-label="运行检查器">
+      <div class="inspector-heading line"><h2>运行检查器</h2><button id="close-inspector" type="button" class="drawer-close push" aria-label="关闭运行检查器">关闭</button></div>
+      <section class="inspector-section" aria-labelledby="agent-plan-title">
+        <div class="line"><h3 id="agent-plan-title">当前计划</h3><span id="agent-plan-state" class="state push">未生成</span></div>
+        <div id="agent-plan-card"></div>
+        <button id="agent-confirm" class="primary" type="button" disabled>授权并启动本次运行</button>
+      </section>
+      <section id="agent-timeline" class="inspector-section agent-timeline">
+        <div class="line"><h3>运行状态</h3><button id="agent-refresh" class="push" type="button" disabled>刷新</button></div>
+        <div class="timeline-body"></div>
+      </section>
+    </aside>
+    <div id="drawer-backdrop" hidden></div>
+  </section>
+  <details class="ops-details"><summary>机器与调度控制</summary><p id="hint"></p>
+  <section aria-labelledby="machines"><h2 id="machines">执行机器 <small id="online"></small></h2>
+    <div id="workers"></div>
+  </section>
+  <section aria-labelledby="queue"><h2 id="queue">任务队列 <small id="total"></small></h2>
+    <p id="notice" role="status"></p>
+    <div id="tasks"></div>
+    <div id="runtime" hidden>
+      <div class="line"><strong id="phase"></strong><code id="run"></code>
+        <button id="pause" class="push">暂停派发</button><button id="stop">取消运行</button></div>
+      <div class="line" id="limits">
+        <label>最多轮次 <input id="rounds" type="number" value="4" min="1" max="100" required></label>
+        <label>每项时限（秒） <input id="timeout" type="number" value="120" min="1" max="2147483" required></label>
+        <button id="batch" class="primary push">预览本次运行</button>
+      </div>
+    </div>
+  </section></details>
+</main>
+<dialog aria-labelledby="action" aria-describedby="details">
+  <h2 id="action">确认分配任务？</h2>
+  <div id="details"><p id="subject"></p><p id="target"></p>
+    <small id="risk">确认后，中心将下发这一个任务。此预览在 60 秒后失效。</small>
+  </div>
+  <div class="line"><button type="button" class="push" id="cancel" autofocus>取消</button><button class="primary" type="button" id="confirm">确认分配</button></div>
+</dialog>
+<script type="module" src="/panel.mjs"></script>
+</body></html>
