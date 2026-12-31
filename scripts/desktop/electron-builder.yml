@@ -50,6 +50,7 @@ nsis:
   createStartMenuShortcut: true
 linux:
   category: Development
+  executableName: trellis
   target:
     - target: AppImage
       arch: [x64]
