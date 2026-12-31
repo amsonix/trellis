@@ -5,7 +5,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const builder = resolve(root, 'scripts/desktop/node_modules/electron-builder/cli.js');
 
 export function desktopBuildArguments(target, platform = process.platform) {
-  const argsByTarget = { dir: ['--dir'], mac: ['--mac', 'dmg'], win: ['--win', 'nsis'], linux: ['--linux', 'AppImage', 'deb'] };
+  const argsByTarget = { dir: ['--dir'], mac: ['--mac', 'dmg'], win: ['--win', 'nsis'], linux: ['--linux'] };
   if (!Object.hasOwn(argsByTarget, target)) throw new Error('Usage: node scripts/desktop/build.mjs <dir|mac|win|linux>');
   if (target === 'mac' && platform !== 'darwin') throw new Error('macOS packages must be built on macOS');
   if (target === 'win' && platform !== 'win32') throw new Error('Windows packages must be built on Windows');

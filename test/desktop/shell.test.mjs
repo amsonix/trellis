@@ -67,7 +67,7 @@ test('packaged desktop smoke mode requires explicit CI markers and project argum
 });
 
 test('Linux x64 build selects AppImage and deb on Linux and refuses another host', () => {
-  assert.deepEqual(desktopBuildArguments('linux','linux'),['--linux','AppImage','deb']);
+  assert.deepEqual(desktopBuildArguments('linux','linux'),['--linux']);
   assert.throws(() => desktopBuildArguments('linux','darwin'),/must be built on Linux/u);
   assert.throws(() => desktopBuildArguments('unknown','linux'),/Usage:/u);
 });
