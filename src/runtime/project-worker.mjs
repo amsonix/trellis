@@ -5,13 +5,19 @@ import { sha256 } from '../core/util.mjs';
 const failure = code => Object.assign(Error(code),{ code });
 const fields = { preview:['assign','maxRounds','timeoutMs','previewDigest','expiresAt'], start:['confirmation'], pause:['runId'], cancel:['runId'], status:[] };
 
+export function projectWorkerEnvironment(source = process.env, isElectron = Boolean(process.versions.electron)) {
+  const env = {};
+  for (const key of ['PATH','SystemRoot','ComSpec','CODEX_HOME','DSH_HOME','DEEPSEEK_API_KEY']) {
+    if (source[key]) env[key] = source[key];
+  }
+  if (isElectron) env.ELECTRON_RUN_AS_NODE = '1';
+  return env;
+}
+
 // One long-lived Worker owns one Runtime and its in-memory approval/stop state.
 export async function startProjectWorker({ root, maxConcurrency = 3 }) {
   if (![1,2,3].includes(maxConcurrency)) throw failure('INVALID_CAPACITY');
-  const env = {};
-  for (const key of ['PATH','SystemRoot','ComSpec','CODEX_HOME','DSH_HOME','DEEPSEEK_API_KEY']) {
-    if (process.env[key]) env[key] = process.env[key];
-  }
+  const env = projectWorkerEnvironment();
   const cwd = await realpath(root);
   const child = fork(new URL('./project-worker-child.mjs',import.meta.url),[String(maxConcurrency)],{
     cwd,env,execArgv:[],stdio:['ignore','ignore','ignore','ipc'],windowsHide:true

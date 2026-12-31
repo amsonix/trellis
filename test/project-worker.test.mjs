@@ -8,7 +8,7 @@ import { join, resolve, delimiter } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { approveGate } from '../src/core/mutations.mjs';
 import { acquireLease, leaseStatus } from '../src/core/lease.mjs';
-import { startProjectWorker } from '../src/runtime/project-worker.mjs';
+import { projectWorkerEnvironment, startProjectWorker } from '../src/runtime/project-worker.mjs';
 import { cleanup, makeProject, replace, write } from './helpers.mjs';
 
 const testHost = process.platform === 'win32' ? test.skip : test;
@@ -110,6 +110,12 @@ async function until(read) {
 
 test('invalid project capacity is refused before forking',async () => {
   for (const maxConcurrency of [0,4,2.5,'3']) await assert.rejects(startProjectWorker({ maxConcurrency }),{code:'INVALID_CAPACITY'});
+});
+
+test('Electron project workers receive RunAsNode without inheriting unrelated environment',() => {
+  const source = { PATH:'/bin', ELECTRON_RUN_AS_NODE:'0', SECRET_SENTINEL:'hidden' };
+  assert.deepEqual(projectWorkerEnvironment(source,true),{ PATH:'/bin', ELECTRON_RUN_AS_NODE:'1' });
+  assert.deepEqual(projectWorkerEnvironment(source,false),{ PATH:'/bin' });
 });
 
 testHost('three concurrent Codex/DSH stubs share one board and retain distinct detached checkouts',async t => {

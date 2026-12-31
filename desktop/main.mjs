@@ -37,6 +37,11 @@ export function desktopWindowOptions(preload = preloadPath) {
   };
 }
 
+export function desktopSmokeProject(_argv = process.argv, env = process.env) {
+  if (env.CI !== 'true' || env.GITHUB_ACTIONS !== 'true' || typeof env.TRELLIS_DESKTOP_SMOKE_PROJECT !== 'string') return null;
+  return env.TRELLIS_DESKTOP_SMOKE_PROJECT;
+}
+
 const sessionLoadChannel = 'trellis:agent-sessions:load';
 const sessionSaveChannel = 'trellis:agent-sessions:save';
 const maxSessionFileBytes = 2 * 1024 * 1024;
@@ -143,11 +148,11 @@ export function createDesktopController({ app, BrowserWindow, dialog, ipcMain = 
     return shutdownPromise;
   }
 
-  async function openProject() {
+  async function openProject({ selectedRoot = null } = {}) {
     if (center || window) throw new Error('A Trellis project is already open');
-    const picked = await dialog.showOpenDialog({ properties: ['openDirectory'] });
-    if (picked.canceled) return { canceled: true };
-    const [root] = picked.filePaths ?? [];
+    const picked = selectedRoot === null ? await dialog.showOpenDialog({ properties: ['openDirectory'] }) : null;
+    if (picked?.canceled) return { canceled: true };
+    const [root] = selectedRoot === null ? picked?.filePaths ?? [] : [selectedRoot];
     if (typeof root !== 'string' || root.length === 0) throw new Error('Choose an existing Trellis project directory');
 
     const projectSessions = typeof sessionStore === 'function' ? sessionStore(root) : sessionStore;
@@ -242,6 +247,28 @@ if (process.versions.electron) {
   installProjectMenu({ app, Menu, openProject:() => controller.openProject() });
   controller.installQuitGuard();
   app.whenReady().then(async () => {
+    const smokeProject = desktopSmokeProject();
+    if (smokeProject !== null) {
+      process.stdout.write('Trellis desktop smoke starting\n');
+      try {
+        const result = await controller.openProject({ selectedRoot:smokeProject });
+        process.stdout.write('Trellis desktop smoke window loaded\n');
+        if (result.canceled) throw new Error('Smoke project selection was canceled');
+        const response = await fetch(result.window.webContents.getURL() + 'api/v1/snapshot',{ headers:{ 'X-Trellis-Cluster':'1' } });
+        if (!response.ok) throw new Error('Project center snapshot returned HTTP ' + response.status);
+        const snapshot = await response.json();
+        process.stdout.write('Trellis desktop smoke snapshot loaded\n');
+        if (snapshot.mode !== 'project') throw new Error('Project center did not return project mode');
+        process.stdout.write('Trellis desktop smoke passed: project center loaded\n');
+        await controller.shutdown();
+        app.exit(0);
+      } catch (error) {
+        process.stderr.write('Trellis desktop smoke failed: ' + error.message + '\n');
+        try { await controller.shutdown(); } catch {}
+        app.exit(2);
+      }
+      return;
+    }
     try {
       const result = await controller.openProject();
       if (result.canceled) app.quit();

@@ -42,12 +42,14 @@ jobs:
         run: |
           node scripts/desktop/audit.mjs dist/desktop/mac-arm64/Trellis.app
           node scripts/desktop/worker-smoke.mjs dist/desktop/mac-arm64/Trellis.app/Contents/MacOS/Trellis
+          node scripts/desktop/app-smoke.mjs dist/desktop/mac-arm64/Trellis.app/Contents/MacOS/Trellis
       - name: Audit Windows packaged files
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           node scripts/desktop/audit.mjs dist/desktop/win-unpacked/resources/app.asar
           node scripts/desktop/worker-smoke.mjs dist/desktop/win-unpacked/Trellis.exe
+          node scripts/desktop/app-smoke.mjs dist/desktop/win-unpacked/Trellis.exe
       - name: Upload unsigned package
         uses: actions/upload-artifact@v4
         with:

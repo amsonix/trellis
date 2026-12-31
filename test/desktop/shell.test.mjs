@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtemp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDesktopController, desktopWindowOptions, installProjectMenu, isAllowedCenterUrl } from '../../desktop/main.mjs';
+import { createDesktopController, desktopSmokeProject, desktopWindowOptions, installProjectMenu, isAllowedCenterUrl } from '../../desktop/main.mjs';
 import { createSampleBoard } from '../../src/remote/cluster/fixture.mjs';
 
 class FakeWindow extends EventEmitter {
@@ -55,6 +55,13 @@ test('desktop window has isolated and sandboxed renderer without Node integratio
   assert.equal(options.webPreferences.nodeIntegration, false);
   assert.equal(options.webPreferences.webSecurity, true);
   assert.equal(options.webPreferences.allowRunningInsecureContent, false);
+});
+
+test('packaged desktop smoke mode requires explicit CI markers and project argument', () => {
+  assert.equal(desktopSmokeProject([], { CI:'true', GITHUB_ACTIONS:'true', TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }), '/tmp/project');
+  assert.equal(desktopSmokeProject([], { CI:'true', GITHUB_ACTIONS:'true' }), null);
+  assert.equal(desktopSmokeProject([], { CI:'true', GITHUB_ACTIONS:'false', TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }), null);
+  assert.equal(desktopSmokeProject([], { CI:'false', GITHUB_ACTIONS:'true', TRELLIS_DESKTOP_SMOKE_PROJECT:'/tmp/project' }), null);
 });
 
 test('loopback URL guard accepts only the active center origin', () => {
