@@ -50,6 +50,7 @@ nsis:
   createStartMenuShortcut: true
 linux:
   category: Development
+  artifactName: Trellis-${version}-${arch}.${ext}
   executableName: trellis
   maintainer: Trellis maintainers
   target:
