@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { removeInstallerSmokeDirectory } from './package-audit.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const installer = resolve(process.argv[2] ?? '');
@@ -52,5 +53,5 @@ try {
     throw new Error('Installer smoke is supported only on macOS and Windows');
   }
 } finally {
-  await rm(base,{ recursive:true,force:true });
+  await removeInstallerSmokeDirectory(base);
 }

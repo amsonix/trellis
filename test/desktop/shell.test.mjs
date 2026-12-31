@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDesktopController, desktopSmokeProject, desktopWindowOptions, installProjectMenu, isAllowedCenterUrl } from '../../desktop/main.mjs';
-import { assertPackagedEntries, normalizeAsarFiles } from '../../scripts/desktop/package-audit.mjs';
+import { assertPackagedEntries, normalizeAsarFiles, removeInstallerSmokeDirectory } from '../../scripts/desktop/package-audit.mjs';
 import { createSampleBoard } from '../../src/remote/cluster/fixture.mjs';
 
 class FakeWindow extends EventEmitter {
@@ -69,6 +69,29 @@ test('package audit normalizes Windows asar paths and keeps a negative control',
   const files = normalizeAsarFiles('\\desktop\\main.mjs\r\n/desktop/preload.cjs\r\n/src/runtime/project-worker-child.mjs');
   assert.ok(files.includes('/desktop/main.mjs'));
   assert.throws(() => assertPackagedEntries(files), /missing/);
+});
+
+test('installer smoke cleanup retries transient Windows locks and rejects permanent errors', async () => {
+  let calls = 0;
+  await removeInstallerSmokeDirectory('unused', {
+    attempts:2,
+    retryDelay:0,
+    remove:async () => {
+      calls += 1;
+      if (calls < 3) throw Object.assign(new Error('locked'), { code:'EBUSY' });
+    }
+  });
+  assert.equal(calls,3);
+  let permanentCalls = 0;
+  await assert.rejects(removeInstallerSmokeDirectory('unused', {
+    attempts:5,
+    retryDelay:0,
+    remove:async () => {
+      permanentCalls += 1;
+      throw Object.assign(new Error('denied'), { code:'EACCES' });
+    }
+  }), /denied/u);
+  assert.equal(permanentCalls,1,'permanent cleanup failures must not be hidden or retried');
 });
 
 test('loopback URL guard accepts only the active center origin', () => {
